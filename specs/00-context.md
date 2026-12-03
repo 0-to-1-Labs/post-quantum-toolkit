@@ -1,0 +1,307 @@
+# 00 — Shared context
+
+Last research date: 2026-12-02. Facts in this file can be out of date. Check the "Confidence" column before you rely on a fact.
+
+## 1. Why this project exists
+
+### 1.1 The events of 2026-12-01 and 2026-12-02
+
+- NSA published the advisory "Immediate Actions to Push Toward Post-Quantum" (PP-26-4956, version 1.0, seven pages).
+  It tells owners, operators, and vendors of National Security Systems (NSS) to accelerate the PQ transition now.
+- ONCD, NSA, and CISA released a joint statement. Key lines, read from the CISA copy:
+  - "American SI companies have disclosed discoveries that impact the security of some cryptography currently in use."
+  - Recent advances "do not present an immediate and widespread threat to that cryptography."
+- Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI, and Oracle signed a joint statement.
+  It supports the government guidance and asks organizations to move to the NIST PQ algorithms faster.
+- No government or company document names a broken algorithm.
+
+### 1.2 What the advisory asks for (six actions, paraphrased from press coverage)
+
+1. Inventory all cryptography: TLS, IPsec, SSH, PKI, code signing, Wi-Fi, identity credentials.
+2. Move TLS to 1.3 with PQ key exchange. Remove weaker elliptic curves and deprecated Diffie-Hellman groups.
+3. Establish PQ certificate authorities and roots of trust.
+4. Reissue certificates, re-sign software and firmware, remove old trust anchors.
+5. Apply vendor updates that enable PQ, then lock each product to the approved profile.
+6. Isolate systems that cannot upgrade. Detect weak cryptography in live traffic.
+
+This project maps to actions 2, 3, 5, and 6. Action 1 has existing tools.
+
+### 1.3 Advisory text quoted by secondary sources (not read in the primary PDF)
+
+- Inventory: check for "elliptic curves other than P-384 or P-521 for ECDH or ECDSA, EdDSA, deprecated Diffie-Hellman groups, pairing-based cryptography," plus DSA.
+- Roots: "Verify the use of RSA 3K or P-384 as the base size for roots when updating infrastructure." A footnote permits RSA 2048 for legacy support.
+- Hybrid: "If needing a hybrid key exchange, configure according to IETF RFC 10024 specifications."
+
+The NSA and defense.gov servers return HTTP 403 to automated clients. A person must download the PDF to confirm this text.
+
+### 1.4 The open question
+
+Filippo Valsorda infers that 256-bit curves (P-256, X25519, Ed25519) are "likely broken or significantly weaker than we thought."
+His reason: AI companies made the disclosure, and the flagged list excludes RSA and P-384.
+A second reading: P-256 and Ed25519 were never in the CNSA suites, so the list is routine compliance language.
+NSA has confirmed neither reading.
+
+**Design consequence:** treat 256-bit curves as suspect for standalone use. A hybrid group stays safe if either part holds,
+so `X25519MLKEM768` remains a sound default. For classical fallback, prefer `secp384r1` over `X25519` and `secp256r1`.
+Make the fallback list a setting so the project can react in one release if facts change.
+
+## 2. Threat model
+
+| Threat | What it means | Fix | Difficulty |
+|---|---|---|---|
+| Harvest now, decrypt later | An attacker records traffic today and decrypts it when an attack exists. | PQ or hybrid key exchange | Low: a server setting |
+| Forged authentication | An attacker breaks a signature key and impersonates a server, a user, or a software vendor. | PQ signatures (ML-DSA) in certificates and keys | High: needs CA and client support |
+| Downgrade | An attacker or an old client forces a classical handshake. | Refuse classical groups (`pq-required` profile) | Medium: breaks old clients |
+| False assurance | A team believes it has PQ protection and does not. | Proof by handshake test, per-connection logging | Low: this project's main value |
+
+## 3. Algorithms and standards
+
+| Item | Purpose | Standard | Notes |
+|---|---|---|---|
+| ML-KEM-768, ML-KEM-1024 | Key establishment | FIPS 203 | CNSA 2.0 requires ML-KEM-1024. |
+| ML-DSA-44, -65, -87 | Signatures | FIPS 204 | CNSA 2.0 requires ML-DSA-87. |
+| SLH-DSA | Signatures (hash-based) | FIPS 205 | Large signatures. A conservative backup. |
+| LMS, XMSS | Firmware signing | NIST SP 800-208 | Stateful. Out of scope here. |
+| `X25519MLKEM768` | TLS 1.3 hybrid group | RFC 10024 (August 2026) | IANA codepoint 0x11EC. The web default. |
+| `SecP256r1MLKEM768` | TLS 1.3 hybrid group | RFC 10024 | For FIPS environments that require a NIST curve. |
+| `SecP384r1MLKEM1024` | TLS 1.3 hybrid group | RFC 10024 | The nearest hybrid to CNSA 2.0. |
+| ML-DSA in X.509 | Certificates | RFC 9881 (October 2025) | Pure ML-DSA only. |
+| `mlkem768x25519-sha256` | SSH hybrid key exchange | OpenSSH 9.9+ | Default in OpenSSH 10.0 per secondary sources. |
+
+Key share sizes for `X25519MLKEM768`: client 1,216 bytes, server 1,120 bytes (secondary source).
+The larger ClientHello can exceed one packet. Some old middleboxes drop it.
+
+## 4. Software support
+
+Confidence: **T** = tested on 2026-12-02 with a real handshake; section 12 has the record. **P** = read in a primary source. **S** = secondary source only. **U** = not confirmed.
+
+### 4.1 TLS libraries
+
+| Library | Hybrid key exchange | ML-DSA | Confidence |
+|---|---|---|---|
+| OpenSSL 3.5.9, 4.1.0 | `X25519MLKEM768` in default groups. Also `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, and pure `MLKEM512/768/1024` as TLS groups. | ML-DSA-44/65/87 in default and FIPS providers | T for groups, P for ML-DSA (OpenSSL docs) |
+| OpenSSL 3.0–3.4 | None without the OQS provider | None | S |
+| Go `crypto/tls` 1.24+ | On by default | Blocked on `crypto/mldsa` | S |
+| rustls 0.23.47 + aws-lc-rs 1.19.0 | `X25519MLKEM768` first by default (`prefer-post-quantum` is a default feature). Also `SECP256R1MLKEM768`, `MLKEM768`, `MLKEM1024`. **No `SecP384r1MLKEM1024`, no `secp521r1`.** | ML-DSA-44/65/87 verification on by default since 0.23.44 | T |
+| BoringSSL | Available | U | S |
+| Python `ssl` | Depends on the linked OpenSSL. Group-selection API is not confirmed. | U | U |
+
+### 4.2 Proxies
+
+| Proxy (official image, tested version) | TLS library | Default with no setting | Setting | Hybrid groups it accepts | Confidence |
+|---|---|---|---|---|---|
+| nginx 1.31.10 (mainline), 1.30.8 (stable) | OpenSSL 3.5.9 | `X25519MLKEM768` | `ssl_ecdh_curve` | All three, and pure `MLKEM1024` | T |
+| HAProxy 3.3.19, 3.4.9 (LTS) | OpenSSL 3.5.9 | `X25519MLKEM768` | `curves` on `bind`, or `ssl-default-bind-curves` | All three, and pure `MLKEM1024` | T |
+| Apache httpd 2.4.71 | OpenSSL 3.5.9 | `X25519MLKEM768` | `SSLOpenSSLConfCmd Groups` | All three (pure `MLKEM1024` not tested) | T |
+| Caddy 2.11.9 | Go 1.27.3 | `X25519MLKEM768` | `curves` in a `tls` block | `x25519mlkem768` only. Caddy rejects the other two names. | T |
+| Traefik 3.8.0 | Go 1.27.4 | `X25519MLKEM768` | `curvePreferences` in TLS options | All three | T |
+| Envoy 1.39.6 | BoringSSL | **Classical `X25519`. No hybrid group.** | `ecdh_curves` in `tls_params` | `X25519MLKEM768` only. Envoy rejects the other two names. It accepts the name `MLKEM1024` (handshake not tested). | T |
+| Istio 1.27.8+ | Envoy | — | `meshConfig.tlsDefaults.ecdhCurves`. Applies to gateways, not to mesh-internal mTLS. | — | S (Red Hat docs) |
+
+Facts from the tests on 2026-12-02:
+
+- **The HAProxy vendor claim is false for the official image.** The Docker Official Image builds HAProxy from source against Debian 13 OpenSSL 3.5.9. It negotiates hybrid groups.
+- **The official nginx, HAProxy, and httpd images already link OpenSSL 3.5.** No source rebuild is necessary for PQ key exchange.
+- **Envoy needs an explicit `ecdh_curves` list.** With no list, a hybrid-only client fails and a default client gets `X25519`.
+- **Earlier versions are not tested.** The minimum version of each proxy that supports a hybrid group is not verified.
+
+### 4.2.1 Server preference and the OpenSSL tuple syntax (T)
+
+A list with `:` separators does not make an OpenSSL 3.5 server prefer the hybrid group.
+Test: nginx with `ssl_ecdh_curve X25519MLKEM768:SecP256r1MLKEM768:secp384r1`. A client offers `secp384r1:X25519MLKEM768` and sends a key share for `secp384r1` only.
+Result: the server negotiates `secp384r1`. The connection is classical although both sides support the hybrid group.
+
+OpenSSL 3.5 has a tuple separator, `/`. The server uses the first tuple that has a common group, and sends a HelloRetryRequest when necessary.
+Test: `ssl_ecdh_curve X25519MLKEM768:SecP256r1MLKEM768/secp384r1` with the same client. Result: `X25519MLKEM768`.
+The same result holds for HAProxy `curves` and Apache `SSLOpenSSLConfCmd Groups`.
+Caddy, Traefik, and Envoy prefer the server's first common group with a plain ordered list.
+
+### 4.2.2 The negotiated group in access logs
+
+| Proxy | Log field | Value for the hybrid group | Value for P-384 | Confidence |
+|---|---|---|---|---|
+| nginx | `$ssl_curve` | `X25519MLKEM768` | `secp384r1` | T |
+| HAProxy | `%[ssl_fc_curve]` | `X25519MLKEM768` (always upper case: `SECP256R1MLKEM768`) | `SECP384R1` | T |
+| Envoy | `%DOWNSTREAM_TLS_GROUP%` | `X25519MLKEM768` | `P-384` | T |
+| Caddy 2.11.9 | None. No log field and no placeholder. | — | — | T, and P (source at tag `v2.11.9`) |
+| Traefik 3.8.0 | None. The access log has `TLSVersion` and `TLSCipher` only. | — | — | P (source at tag `v3.8.0`) |
+| Apache httpd 2.4.71 | None found. `%{SSL_CURVE}x` and `%{SSL_SERVER_TEMP_KEY}x` print `-`. | — | — | T |
+
+All three proxies that log the group print a name, not a hex codepoint. The spelling differs per proxy. Every tool must map aliases to one canonical name.
+A resumed TLS 1.3 session logs the group in all three (T).
+TLS 1.2 handshakes also log the group (`secp384r1` in nginx, `SECP384R1` in HAProxy, `P-384` in Envoy).
+
+### 4.2.3 `openssl s_client` output (T: OpenSSL 3.5.9 and 4.1.0)
+
+The output has two formats. The format depends on the group type, not on the OpenSSL version.
+
+- Hybrid and pure PQ groups: `Negotiated TLS1.3 group: X25519MLKEM768`
+- Classical groups, TLS 1.3 and TLS 1.2: `Peer Temp Key: ECDH, secp384r1, 384 bits` or `Peer Temp Key: X25519, 253 bits`
+
+A check that greps only for `Negotiated TLS1.3 group` reads a classical handshake as "no result".
+
+### 4.3 Operating systems
+
+| Distro | OpenSSL | Result |
+|---|---|---|
+| Debian 13 | 3.5.9 (T) | System nginx gets hybrid groups. |
+| Debian 12 | 3.0 | No hybrid groups. |
+| Ubuntu 22.04, 24.04 | 3.0 | No hybrid groups. |
+| RHEL 9, RHEL 10, Ubuntu 26.04, Alpine | — | U. Verify before use. |
+
+OpenSSL 3.0 upstream support ended in September 2026 (secondary source).
+This table is the reason spec 03 exists. Most production hosts run a distro with OpenSSL 3.0.
+
+### 4.4 Clients
+
+- Chrome, Firefox, Edge, and Safari negotiate `X25519MLKEM768` (S).
+- Chrome 150 is reported to accept ML-DSA trust anchors for private PKI (S).
+- Non-browser clients (Java, Python, .NET, old curl, IoT) are the unknown. Spec 05 measures them.
+
+### 4.5 SSH
+
+- OpenSSH 9.9 added `mlkem768x25519-sha256` (P: OpenSSH release notes). It is the default from 10.0 (S).
+- `sntrup761x25519-sha512` has been the default hybrid since 9.0.
+- OpenSSH 10.4 reportedly added an experimental composite key type, `mldsa44-ed25519`, off by default (S, sources conflict).
+- OpenSSH 10.5 reportedly added `mlkem768nistp256-sha256` (S).
+
+### 4.6 Certificates and PKI
+
+- Public CAs cannot issue ML-DSA certificates for websites. The CA/Browser Forum has no ballot that allows it (S).
+- Let's Encrypt plans Merkle Tree Certificates: staging in late 2026, production in 2027 (S). These are targets.
+- Private PKI can use ML-DSA today: AWS Private CA (since 2025-11-10), Microsoft AD CS, Infisical, OpenSSL 3.5 (S/P).
+- step-ca and cert-manager ML-DSA support: U.
+
+## 5. Existing tools (do not rebuild)
+
+| Tool | What it does | License |
+|---|---|---|
+| pqcscan (Anvil Secure) | Scans TLS and SSH services for PQ algorithm support. Rust. | BSD-2-Clause |
+| QU.I.R.K. (`quirk-scanner`) | Agentless inventory across TLS, SSH, JWT, containers, Git, cloud. CycloneDX CBOM output. | Check repo |
+| pqaudit | TLS readiness score against NIST IR 8547 and CNSA 2.0. CBOM output. | Check repo |
+| qryx | CBOM with CI drift gates. | Check repo |
+| QRAMM TLS Analyzer | TLS analysis with PQ focus. | Check repo |
+| ssh-audit | SSH configuration audit. | MIT |
+| Mozilla SSL Configuration Generator | TLS configs per server. No PQ profiles confirmed. | MPL-2.0 |
+| Open Quantum Safe (liboqs, oqs-provider) | PQ algorithms for OpenSSL 3.0–3.4. Research grade, not for production by its own statement. | MIT |
+
+Before you write a component, check whether one of these tools can do it. Prefer a contribution upstream.
+
+## 6. Profiles
+
+All tools in this project use the same three profiles.
+
+| Profile | TLS groups, in order | Minimum TLS | Use |
+|---|---|---|---|
+| `compat` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `secp384r1` | 1.2 (1.3 preferred) | Default. PQ for modern clients, service for old clients. |
+| `pq-required` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | 1.3 | Refuse every classical handshake. |
+| `cnsa` | `SecP384r1MLKEM1024`, `MLKEM1024` | 1.3 | Nearest match to CNSA 2.0. Verify library support first. |
+
+Rules:
+- A profile is an ordered list of tiers. A server must use a group from the first tier that has a common group with the client, even when the client sends a key share for a later tier only. For `compat`, tier 1 is the hybrid groups and tier 2 is the fallback list. OpenSSL-based servers need the `/` tuple separator for this. See section 4.2.1.
+- A server that does not support a group in the list omits that group. Caddy 2.11.9 and Envoy 1.39.6 support `X25519MLKEM768` only. A tool never renders a tier 1 that is empty; it refuses.
+- `cnsa` works on nginx, HAProxy, and Apache httpd with OpenSSL 3.5 (T). Caddy cannot do it. Traefik and Envoy are not tested for the full list. A default OpenSSL 3.5 client fails against a `cnsa` server, because it does not offer `SecP384r1MLKEM1024`. Browser behavior against `cnsa` is not verified.
+- The fallback list in `compat` is a setting. The default excludes `X25519` and `secp256r1` as standalone groups. See section 1.4.
+- A profile is one data file (`profiles.toml`) that all tools read. One change updates every tool.
+- The `cnsa` profile makes no compliance claim. It is a best effort.
+
+## 7. Known limits (state these in every user-facing README)
+
+1. PQ key exchange protects confidentiality. It does not protect authentication. Certificates stay classical on the public web.
+2. A front proxy protects the client-to-proxy hop only. The proxy-to-backend hop needs its own protection.
+3. The `compat` profile permits classical handshakes for old clients. Those connections have no PQ protection.
+4. Hybrid handshakes are larger. Some old network devices drop them.
+5. These tools do not make a system compliant with CNSA 2.0, FIPS 140-3, or any other standard.
+
+## 8. Audience
+
+- **Startups:** one or two engineers own infrastructure. They need a working default in minutes.
+- **Enterprise teams:** platform and security teams. They need policy control, evidence for auditors, FIPS awareness, and staged rollout.
+
+Deployment targets, in priority order: Docker and Compose, Kubernetes, Debian and Ubuntu hosts, RHEL-family hosts.
+
+## 9. Glossary
+
+- **PQ**: post-quantum. Resistant to known quantum attacks.
+- **classical**: RSA, finite-field Diffie-Hellman, elliptic curve algorithms.
+- **hybrid group**: a TLS group that combines one classical and one PQ algorithm.
+- **negotiated group**: the group a real handshake selected.
+- **profile**: a named policy from section 6.
+- **probe**: the tool from spec 11 that makes a handshake and reports the negotiated group.
+- **classical fallback**: a connection that negotiated a classical group on a server that offers a hybrid group.
+- **NSS**: National Security Systems.
+- **CNSA 2.0**: the NSA algorithm suite for NSS.
+- **CBOM**: cryptographic bill of materials.
+
+## 10. Verify before build
+
+A planner must confirm these items against primary sources before the related work starts.
+
+1. The exact nginx, HAProxy, Caddy, and Envoy versions and their default group lists. **Done 2026-12-02 (T)** for the current official images. See section 4.2. Minimum versions are still not verified.
+2. The HAProxy claim that only vendor-built packages include hybrid groups. **Done (T): the claim is false** for a source build against OpenSSL 3.5.9.
+3. The log variable for the negotiated group in each proxy. **Done (T).** See section 4.2.2. Caddy, Traefik, and Apache httpd have none.
+4. Whether nginx `$ssl_curve` prints the hybrid group name or a hex codepoint. **Done (T): the name.**
+5. `openssl s_client` output format for the negotiated group. **Done (T)** for 3.5.9 and 4.1.0. See section 4.2.3. Version 4.0 is not tested.
+6. OpenSSL support for `SecP384r1MLKEM1024` and pure `MLKEM1024` as TLS groups. **Done (T): both work** as server and client in 3.5.9 and 4.1.0.
+7. rustls current default group order and ML-DSA support. **Done (T)** for rustls 0.23.47. See section 4.1 and spec 11.
+8. Python `ssl` API for group selection, per Python version.
+9. OpenSSH 10.4+ ML-DSA key type name and status. Read the official release notes.
+10. The relation between RFC 9954 and RFC 10024.
+11. OpenSSL versions in RHEL 9, RHEL 10, Ubuntu 26.04, Alpine, and Amazon Linux 2023.
+12. The NSA advisory text. A person must download the PDF.
+
+## 11. Sources
+
+- Joint statement, CISA copy (read directly): https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities
+- NSA advisory PDF (blocked for automated clients): https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF
+- NSA press release (blocked for automated clients): https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
+- Company joint statement: https://openai.com/index/joint-statement-post-quantum-cryptography/
+- Valsorda analysis: https://words.filippo.io/nsa-advisory/
+- VentureBeat coverage: https://venturebeat.com/security/nsa-cites-ai-discoveries-in-encryption-warning-as-a-cryptographer-says-the-threat-may-not-require-quantum-computers
+- RFC 10024: https://www.rfc-editor.org/info/rfc10024/
+- Cloudflare PQC support matrix: https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-support/index.md
+- nginx PQC post: https://blog.nginx.org/blog/pqc-nginx
+- HAProxy PQC guide: https://cdn.haproxy.com/blog/how-to-enable-post-quantum-cryptography-and-tls-termination-with-haproxy
+- Envoy versions (HashiCorp Consul docs): https://developer.hashicorp.com/consul/docs/secure/encryption/post-quantum
+- Istio settings (Red Hat docs): https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/3.3/html/installing/ossm-pqc-install
+- OpenSSH release notes: https://www.openssh.org/releasenotes.html
+- OpenSSL ML-DSA docs: https://docs.openssl.org/3.5/man7/EVP_SIGNATURE-ML-DSA/
+- rustls defaults: https://docs.rs/crate/rustls/latest/source/src/manual/defaults.rs
+- Let's Encrypt Merkle Tree Certificates (secondary): https://postquantum.com/security-pqc/lets-encrypt-merkle-tree-mtc-post-quantum/
+- AWS Private CA ML-DSA: https://aws.amazon.com/about-aws/whats-new/2025/11/aws-private-ca-post-quantum-digital-certificates
+- pqcscan: https://www.helpnetsecurity.com/2025/07/14/pqcscan-open-source-post-quantum-cryptography-scanner/
+- QU.I.R.K.: https://pypi.org/project/quirk-scanner
+- pqaudit: https://docs.rs/crate/pqaudit/0.2.0/source/README.md
+- ingress-nginx retirement: https://kubernetes.io/blog/2025/11/11/ingress-Nginx-retirement/
+
+## 12. Test record, 2026-12-02
+
+Method: each proxy ran from its official image on a Docker network (linux/arm64). The certificate was a self-signed ECDSA P-384 certificate.
+The client was `openssl s_client` and `curl` 8.14.1, both on OpenSSL 3.5.9, in a `debian:trixie-slim` container. A second client was OpenSSL 4.1.0 on macOS.
+Each test read the negotiated group from the client output. For nginx, HAProxy, and Envoy, the access log gave the same group.
+The linux/amd64 images are not tested.
+
+| Image | Digest |
+|---|---|
+| `nginx:mainline` (1.31.10) | `sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3` |
+| `nginx:stable` (1.30.8) | `sha256:755983e0e0e568e4c86297cc91485d7a6f9fb73e42d8a19cdba3eac9e8b8cfc9` |
+| `haproxy:3.3` (3.3.19) | `sha256:2aefaa367bd4e2f4498733c5a4aeda0cdf90f6d66af228328e968f7cafe77540` |
+| `haproxy:lts` (3.4.9) | `sha256:39bdd1c7c84c0ecdf74a3c72163195d2debbb6aeb0518059cb9bd88763fa38ac` |
+| `caddy:2` (2.11.9) | `sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b` |
+| `envoyproxy/envoy:v1.39-latest` (1.39.6) | `sha256:1fde8efee875e4e4f6a39a90fe49d9338e1caacce5762034ef9fb4bbb9ad6aed` |
+| `httpd:2.4` (2.4.71) | `sha256:eef26a140e2817b6d9fa9b9eba883eb79b5a40032ca988503c8f7e40f90d0959` |
+| `traefik:v3` (3.8.0) | `sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17` |
+
+Results per profile. "Classical-only client" offers `secp384r1:X25519:secp256r1`.
+
+| Proxy | `compat`: hybrid client | `compat`: classical-only client | `pq-required`: classical-only client | `cnsa` list |
+|---|---|---|---|---|
+| nginx (both) | `X25519MLKEM768` | `secp384r1` | Handshake failure, alert 40 | `SecP384r1MLKEM1024` and `MLKEM1024` negotiate |
+| HAProxy (both) | `X25519MLKEM768` | `secp384r1` | Alert 40 | Both negotiate |
+| Apache httpd | `X25519MLKEM768` | `secp384r1` | Alert 40 | `SecP384r1MLKEM1024` negotiates |
+| Caddy | `X25519MLKEM768` | `secp384r1` | Alert 40 | Not possible |
+| Traefik | `X25519MLKEM768` | `secp384r1` | Alert 40 | `SecP384r1MLKEM1024` negotiates |
+| Envoy | `X25519MLKEM768` | `secp384r1` (logged as `P-384`) | Alert 40 | Not tested |
+
+All servers refuse TLS 1.1 from an OpenSSL 3.5 client. That client cannot offer TLS 1.1 at its default security level, so this is not a proof for the server.
+

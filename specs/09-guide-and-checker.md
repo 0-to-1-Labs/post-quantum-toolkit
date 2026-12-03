@@ -1,0 +1,119 @@
+# 09 — Plain-language guide and checker
+
+Prefix: `GDE`. Language: Python, Markdown. Phase: 3. Depends on: spec 11.
+
+## Problem
+
+Most people who must act on this are not cryptographers. They read alarming headlines and vendor marketing.
+They need to know three things: am I affected, what do I do first, and how do I confirm it worked.
+
+## Users
+
+- A startup founder or lead engineer with no security team.
+- An IT manager at a small or mid-size company.
+- An enterprise engineer who must explain the work to management.
+
+## Goals
+
+- A short guide that a busy engineer can act on in one hour.
+- One command that checks a domain and explains the result in plain words.
+- Honest statements about what is known, what is inferred, and what is not fixed yet.
+
+## Non-goals
+
+- A full inventory or compliance report. Point to existing scanners.
+- A hosted web service. The checker runs locally. Hosting is a later decision for the user.
+- Legal or compliance advice.
+
+## Existing work
+
+- NSA, CISA, and NIST publish guidance aimed at agencies and large organizations.
+- Vendor guides exist and favor the vendor's product.
+- SSL Labs and similar testers report TLS quality. Verify their PQ reporting before the build.
+
+## Design
+
+### Part 1: The guide
+
+A set of Markdown pages in `docs/guide/`, each one screen long where possible:
+
+1. **What changed and what did not.** The facts from `00-context.md` section 1, with the open question stated plainly.
+2. **Are you affected?** A decision list by situation: you use a cloud CDN or load balancer; you run your own proxy; you run Kubernetes; you have only SaaS.
+3. **The first hour.** Check your domains. Turn on hybrid key exchange where it is a setting. Update SSH.
+4. **The first month.** Inventory, old clients, internal traffic, backend hops.
+5. **What you cannot fix yet.** Public certificates. What to watch for.
+6. **Questions to ask your vendors.** A short list for cloud, CDN, SaaS, and appliance vendors.
+7. **How to explain this to management.** One page, no jargon.
+8. **Cloud quick references.** Where the setting lives in AWS, Google Cloud, Azure, and Cloudflare, with verification dates.
+
+Rules for the guide:
+- Each factual claim links to a source and carries a date.
+- Each instruction ends with a way to verify the result.
+- Label inference as inference.
+
+### Part 2: The checker
+
+```
+dk-check example.com [--ports 443,22] [--json]
+```
+
+It wraps `dk-probe` and prints a short verdict per endpoint:
+
+```
+example.com:443  TLS 1.3
+  Key exchange:  X25519MLKEM768 (hybrid)      GOOD: recorded traffic stays protected
+  Old clients:   accepted (secp384r1)         NOTE: these connections have no PQ protection
+  Certificate:   ECDSA P-256 (classical)      EXPECTED: no public CA issues PQ certificates yet
+  Next step:     see docs/guide/04-first-month.md
+```
+
+Each verdict line has a status, a one-sentence reason, and a pointer into the guide.
+Statuses: `GOOD`, `NOTE`, `EXPECTED`, `ACTION`, `UNKNOWN`.
+
+The checker also takes a file of hosts and prints a summary table.
+
+### Part 3: Install
+
+`pipx install` or `uvx`, a single binary through the probe, and a container image.
+
+## Requirements
+
+- **GDE-R1** The guide covers the eight pages listed above.
+- **GDE-R2** Each factual claim in the guide has a source link and a verification date.
+- **GDE-R3** A CI job fails when a claim's verification date is older than 60 days.
+- **GDE-R4** `dk-check` reports key exchange, classical acceptance, and certificate class for a TLS endpoint.
+- **GDE-R5** `dk-check` reports the SSH key exchange status for an SSH endpoint.
+- **GDE-R6** Every verdict line has a status, a reason of one sentence, and a guide pointer.
+- **GDE-R7** `dk-check` never calls a classical certificate on a public site a failure. It marks it `EXPECTED`.
+- **GDE-R8** `dk-check` accepts a host list and prints a summary.
+- **GDE-R9** `--json` output uses the spec 11 schema plus the verdict fields.
+- **GDE-R10** The guide reads at a general technical level. Test it with at least three readers outside security.
+- **GDE-R11** The guide is written so it can be translated. Keep sentences short and avoid idiom.
+- **GDE-R12** The cloud quick references are tested against real accounts or marked untested.
+
+## Security requirements
+
+- The checker contacts only the hosts the user names.
+- The guide makes no claim that a tool makes a system "quantum safe". Use exact terms.
+- The checker sends no telemetry.
+
+## Validation
+
+- Golden-output tests for the checker against the spec 01 images under each profile.
+- Reader tests for GDE-R10, with notes on where readers got stuck.
+- A link checker and the date check from GDE-R3 in CI.
+
+## Upstream plan
+
+- Offer corrections to public guidance where it is out of date.
+- Ask SSL Labs-style testers to show the negotiated group, if they do not.
+
+## Open questions
+
+1. Should the user host a public web checker later? It adds abuse and cost concerns.
+2. Which cloud products need a quick reference first? Use spec 05 and user feedback.
+3. What reading level and which languages come first?
+
+## Facts to verify
+
+All of `00-context.md` section 4, on the day each guide page is written.

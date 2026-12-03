@@ -1,0 +1,169 @@
+# 11 — Shared probe library and CLI
+
+Prefix: `PRB`. Language: Rust. Phase: 1. Depends on: none.
+
+## Problem
+
+Every tool in this project must answer one question: which key exchange did this endpoint negotiate?
+Without one shared answer, each tool writes its own check and the checks disagree.
+
+## Users
+
+- Other tools in this project (specs 01, 03, 05, 07, 09, 10).
+- An engineer who wants a one-line check from a terminal or a CI job.
+
+## Goals
+
+- Make a real TLS or SSH handshake and report the negotiated algorithm.
+- Give the same result as a library call, a CLI, and a JSON document.
+- Ship as one static binary with no runtime dependency.
+
+## Non-goals
+
+- A full scanner or inventory tool. pqcscan and others do that.
+- Vulnerability detection.
+- Any protocol other than TLS and SSH in version 1.
+
+## Existing work
+
+pqcscan (Rust, BSD-2-Clause) scans TLS and SSH for PQ support. Evaluated on 2026-12-02 by a source read at commit `fc74c82` and a container run:
+
+1. It has no library API. It is a binary crate, and it is not on crates.io.
+2. It reports the groups a server *supports*, not the *negotiated* group. It hand-builds a ClientHello with one group and an empty key share, and it completes no handshake.
+3. Its JSON has no schema and no schema version. An open pull request changes field semantics.
+
+**Decision: build new** with rustls. The core need is the one thing pqcscan does not do, and a patch for it is a rewrite of its TLS core.
+Use pqcscan as an independent cross-check in tests: it lists supported groups with a different implementation. Pin it by commit.
+Small upstream fixes are in `upstream-gaps.md`, UG-7.
+
+## Design
+
+### Components
+
+- `dk-probe-core` (library crate): handshake logic and result types.
+- `dk-probe` (binary crate): the CLI.
+
+### TLS method
+
+Use rustls with the aws-lc-rs provider. Tested on 2026-12-02 with rustls 0.23.47 and aws-lc-rs 1.19.0.
+Set the group list per connection: copy `default_provider()`, set `kx_groups`, and call `ClientConfig::builder_with_provider`.
+Build the client configuration per probe mode:
+
+| Mode | Client offers | Question it answers |
+|---|---|---|
+| `default` | Hybrid groups first, then classical | What does a modern client get? |
+| `pq-only` | Hybrid and PQ groups only | Does the server support PQ at all? |
+| `classical-only` | Classical groups only | Does the server refuse classical clients? |
+
+Read the negotiated group from the completed handshake with `negotiated_key_exchange_group()`. Do not infer it from the server's supported list.
+The call gives the group for TLS 1.3 and for TLS 1.2, and it gives the final group after a HelloRetryRequest (tested).
+The result also carries `hello_retry: true|false` from `handshake_kind()`.
+
+Groups the probe can offer (tested): `X25519MLKEM768`, `SecP256r1MLKEM768`, `MLKEM768`, `MLKEM1024`, `X25519`, `secp256r1`, `secp384r1`.
+The probe cannot offer `SecP384r1MLKEM1024`, `secp521r1`, or finite-field groups. rustls does not ship them, and upstream closed the pull request for `SecP384r1MLKEM1024` (`upstream-gaps.md`, UG-8).
+Consequences:
+- `check --profile cnsa` proves `MLKEM1024` only. It reports `SecP384r1MLKEM1024` as "not tested by this probe" and says so in the JSON. It does not report a pass for that group.
+- `classical-only` mode cannot detect a server that accepts only `secp521r1` or finite-field groups. `--cross-check` covers this (PRB-R15). Without the flag, the result says so in `not_tested`.
+- The probe reads the leaf certificate with `peer_certificates()`. It carries its own OID table for signature algorithm names, because the parser crates do not name ML-DSA.
+The probe does not validate the certificate chain by default, because its purpose is the key exchange.
+A `--verify-cert` flag turns validation on.
+
+### SSH method
+
+Open a TCP connection, exchange version strings, and read the server `KEXINIT` packet.
+Report the server's key exchange list and host key algorithm list.
+Compute the algorithm a default OpenSSH client would negotiate: the first client algorithm that the server also lists.
+Do not complete the key exchange or authenticate.
+
+### Result type
+
+```json
+{
+  "schema": 1,
+  "target": "example.com:443",
+  "protocol": "tls",
+  "mode": "default",
+  "ok": true,
+  "tls_version": "1.3",
+  "negotiated_group": "X25519MLKEM768",
+  "group_class": "hybrid",
+  "cipher_suite": "TLS_AES_256_GCM_SHA384",
+  "cert_signature_algorithm": "ecdsa-with-SHA384",
+  "cert_key_class": "classical",
+  "error": null,
+  "duration_ms": 41
+}
+```
+
+`group_class` is one of `hybrid`, `pq`, `classical`. The mapping from group name to class lives in `profiles.toml`.
+
+### CLI
+
+```
+dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--sni NAME] [--json] [--verify-cert]
+dk-probe ssh <host:port> [--json]
+dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check]
+```
+
+`check` runs the modes a profile needs and compares the results with the profile.
+
+Every `check` result lists the groups the probe cannot offer under `not_tested`, in text and in JSON.
+`--cross-check` closes that gap with a second tool: the probe runs a local `openssl s_client` (OpenSSL 3.5 or later) once per missing group and adds the results.
+The probe finds `openssl` on `PATH` or through `--openssl PATH`. If the binary is missing or older than 3.5, `--cross-check` exits with code 2 and says why; it never skips in silence.
+The probe passes the target to `openssl` as arguments, never through a shell.
+
+Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64` usage error.
+
+## Requirements
+
+- **PRB-R1** The probe reports the negotiated TLS group from a completed handshake.
+- **PRB-R2** The probe supports the three modes in the table above.
+- **PRB-R3** The probe reports the leaf certificate signature algorithm and its class.
+- **PRB-R4** The probe reports the SSH server key exchange list and the predicted negotiated algorithm.
+- **PRB-R5** `--json` output matches a published JSON Schema. The schema has a version field.
+- **PRB-R6** `check --profile pq-required` fails when a `classical-only` handshake succeeds.
+- **PRB-R7** `check --profile compat` fails when a `default` handshake negotiates a classical group.
+- **PRB-R8** The binary is static and runs on Linux x86_64, Linux arm64, and macOS arm64.
+- **PRB-R9** The probe supports STARTTLS for SMTP and PostgreSQL in a later version. Design the target type to allow it.
+- **PRB-R10** A timeout applies to every network step. Default: 10 seconds.
+- **PRB-R11** The library has no `unsafe` code of its own.
+- **PRB-R12** The Python tools call the CLI with `--json`. No PyO3 bindings in version 1. (Decided 2026-12-02: one static binary is simpler to ship and to pin than a wheel per platform, and the JSON schema is already the contract.)
+- **PRB-R13** The `default` mode sends a key share for a classical group only, in a second handshake, and reports whether the server still selects a hybrid group. This is the test for IMG-R18.
+- **PRB-R14** `check --profile cnsa` never reports a pass for a group that the probe cannot offer. It lists each such group as not tested.
+- **PRB-R15** `check --cross-check` tests each group in `not_tested` with a local `openssl s_client` and merges the results. Under `pq-required`, the check fails when a classical group that only the cross-check can offer (`secp521r1`, a finite-field group) completes a handshake.
+- **PRB-R16** Every `check` result carries a `not_tested` list. It is empty only when the probe, with or without the cross-check, offered every group that the profile decision needs.
+
+## Security requirements
+
+- The probe makes outbound connections only to the target the user names.
+- With `--cross-check`, the probe runs one external program, `openssl`, with an argument vector. It runs no other program.
+- The probe writes no key material to disk.
+- Output never includes session secrets.
+- `cargo deny` runs in CI and blocks known-vulnerable dependencies.
+
+## Validation
+
+- Integration tests start local servers with known configurations:
+  hybrid-only, classical-only, and mixed. Use the images from spec 01 once they exist; use `openssl s_server` before that.
+- Each test asserts the exact `negotiated_group`.
+- Cross-check results against `openssl s_client` from OpenSSL 3.5 for the same servers.
+- SSH tests run against OpenSSH 8.x, 9.9, and 10.x containers.
+
+## Upstream plan
+
+- Contribute negotiated-group reporting to pqcscan if it lacks it.
+- Report rustls gaps (for example, missing group names) upstream.
+
+## Open questions
+
+All four first questions are answered and moved into Design and PRB-R12 (2026-12-02).
+
+1. Should the image self-test for `cnsa` add an `openssl s_client` cross-check for `SecP384r1MLKEM1024`, where the image has OpenSSL? Recommendation: yes, as a test-only step in CI, not in the image.
+
+## Facts to verify
+
+`00-context.md` section 10, items 5, 6, and 7, are done. Still open:
+
+- The static build for `x86_64-unknown-linux-musl` and for macOS arm64. Only `aarch64-unknown-linux-musl` is tested (static, 4.1 MB, no CMake needed).
+- `negotiated_key_exchange_group()` returns `None` for a TLS 1.2 resumption, per the rustls docs. Not tested. The probe makes full handshakes only.
+- SSH: nothing is tested yet. See `00-context.md` section 10, item 9.

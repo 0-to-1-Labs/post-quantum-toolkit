@@ -1,0 +1,118 @@
+# 08 — Private PKI with ML-DSA
+
+Prefix: `PKI`. Language: Python, Rust (probe additions). Phase: 3. Depends on: specs 01, 11.
+
+## Problem
+
+PQ key exchange does not protect authentication. Certificates on the public web must stay classical until public CAs can issue PQ certificates.
+Inside an organization the situation is different: the team controls the CA, the servers, and the clients.
+Internal mTLS can move to ML-DSA now. This matches NSA action 3. Few teams know how to start, and tool support is uneven.
+
+## Users
+
+- A platform team that runs internal mTLS between services.
+- A security team that owns an internal CA.
+
+## Goals
+
+- A reference private PKI that issues ML-DSA certificates, built from existing software.
+- A tested path from a classical internal PKI to a PQ one, with both valid during the transition.
+- A compatibility table: which servers, clients, and languages accept ML-DSA certificates today.
+
+## Non-goals
+
+- A new CA implementation.
+- Public web certificates. Track Merkle Tree Certificates and CA/Browser Forum progress; do not build for them yet.
+- Hardware security module integration in version 1. Document the interface.
+- Code signing and firmware signing. These can become a later spec.
+
+## Existing work
+
+- OpenSSL 3.5 creates ML-DSA-44, -65, and -87 keys and X.509 certificates (RFC 9881).
+- AWS Private CA, Microsoft AD CS, and Infisical issue ML-DSA certificates.
+- step-ca and cert-manager: ML-DSA support is not confirmed. **First task:** verify both.
+- Chrome 150 reportedly accepts ML-DSA trust anchors for private PKI.
+
+## Design
+
+### Part 1: Compatibility research (do this first)
+
+Extend the spec 05 harness: serve an ML-DSA certificate chain from a spec 01 image and record which clients complete the handshake.
+Extend `dk-probe` to report the certificate chain's signature algorithms and to offer ML-DSA signature schemes.
+The result decides how much of Parts 2 to 4 is possible today.
+
+### Part 2: Reference CA
+
+A documented, scripted setup with a two-level hierarchy:
+
+- **Root CA:** offline, ML-DSA-87.
+- **Issuing CA:** online, ML-DSA-65 by default, short-lived leaf certificates.
+
+Three backends behind one interface:
+1. OpenSSL 3.5 command line, for learning and for small teams.
+2. step-ca or another open source CA, if it supports ML-DSA.
+3. AWS Private CA through Terraform, for teams that prefer a managed CA.
+
+### Part 3: Dual-chain transition
+
+During migration a server must serve old and new clients. Options to test and document:
+
+1. **Two certificates on one listener.** The server selects by the client's `signature_algorithms`. Verify which proxies support this for ML-DSA.
+2. **Two listeners or SNI names.** Simple, with more configuration.
+3. **Composite or hybrid certificates.** Standards are unsettled. Record status only.
+
+Trust bundles carry both roots until the classical root is retired.
+A written cutover plan covers: add the new root, issue dual, measure with the spec 06 monitor, remove the classical root.
+
+### Part 4: Kubernetes integration
+
+If cert-manager supports ML-DSA, provide an `Issuer` example. If it does not, provide a small external issuer or a CSI-based delivery, and send the feature upstream.
+
+### Interim guidance
+
+Where ML-DSA is not possible, the docs give the NSA interim choice: RSA 3072 or P-384 roots.
+
+## Requirements
+
+- **PKI-R1** `dk-probe` reports the signature algorithm of each certificate in the chain and its class.
+- **PKI-R2** A published table lists which servers and clients accept ML-DSA certificate chains, with versions and test dates.
+- **PKI-R3** A scripted setup creates the two-level hierarchy with the OpenSSL backend.
+- **PKI-R4** Leaf certificates default to a lifetime of 7 days or less, with automated renewal.
+- **PKI-R5** The spec 01 images serve an ML-DSA certificate where the proxy and library support it.
+- **PKI-R6** The spec 01 images serve a classical and an ML-DSA certificate on one listener where the proxy supports it.
+- **PKI-R7** The docs give a cutover plan with a rollback step at each stage.
+- **PKI-R8** The root key ceremony is documented, with the root key offline.
+- **PKI-R9** Revocation is covered: short lifetimes first, CRL or OCSP where needed.
+- **PKI-R10** The Terraform module creates an ML-DSA hierarchy in AWS Private CA.
+- **PKI-R11** The docs record handshake size for each ML-DSA parameter set and the effect on latency.
+- **PKI-R12** The parameter sets are settings. A `cnsa` option uses ML-DSA-87 at every level.
+
+## Security requirements
+
+- Root private keys never exist on a networked machine in the reference setup.
+- Scripts never print private keys and set restrictive file permissions.
+- The docs state that the OpenSSL backend is a reference, and that production use needs key protection that fits the organization.
+- Run `crypto-change-review` on every change.
+
+## Validation
+
+- An end-to-end test: create the hierarchy, issue a leaf, serve it from a spec 01 image, connect with a client that trusts only the ML-DSA root, and assert success.
+- A negative test: a client that trusts only the classical root must fail against an ML-DSA-only server.
+- A dual-chain test: both an old and a new client succeed against one listener.
+
+## Upstream plan
+
+- Contribute ML-DSA support or tests to step-ca and cert-manager if they lack it.
+- Report proxy gaps in dual-certificate selection.
+
+## Open questions
+
+1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener?
+2. Do rustls and Go support ML-DSA certificate verification today? Go is reported as blocked on `crypto/mldsa`.
+3. Does ML-DSA chain size (about 2,420 bytes per ML-DSA-44 signature) cause handshake failures in real networks?
+4. Should the project wait for composite certificate standards before it recommends a dual approach?
+5. What do SPIFFE and SPIRE support for ML-DSA?
+
+## Facts to verify
+
+See `00-context.md` section 4.6 and section 10, items 6, 7. Every "reportedly" in this spec needs a primary source.

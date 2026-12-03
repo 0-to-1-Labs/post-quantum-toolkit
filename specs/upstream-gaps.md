@@ -1,0 +1,74 @@
+# Upstream gaps
+
+One entry per gap. Each entry has the evidence, a link, and a patch outline.
+Status values: `found` (not reported yet), `reported`, `patch sent`, `merged`, `declined`.
+Search the upstream tracker for a duplicate before you report. That search is not done yet for UG-1, UG-2, UG-3, UG-5, and UG-6.
+
+## UG-1 Caddy: no log field or placeholder for the negotiated group
+
+- **Project:** caddyserver/caddy. **Status:** found. **Blocks:** IMG-R5 for `dk-caddy`, MON-R2 for Caddy.
+- **Evidence (2026-12-02):** Caddy 2.11.9. The access log `tls` object holds `resumed`, `version`, `cipher_suite`, `proto`, `server_name`, and `ech`.
+  `{http.request.tls.curve}` and similar names do not expand. Source: `modules/caddyhttp/marshalers.go` and `modules/caddyhttp/replacer.go` at tag `v2.11.9`.
+- **Patch outline:** Go `tls.ConnectionState` has a `CurveID` field (reported for Go 1.25 and later; confirm in the Go source).
+  Add `curve` to the `LoggableTLSConnState` encoder and a `{http.request.tls.curve}` placeholder. Print the name from `tls.CurveID.String()`.
+- **Size:** small.
+
+## UG-2 Caddy: `curves` rejects `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`
+
+- **Project:** caddyserver/caddy. **Status:** found. **Blocks:** the full `compat` and `pq-required` lists, and `cnsa`, on `dk-caddy`.
+- **Evidence (2026-12-02):** Caddy 2.11.9 on Go 1.27.3 fails `caddy validate` with "Wrong curve name or curve not supported" for `secp256r1mlkem768` and `secp384r1mlkem1024`.
+  `SupportedCurves` in `modules/caddytls/values.go` at `v2.11.9` lists `x25519mlkem768`, `x25519`, `secp256r1`, `secp384r1`, `secp521r1`.
+  Traefik 3.8.0 on Go 1.27.4 negotiates both groups, so the Go runtime has them.
+- **Patch outline:** add the two `tls.CurveID` constants to `SupportedCurves`. Add a test.
+- **Size:** small.
+
+## UG-3 Traefik: no access log field for the negotiated group
+
+- **Project:** traefik/traefik. **Status:** found. **Blocks:** a Traefik parser in spec 06, GEN-R9 for Traefik.
+- **Evidence (2026-12-02):** `pkg/middlewares/accesslog/logdata.go` at tag `v3.8.0` defines `TLSVersion`, `TLSCipher`, and `TLSClientSubject` only.
+- **Patch outline:** add a `TLSCurve` field from `tls.ConnectionState.CurveID`.
+- **Size:** small.
+
+## UG-4 tlsref configurator (former Mozilla SSL Configuration Generator)
+
+- **Project:** tlsref/configurator. **Status:** found. An upstream issue exists: tlsref #23 (open since 2026-10-03).
+- **Gap A: group preference.** The output joins groups with `:`. On OpenSSL 3.5 a client that sends only a classical key share then gets a classical group.
+  **Evidence:** our nginx test in `00-context.md` section 4.2.1 reproduces it and shows that `/` fixes it.
+  **Patch outline:** when OpenSSL is 3.5 or later, emit `X25519MLKEM768/X25519:prime256v1:secp384r1` for nginx, HAProxy, and Apache. Attach the handshake evidence to tlsref #23 first.
+- **Gap B: Envoy has no template.** Envoy also needs an explicit `ecdh_curves` list for a hybrid group. Medium size.
+- **Gap C: the OpenSSL 3.5 gate also applies to Caddy and Traefik,** which use Go. Reported by a source read; the effect on output is not verified.
+- **Contribution notes:** one maintainer reviews. Outside pull requests wait for months. Open an issue first, keep each patch small, and state plainly how the patch was written and tested.
+
+## UG-5 Apache httpd: no `mod_ssl` variable for the negotiated group
+
+- **Project:** Apache httpd. **Status:** found, not confirmed. **Blocks:** GEN-R9 for Apache, an Apache parser in spec 06.
+- **Evidence (2026-12-02):** httpd 2.4.71 with OpenSSL 3.5.9. `%{SSL_CURVE}x` and `%{SSL_SERVER_TEMP_KEY}x` print `-` on a hybrid and on a P-384 handshake.
+  The `mod_ssl` variable list in the source is not read yet. Read it before you report.
+- **Patch outline:** add an `SSL_GROUP` variable from `SSL_get0_group_name()` (OpenSSL 3.2 and later).
+- **Size:** small to medium.
+
+## UG-6 Envoy: `ecdh_curves` rejects `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`; documentation of defaults
+
+- **Project:** envoyproxy/envoy. **Status:** found. **Blocks:** the full profile lists and `cnsa` on `dk-envoy`.
+- **Evidence (2026-12-02):** Envoy 1.39.6 fails config validation for both names. It accepts `X25519MLKEM768`, `MLKEM1024`, and `P-521`.
+  The cause can be BoringSSL, which Envoy does not control. Check BoringSSL group support before you report.
+- **Second point:** the default list has no hybrid group (`X25519`, `P-256` per `common.proto` at `v1.39.6`; a test confirms a classical result).
+  A default change is a policy question for Envoy. Ask in an issue; do not send a patch first.
+- **Size:** unknown.
+
+## UG-7 pqcscan: small robustness fixes
+
+- **Project:** anvilsecure/pqcscan. **Status:** found. **Blocks:** nothing. This project uses pqcscan as a cross-check only.
+- **Evidence (source read at commit `fc74c82`, 2026-12-02):** unknown SSH key exchange names are dropped from the output (`pqcscan/src/ssh.rs`);
+  SSH and TLS each use one fixed-size read with no reassembly; the exit code is 0 when a target fails to resolve; timeouts are fixed.
+- **Patch outline:** four separate small patches: report unknown names, loop the reads, exit non-zero on a scan error, add timeout flags.
+- **Note:** negotiated-group reporting is not a small patch. pqcscan sends an empty key share and completes no handshake. See spec 11.
+
+## UG-8 rustls: no `SecP384r1MLKEM1024` key exchange group
+
+- **Project:** rustls/rustls. **Status:** declined once. **Blocks:** a full `cnsa` check in the probe (PRB-R14).
+- **Evidence (2026-12-02):** rustls 0.23.47 and `0.24.0-dev.3` ship seven groups in `crypto::aws_lc_rs::kx_group`; `SecP384r1MLKEM1024` is not one.
+  The `Hybrid` type is `pub(crate)`. Pull request https://github.com/rustls/rustls/pull/3293 was closed unmerged on 2026-10-01.
+  The maintainer said a user can implement `SupportedKxGroup`. This project does not do that: it is cryptographic glue code (hard rule 1).
+- **Next step:** do not reopen the same patch. Ask in an issue whether RFC 10024 publication and the NSA advisory of 2026-12-01 change the decision. Read the pull request discussion first.
+- **Also missing:** `secp521r1` and finite-field groups. No upstream issue found (one title search only).

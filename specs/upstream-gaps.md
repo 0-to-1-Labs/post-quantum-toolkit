@@ -72,3 +72,11 @@ Search the upstream tracker for a duplicate before you report. That search is no
   The maintainer said a user can implement `SupportedKxGroup`. This project does not do that: it is cryptographic glue code (hard rule 1).
 - **Next step:** do not reopen the same patch. Ask in an issue whether RFC 10024 publication and the NSA advisory of 2026-12-01 change the decision. Read the pull request discussion first.
 - **Also missing:** `secp521r1` and finite-field groups. No upstream issue found (one title search only).
+
+## UG-9 Caddy (Go) and Envoy (BoringSSL): TLS 1.3 cipher suites are not configurable
+
+- **Projects:** Go `crypto/tls`, BoringSSL. **Status:** found; a patch is not expected to be accepted. **Blocks:** the full cipher policy (IMG-R22) on `dk-caddy` and `dk-envoy`.
+- **Evidence (2026-12-03):** Caddy 2.11.9 with `ciphers` and Envoy 1.39.6 with `cipher_suites`, both limited to AES-256-GCM and ChaCha20-Poly1305.
+  An OpenSSL 3.5.9 client that offers only `TLS_AES_128_GCM_SHA256` completes a TLS 1.3 handshake with both. Caddy also selects AES-128 for a default OpenSSL client.
+- **Next step:** read the upstream position of each library first; both are reported to fix the list on purpose. Do not send a patch.
+  A smaller request can fit: ask Go to prefer AES-256 when the client order permits. Decide after the read.

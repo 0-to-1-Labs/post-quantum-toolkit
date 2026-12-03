@@ -45,12 +45,26 @@ NSA has confirmed neither reading.
 so `X25519MLKEM768` remains a sound default. For classical fallback, prefer `secp384r1` over `X25519` and `secp256r1`.
 Make the fallback list a setting so the project can react in one release if facts change.
 
+### 1.5 Public claims after the advisory (2026-12-03, not verified)
+
+Public posts by technology executives now say that all classical public-key cryptography is at near-term risk, including RSA 2048 and P-384.
+One such post is the source for the scope changes of 2026-12-03 (cipher policy, certificate strength, exposure report, VPN keys, credential rotation).
+The posts give no evidence, and some call themselves speculative. No primary source confirms them. **Do not cite them as fact in a tool or a guide.**
+
+Design consequences, valid whether the claims hold or not:
+
+- The claims list P-384 as at risk, and also repeat the NSA interim choice of RSA 3072 and P-384. Keep P-384 as the default fallback, keep the fallback a setting, and treat `pq-required` as the destination.
+- If classical signatures fail, an attacker can forge a certificate and intercept a live connection. PQ key exchange does not stop that. The "forged authentication" row below is then a near-term threat, not a later one.
+- Symmetric strength matters: prefer AES-256 and ChaCha20, and SHA-384 or better. See section 6.
+
 ## 2. Threat model
 
 | Threat | What it means | Fix | Difficulty |
 |---|---|---|---|
 | Harvest now, decrypt later | An attacker records traffic today and decrypts it when an attack exists. | PQ or hybrid key exchange | Low: a server setting |
-| Forged authentication | An attacker breaks a signature key and impersonates a server, a user, or a software vendor. | PQ signatures (ML-DSA) in certificates and keys | High: needs CA and client support |
+| Forged authentication | An attacker breaks a signature key and impersonates a server, a user, or a software vendor. | PQ signatures (ML-DSA) in certificates and keys. Interim: RSA 3072 or P-384. | High: needs CA and client support |
+| Exposed secrets | A credential crossed a classical TLS or SSH connection in the past. A recorded session can reveal it later. | Find the exposed services, then rotate the credentials | Medium: needs an inventory |
+| Weak symmetric cipher | A connection uses AES-128 or a hash below SHA-384. | Cipher policy in each profile | Low on OpenSSL-based servers; not possible in TLS 1.3 on Caddy and Envoy |
 | Downgrade | An attacker or an old client forces a classical handshake. | Refuse classical groups (`pq-required` profile) | Medium: breaks old clients |
 | False assurance | A team believes it has PQ protection and does not. | Proof by handshake test, per-connection logging | Low: this project's main value |
 
@@ -140,6 +154,20 @@ The output has two formats. The format depends on the group type, not on the Ope
 
 A check that greps only for `Negotiated TLS1.3 group` reads a classical handshake as "no result".
 
+### 4.2.4 Cipher suite control (T, 2026-12-03)
+
+Test: each proxy with a cipher setting that permits AES-256-GCM and ChaCha20-Poly1305 only. Client: OpenSSL 3.5.9.
+
+| Proxy | TLS 1.3 setting | AES-128-only TLS 1.3 client | TLS 1.2 AES-128 client | Default choice for a default OpenSSL client |
+|---|---|---|---|---|
+| nginx 1.31.10 | `ssl_conf_command Ciphersuites …` | Refused, alert 40 | Refused (`ssl_ciphers`) | `TLS_AES_256_GCM_SHA384` |
+| HAProxy 3.4.9 | `ciphersuites …` on `bind` | Refused, alert 40 | Refused (`ciphers`) | `TLS_AES_256_GCM_SHA384` |
+| Caddy 2.11.9 | **None. The `ciphers` option does not affect TLS 1.3.** | **Accepted** | Refused (`ciphers`) | **`TLS_AES_128_GCM_SHA256`** |
+| Envoy 1.39.6 | **None. `cipher_suites` does not affect TLS 1.3.** | **Accepted** | Refused (`cipher_suites`) | `TLS_AES_256_GCM_SHA384` |
+
+With no setting, all four accept AES-128 in TLS 1.3 and TLS 1.2. nginx with no setting follows the client's order.
+Go `crypto/tls` and BoringSSL fix the TLS 1.3 suite list by design. Traefik (Go) is expected to behave like Caddy; not tested. Apache httpd is not tested.
+
 ### 4.3 Operating systems
 
 | Distro | OpenSSL | Result |
@@ -191,16 +219,20 @@ Before you write a component, check whether one of these tools can do it. Prefer
 
 All tools in this project use the same three profiles.
 
-| Profile | TLS groups, in order | Minimum TLS | Use |
-|---|---|---|---|
-| `compat` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `secp384r1` | 1.2 (1.3 preferred) | Default. PQ for modern clients, service for old clients. |
-| `pq-required` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | 1.3 | Refuse every classical handshake. |
-| `cnsa` | `SecP384r1MLKEM1024`, `MLKEM1024` | 1.3 | Nearest match to CNSA 2.0. Verify library support first. |
+| Profile | TLS groups, in order | Minimum TLS | Cipher suites | Use |
+|---|---|---|---|---|
+| `compat` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `secp384r1` | 1.2 (1.3 preferred) | AES-256-GCM, ChaCha20-Poly1305 | Default. PQ for modern clients, service for old clients. |
+| `pq-required` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | 1.3 | AES-256-GCM, ChaCha20-Poly1305 | Refuse every classical handshake. |
+| `cnsa` | `SecP384r1MLKEM1024`, `MLKEM1024` | 1.3 | AES-256-GCM only | Nearest match to CNSA 2.0. Verify library support first. |
+
+Cipher suite names in `profiles.toml`: `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` for TLS 1.3; the ECDHE suites with AES-256-GCM or ChaCha20-Poly1305 for TLS 1.2.
+No profile permits AES-128, CBC suites, or a suite with SHA-1.
 
 Rules:
 - A profile is an ordered list of tiers. A server must use a group from the first tier that has a common group with the client, even when the client sends a key share for a later tier only. For `compat`, tier 1 is the hybrid groups and tier 2 is the fallback list. OpenSSL-based servers need the `/` tuple separator for this. See section 4.2.1.
 - A server that does not support a group in the list omits that group. Caddy 2.11.9 and Envoy 1.39.6 support `X25519MLKEM768` only. A tool never renders a tier 1 that is empty; it refuses.
 - `cnsa` works on nginx, HAProxy, and Apache httpd with OpenSSL 3.5 (T). Caddy cannot do it. Traefik and Envoy are not tested for the full list. A default OpenSSL 3.5 client fails against a `cnsa` server, because it does not offer `SecP384r1MLKEM1024`. Browser behavior against `cnsa` is not verified.
+- The cipher list is part of the profile. nginx and HAProxy enforce it in TLS 1.3 and TLS 1.2 (T). Caddy and Envoy enforce it in TLS 1.2 only; they accept `TLS_AES_128_GCM_SHA256` in TLS 1.3 and no setting changes that (T). See section 4.2.4. Each tool states this limit. `cnsa` is not available on Caddy and Envoy for this reason also.
 - The fallback list in `compat` is a setting. The default excludes `X25519` and `secp256r1` as standalone groups. See section 1.4.
 - A profile is one data file (`profiles.toml`) that all tools read. One change updates every tool.
 - The `cnsa` profile makes no compliance claim. It is a best effort.
@@ -212,6 +244,8 @@ Rules:
 3. The `compat` profile permits classical handshakes for old clients. Those connections have no PQ protection.
 4. Hybrid handshakes are larger. Some old network devices drop them.
 5. These tools do not make a system compliant with CNSA 2.0, FIPS 140-3, or any other standard.
+6. A classical certificate can be forged if its signature algorithm fails. PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live.
+7. A secret that crossed a classical connection before the change stays exposed. These tools protect new connections only. Rotate such secrets.
 
 ## 8. Audience
 

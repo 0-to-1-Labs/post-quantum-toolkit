@@ -59,6 +59,10 @@ Rebuild a proxy from source only if a later decision selects a different TLS lib
 | `dk-caddy` | `X25519MLKEM768` + fallback | `X25519MLKEM768` only | No. The image exits non-zero. | No. Upstream gap. |
 | `dk-envoy` | `X25519MLKEM768` + fallback | `X25519MLKEM768` only | No in version 1. The image exits non-zero. | Yes, with BoringSSL names (`P-384`) |
 
+Cipher policy (tested 2026-12-03): `dk-nginx` and `dk-haproxy` refuse AES-128 in TLS 1.3 and TLS 1.2.
+`dk-caddy` and `dk-envoy` refuse AES-128 in TLS 1.2 only. In TLS 1.3 they accept `TLS_AES_128_GCM_SHA256`, and no setting changes that.
+Their self-test runs with `--allow-aes128-tls13`, and their startup line and README state the limit. A user who needs the full cipher policy uses `dk-nginx` or `dk-haproxy`.
+
 The OpenSSL-based images render the group list with the `/` tuple separator between the hybrid tier and the fallback tier.
 Without it, a client that sends only a classical key share gets a classical handshake. See `00-context.md` section 4.2.1.
 
@@ -96,11 +100,12 @@ A user can also mount a full native config file. The self-test still runs agains
 3. Start the proxy.
 4. Run `dk-probe check 127.0.0.1:$DK_LISTEN --profile $DK_PROFILE`.
 5. If the check fails, print the reason, stop the proxy, and exit non-zero.
-6. Print one line: the proxy version, the TLS library version, the profile, and the negotiated group.
+6. Print one line: the proxy version, the TLS library version, the profile, the negotiated group, and the cipher suite.
+7. Print one line per active limit. Under `compat`: "classical fallback is ON: old clients connect with no PQ protection". On `dk-caddy` and `dk-envoy`: the AES-128 limit. For a certificate with `cert_strength: weak`: the key type and a pointer to the docs.
 
 ### Logging
 
-Each access log line is JSON and includes `tls_version`, `tls_group`, `tls_cipher`, and `client_addr`.
+Each access log line is JSON and includes `tls_version`, `tls_group`, `tls_cipher`, `client_addr`, and `service` (the value of `DK_SERVICE`, default: the container host name).
 The field names are the same for every image. Spec 06 reads this format.
 The value of `tls_group` is the proxy's own spelling (`secp384r1`, `SECP384R1`, `P-384`). `profiles.toml` holds the alias table. Readers map the value to the canonical name.
 `dk-caddy` cannot fill `tls_group` until Caddy exposes the negotiated group. Its log line carries `"tls_group": null`.
@@ -133,6 +138,8 @@ The README states this limit. For a remote backend, the image offers the same hy
 - **IMG-R19** An image that cannot apply the selected profile (for example, `cnsa` on `dk-caddy`) exits non-zero before it listens, and names the reason.
 - **IMG-R20** A FIPS variant exists for `dk-nginx` and `dk-haproxy`. Its tag carries the suffix `-fips`. Its startup line names the module and whether the module runs in FIPS mode. It passes the same handshake tests as the standard image, with one permitted difference: where the module cannot offer `X25519MLKEM768` in FIPS mode, the variant negotiates `SecP256r1MLKEM768` with a client that offers it.
 - **IMG-R21** The `dk-nginx` docs ship a Compose example with an ACME client sidecar that obtains a certificate and triggers a reload.
+- **IMG-R22** Each image applies the profile's cipher list. `dk-nginx` and `dk-haproxy` refuse a client that offers only AES-128 suites, in TLS 1.3 and TLS 1.2. `dk-caddy` and `dk-envoy` refuse it in TLS 1.2 and state the TLS 1.3 limit at startup and in the README.
+- **IMG-R23** The startup output names each active limit in plain words: classical fallback under `compat`, the AES-128 limit, and a weak certificate.
 
 ## Security requirements
 

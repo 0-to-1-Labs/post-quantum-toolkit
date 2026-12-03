@@ -122,6 +122,7 @@ The page is a local file in `docs/`. Hosting is the user's decision.
 - **GEN-R14** The tool omits a profile group that the server does not support, lists the omission as a warning, and refuses when the hybrid tier is empty.
 - **GEN-R15** For Envoy and Traefik, the default output is the YAML object that holds the setting, and `--format full` gives a complete minimal config that the server loads unchanged. `docs/` holds one full example per server.
 - **GEN-R16** `detect --ssh` reads the server and TLS library versions from a remote host. It runs read-only version commands through the system `ssh` client, with the user's own SSH configuration. It stores no credential.
+- **GEN-R17** The fragment sets the profile's cipher list for TLS 1.3 and TLS 1.2 where the server has a setting. Where it has none (TLS 1.3 on Caddy, Traefik, Envoy), the tool prints a warning that names the limit. Tested directives: nginx `ssl_conf_command Ciphersuites` and `ssl_ciphers`; HAProxy `ciphersuites` and `ciphers`; Caddy `ciphers`; Envoy `cipher_suites`.
 
 ## Security requirements
 
@@ -155,4 +156,5 @@ Answered by the user on 2026-12-03: Envoy and Traefik output (GEN-R15) and `dete
 `00-context.md` section 10, items 1, 3, 4, and 6, are done for the current official images. Still open:
 
 - The minimum version of each server and TLS library that supports a hybrid group.
+- Cipher directives for Apache httpd and Traefik. Not tested.
 - Open questions 1 and 2 above.

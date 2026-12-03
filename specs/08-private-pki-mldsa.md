@@ -37,6 +37,10 @@ Internal mTLS can move to ML-DSA now. This matches NSA action 3. Few teams know 
 
 ### Part 1: Compatibility research (do this first)
 
+Schedule (user decision, 2026-12-03): Part 1 runs in Phase 2, directly after spec 05, because it extends that harness. Parts 2 to 4 stay in Phase 3.
+Reason: if classical signatures are at near-term risk, the team must know early how much of a PQ private PKI is possible.
+Known input (tested 2026-12-02): rustls 0.23.47 verifies an ML-DSA-65 certificate from OpenSSL 3.5 over TLS 1.3. So `dk-probe` can test ML-DSA servers without new upstream work.
+
 Extend the spec 05 harness: serve an ML-DSA certificate chain from a spec 01 image and record which clients complete the handshake.
 Extend `dk-probe` to report the certificate chain's signature algorithms and to offer ML-DSA signature schemes.
 The result decides how much of Parts 2 to 4 is possible today.

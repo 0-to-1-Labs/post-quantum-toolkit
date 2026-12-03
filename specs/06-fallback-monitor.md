@@ -45,7 +45,7 @@ This also matches NSA action 6: detect weak cryptography in live traffic.
 
 ### Processing
 
-For each connection, read `tls_group`, `tls_version`, `client_addr`, and `user_agent` if present.
+For each connection, read `tls_group`, `tls_version`, `tls_cipher`, `client_addr`, `service`, and `user_agent` if present.
 Read `tls_cert_sig` (the server certificate signature algorithm) if present, and map it to a class: `classical` or `pq`.
 Normalize the group name first: proxies spell the same group in different ways (`secp384r1`, `SECP384R1`, `P-384`). The alias table lives in `profiles.toml`. The match ignores case.
 Map the canonical name to a class with `profiles.toml`.
@@ -58,6 +58,9 @@ Aggregate by class, by client network (configurable prefix length), and by user 
   total connections, share per class, the top classical clients, and a daily trend.
 - **Readiness verdict:** "ready for pq-required" when classical share stays under a threshold (default 0.1%) for a window (default 14 days).
 - **Dashboards:** a Grafana dashboard JSON and example alert rules.
+- **Exposure report:** `dk-monitor exposure [--since DATE]` lists, per service: the first and last date with a classical handshake, the count and share of classical handshakes, and the weakest cipher seen.
+  A team uses it to decide which credentials to rotate: a secret that a service received or sent over a classical connection can be in a recorded session.
+  The report states its own limit on every run: it knows nothing about traffic before the monitor started. For that period, treat every service as exposed.
 
 ### Privacy
 
@@ -88,6 +91,7 @@ A local embedded store (SQLite) with daily roll-ups. Raw lines are not kept.
 - **MON-R15** A line with a TLS version and no group (for example, from `dk-caddy`) counts as class `unknown`, with a separate reason label. It never counts as hybrid.
 - **MON-R16** The monitor counts connections per certificate signature class when the input carries the field. The report shows the share per class. An input with no such field shows "not available", never zero.
 - **MON-R17** The monitor parses Zeek `ssl.log` and produces the same metrics and report as for proxy logs.
+- **MON-R18** `exposure` reports, per service, the first and last classical handshake, the classical count and share, and the weakest cipher suite seen. It exports table, JSON, and CSV. It prints the date the monitor's data starts and says that earlier traffic is unknown.
 
 ## Security requirements
 

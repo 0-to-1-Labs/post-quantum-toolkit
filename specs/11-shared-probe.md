@@ -90,12 +90,28 @@ Do not complete the key exchange or authenticate.
   "cipher_suite": "TLS_AES_256_GCM_SHA384",
   "cert_signature_algorithm": "ecdsa-with-SHA384",
   "cert_key_class": "classical",
+  "cert_key_algorithm": "ECDSA P-384",
+  "cert_strength": "interim",
+  "accepts_aes128": false,
   "error": null,
   "duration_ms": 41
 }
 ```
 
 `group_class` is one of `hybrid`, `pq`, `classical`. The mapping from group name to class lives in `profiles.toml`.
+
+`cert_strength` is one of:
+- `pq`: ML-DSA or SLH-DSA key and signature.
+- `interim`: RSA 3072 bits or more, or ECDSA P-384 or P-521. This is the NSA interim choice as quoted by secondary sources.
+- `weak`: everything else, for example RSA 2048, ECDSA P-256, Ed25519.
+The value uses the weaker of the leaf key and the leaf signature. The thresholds live in `profiles.toml`, because the facts can change.
+`weak` is a finding, not a failure: public CAs issue such certificates by default. `check --require-cert interim|pq` makes it a failure.
+
+Cipher check: the probe offers only the profile's cipher suites in its normal handshakes.
+`check` adds one handshake that offers `TLS_AES_128_GCM_SHA256` only, and reports `accepts_aes128`.
+An accepted AES-128 handshake is a policy failure under every profile. `--allow-aes128-tls13` turns it into a finding for `compat` and `pq-required`; it has no effect under `cnsa`.
+The flag exists because Caddy and Envoy cannot refuse AES-128 in TLS 1.3 (`00-context.md` section 4.2.4).
+Not tested yet: the rustls API for a per-connection cipher suite list.
 
 ### CLI
 
@@ -132,6 +148,8 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R14** `check --profile cnsa` never reports a pass for a group that the probe cannot offer. It lists each such group as not tested.
 - **PRB-R15** `check --cross-check` tests each group in `not_tested` with a local `openssl s_client` and merges the results. Under `pq-required`, the check fails when a classical group that only the cross-check can offer (`secp521r1`, a finite-field group) completes a handshake.
 - **PRB-R16** Every `check` result carries a `not_tested` list. It is empty only when the probe, with or without the cross-check, offered every group that the profile decision needs.
+- **PRB-R17** `check` fails when the server completes a handshake with a client that offers only AES-128 cipher suites. `--allow-aes128-tls13` reports it as a finding under `compat` and `pq-required`. Under `cnsa` it always fails.
+- **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert interim|pq` fails on a weaker certificate.
 
 ## Security requirements
 

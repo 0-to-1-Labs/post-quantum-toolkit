@@ -6,7 +6,7 @@ Read `specs/00-context.md` first. Section 12 there holds the test record that th
 
 ## 1. What the research changed
 
-Seven findings shape this plan. Each one came from a real handshake or a source read on 2026-12-02.
+Eight findings shape this plan. Each one came from a real handshake or a source read on 2026-12-02 or 2026-12-03.
 
 1. **The official proxy images are already PQ-capable.** nginx, HAProxy, and Caddy negotiate `X25519MLKEM768` by default. Envoy does it with one setting. The images need no source build. The project's value is policy and proof, not the build.
 2. **The HAProxy vendor-build claim is false.** The official image is a source build against OpenSSL 3.5.9, and it negotiates hybrid groups.
@@ -15,6 +15,8 @@ Seven findings shape this plan. Each one came from a real handshake or a source 
 5. **Caddy, Traefik, and Apache httpd cannot log the negotiated group.** The monitor cannot cover them. Caddy and Envoy also accept only one hybrid group name.
 6. **pqcscan and the former Mozilla generator do not fit as a base.** pqcscan reports supported groups, not the negotiated group. The generator is browser JavaScript. Both get small upstream patches; neither gets wrapped.
 7. **rustls cannot offer `SecP384r1MLKEM1024`.** Upstream closed the pull request. The probe proves `cnsa` through `MLKEM1024` only and says so (PRB-R14).
+
+8. **Caddy and Envoy cannot refuse AES-128 in TLS 1.3** (tested 2026-12-03). nginx and HAProxy can. The cipher policy is full on the OpenSSL-based images and partial on the other two.
 
 ## 2. Decisions
 
@@ -33,6 +35,7 @@ Seven findings shape this plan. Each one came from a real handshake or a source 
 | Generator output for Envoy and Traefik | YAML object by default; `--format full` for a complete config; one full example in `docs/` | User, 2026-12-03 |
 | `detect` over SSH | In version 1 | User, 2026-12-03 |
 | NSA advisory | The user downloads the PDF; task M0.1 reads it | User, 2026-12-03 |
+| Scope additions after public claims of wider risk | Cipher policy, certificate strength, exposure report (Phase 1). SSH first in Phase 2. PKI research early. New spec 12 (VPN keys). Rotation runbook in spec 09. | User, 2026-12-03 |
 | Probe base | New code on rustls 0.23 + aws-lc-rs; pqcscan as a test cross-check | Research |
 | Generator base | New Python package; tlsref data as a test cross-check | Research |
 | Python to probe | Subprocess with `--json`; no PyO3 (PRB-R12) | Research |
@@ -62,8 +65,16 @@ Seven findings shape this plan. Each one came from a real handshake or a source 
 | GEN-R10 | Changed (2026-12-03): exception for `detect --ssh`. |
 | GEN-R15, GEN-R16 | New (2026-12-03): full config output for Envoy and Traefik; `detect --ssh`. |
 | MON-R16, MON-R17 | New (2026-12-03): certificate signature class; Zeek `ssl.log` input. |
+| PRB-R17, PRB-R18 | New (2026-12-03): AES-128 check; certificate key, size, and strength. |
+| IMG-R22, IMG-R23 | New (2026-12-03): cipher policy in the images; plain-word limits at startup. |
+| GEN-R17 | New (2026-12-03): cipher list in fragments, with a warning where a server has no setting. |
+| MON-R18 | New (2026-12-03): exposure report per service. |
+| GDE-R1, GDE-R7 | Changed (2026-12-03): ten guide pages; `EXPECTED` only for an `interim` certificate. Phase 3. |
+| GDE-R13, GDE-R14 | New (2026-12-03): rotation runbook; cipher and certificate strength in `dk-check`. Phase 3. |
+| VPN-R1 to VPN-R10 | New spec 12 (2026-12-03). Phase 2. No fact in it is verified. |
 
-`00-context.md` section 6 also changed: a profile is now an ordered list of tiers, and a server omits a group it does not support.
+`00-context.md` section 6 also changed: a profile is now an ordered list of tiers, a server omits a group it does not support, and each profile has a cipher list.
+Sections 1.5, 2, and 7 changed on 2026-12-03: unverified public claims, two new threats, and two new known limits (forged certificates, secrets already exposed).
 
 ## 4. Repository layout
 
@@ -148,6 +159,8 @@ curl -k https://localhost:8443/ && docker compose logs dk-nginx | tail -1   # JS
 | M2.9 Static builds: Linux x86_64 and arm64 (musl), macOS arm64. `AWS_LC_SYS` set to never use a system library. | PRB-R8 | CI: `file` reports "statically linked" for both Linux targets; each binary runs the M1 e2e test on its own runner. |
 | M2.10 `cargo deny`, `cargo clippy -D warnings`, and a pqcscan cross-check job (pinned commit, in a container). | PRB security reqs | CI: deny passes. Cross-check: each group the probe negotiates is in pqcscan's supported list for the same server. |
 | M2.11 `--verify-cert` and `--sni`. | PRB design | e2e: self-signed fails with `--verify-cert`; passes without. |
+| M2.13 Cipher policy: offer only the profile's suites in normal handshakes; one extra handshake with AES-128 only; `--allow-aes128-tls13`. First test the rustls API for a per-connection suite list. | PRB-R17 | e2e: nginx with the cipher setting → `accepts_aes128: false`, exit 0. nginx with no setting → exit 1. Caddy → exit 1; with the flag, exit 0 and a finding. `cnsa` with the flag still exits 1. |
+| M2.14 Certificate key algorithm, size, and `cert_strength`; thresholds from `profiles.toml`; `--require-cert`. | PRB-R18 | e2e with five certificates: RSA 2048 and P-256 and Ed25519 → `weak`; RSA 3072 and P-384 → `interim`; ML-DSA-65 → `pq`. `--require-cert interim` exits 1 on RSA 2048. |
 | M2.12 `--cross-check`: run local `openssl s_client` once per group in `not_tested`; merge the results. | PRB-R15, PRB-R16 | e2e: a server with `-groups secp521r1` only. `check --profile pq-required` without the flag exits 0 and lists `secp521r1` under `not_tested`. With the flag it exits 1. With no `openssl` on `PATH`, or with OpenSSL 3.0, the flag gives exit 2 and a reason. A target string with shell characters reaches `openssl` as one argument. `cnsa` with the flag tests `SecP384r1MLKEM1024` and empties `not_tested`. |
 
 **Demo:**
@@ -174,6 +187,8 @@ dk-probe ssh github.com:22
 | M3.11 Metrics on port 9145 (`DK_METRICS=on`). | Design | e2e: the endpoint answers; default is off. |
 | M3.12 README per image with the five known limits and the session-ticket note; Compose example per image. | IMG-R14, IMG-R15 | A CI check finds each limit sentence in each README. Each Compose example passes the M1-style test. |
 | M3.13 Security checks: no secrets in layers, TLS 1.0 and 1.1 off. | IMG security reqs | An OpenSSL 1.1.1 client container offers TLS 1.0 and 1.1 and fails. (An OpenSSL 3.5 client cannot make this test.) A layer scan finds no key file. |
+| M3.16 Cipher policy in every image, from `profiles.toml`. `dk-caddy` and `dk-envoy` run the self-test with `--allow-aes128-tls13`. | IMG-R22 | Profile matrix rows "AES-128-only client". On `dk-nginx` and `dk-haproxy`: failure in TLS 1.3 and TLS 1.2. On `dk-caddy` and `dk-envoy`: failure in TLS 1.2; success in TLS 1.3, and the startup output names the limit. |
+| M3.17 Startup limit lines; `service` field in the log line (`DK_SERVICE`). | IMG-R23 | e2e: `compat` prints the fallback line; `pq-required` does not. An RSA 2048 certificate prints the weak-certificate line. The log line validates against `schemas/access-log.v1.json`. |
 | M3.15 ACME sidecar Compose example for `dk-nginx`. First choose the client (spec 01, open question 1). | IMG-R21 | e2e against a local ACME test server (Pebble) in Compose: the sidecar obtains a certificate, nginx reloads, and the probe passes with `--verify-cert` against the test root. |
 | M3.14 Load test: handshake rate with and without hybrid groups. | Validation | A script publishes numbers to `docs/`. Not a pass/fail gate. |
 
@@ -185,9 +200,9 @@ dk-probe ssh github.com:22
 |---|---|---|
 | M4.1 `support.toml` schema and loader; first entries for the six servers from `00-context.md` 4.2, all `confidence = "tested"`. | GEN-R3 | Unit: the loader rejects an entry with no source, date, or confidence. |
 | M4.2 Version-range logic; refusal with the minimum version; "not verified" for a version below the tested range. | GEN-R2 | Unit tests for ranges. `nginx` + `openssl 3.0.13` returns a refusal that names `>=3.5`. |
-| M4.3 `generate()` library API and fragment renderers per server; tier separator; omission warning; `--format full` for Envoy and Traefik. | GEN-R1, GEN-R12, GEN-R13, GEN-R14, GEN-R15, GEN-R9 | Golden files: 6 servers × 3 profiles, with refusals where a server cannot apply a profile. Never TLS 1.0 or 1.1 in any output (a property test). |
+| M4.3 `generate()` library API and fragment renderers per server; tier separator; omission warning; `--format full` for Envoy and Traefik; the cipher list, with a warning where a server has no TLS 1.3 setting. First test the cipher directives for Apache httpd and Traefik. | GEN-R1, GEN-R12, GEN-R13, GEN-R14, GEN-R15, GEN-R17, GEN-R9 | Golden files: 6 servers × 3 profiles, with refusals where a server cannot apply a profile. Never TLS 1.0 or 1.1 in any output (a property test). |
 | M4.4 CLI: `generate`, `matrix`, `explain`; `--format json`; warnings (fallback present, entry older than 90 days); the verify command in the output. | GEN-R4, GEN-R8 | CLI tests. A frozen-clock test for the 90-day warning. JSON validates against a schema. |
-| M4.5 **The real test.** For each matrix entry: load the fragment into the server container, run the server's config check, then `dk-probe check`. For Envoy and Traefik, also start the server from the `--format full` output alone. | GEN-R6, GEN-R7, GEN-R13, GEN-R15 | CI matrix. An entry with no passing job fails the release. Includes the classical-key-share case for nginx, HAProxy, and Apache. |
+| M4.5 **The real test.** For each matrix entry: load the fragment into the server container, run the server's config check, then `dk-probe check`. For Envoy and Traefik, also start the server from the `--format full` output alone. The probe's AES-128 check runs on every entry. | GEN-R6, GEN-R7, GEN-R13, GEN-R15, GEN-R17 | CI matrix. An entry with no passing job fails the release. Includes the classical-key-share case for nginx, HAProxy, and Apache. |
 | M4.6 `detect` for nginx, HAProxy, Caddy, Apache. | GEN-R5 | e2e: run `detect` inside each official image; compare with the known versions. |
 | M4.7 No network at run time. | GEN-R10 | The test suite runs with sockets disabled (`pytest-socket`), except the `detect --ssh` tests. `mypy --strict` and `ruff` pass. |
 | M4.11 `detect --ssh user@host` through the system `ssh` client. | GEN-R16 | e2e: an OpenSSH server container with nginx installed; `detect --ssh` returns the same versions as a local `detect`. A host value that starts with `-` is refused. The test confirms that the tool writes no credential and no `known_hosts` entry of its own. |
@@ -215,6 +230,7 @@ uvx --from ./python dk-config generate --server nginx --server-version 1.24.0 --
 | M5.8 Throughput benchmark. | MON-R9 | Bench: ≥ 50,000 lines per second on one core on the CI runner. A regression gate at 40,000. |
 | M5.9 Run modes: sidecar container, systemd unit file, one-shot batch. | MON-R12 | e2e: the sidecar reads a shared log volume in the Compose example. Batch mode on a file prints a report. |
 | M5.11 Certificate signature class. First verify the log field per proxy; the fallback is a static value that the image entrypoint reads from its own certificate. Add `tls_cert_sig` to the image log line and to `schemas/access-log.v1.json`. | MON-R16 | e2e: `dk-nginx` with an ECDSA certificate reports 100% `classical`; with an ML-DSA-65 certificate it reports 100% `pq`. A stock log with no field reports "not available". |
+| M5.13 `exposure` report per service: first and last classical handshake, count, share, weakest cipher; table, JSON, CSV; the data start date and the "earlier traffic is unknown" line. | MON-R18 | Unit with a fixed data set of three services. e2e: two `dk-nginx` services with different `DK_SERVICE` values, one with classical traffic; the report lists exactly that one, with the right dates. The limit line is in every output format. |
 | M5.12 Zeek passive mode. First verify the `ssl.log` group field and its names on a current Zeek release, with a real capture of a hybrid handshake against `dk-nginx`. Then write the parser (JSON and TSV). | MON-R17 | Unit tests with the captured `ssl.log` lines. e2e: Zeek in a container watches the replay test from M5.7; the Zeek-based report equals the proxy-log report. A fuzz target. |
 | M5.10 Vector and Fluent Bit recipes; Grafana dashboard JSON and alert rules. | MON-R11 | e2e: each recipe counts the same replay data set and matches the monitor's totals. The dashboard JSON passes a lint. |
 
@@ -265,6 +281,9 @@ Every image and every generator entry runs this matrix. "—" means the image mu
 | Classical key share, hybrid offered (IMG-R18) | `X25519MLKEM768` | `X25519MLKEM768` | n/a |
 | TLS 1.2 client | success with `secp384r1` | failure | failure |
 | TLS 1.1 client (OpenSSL 1.1.1) | failure | failure | failure |
+| AES-128-only client, TLS 1.3 | failure on nginx and HAProxy; success with a stated limit on Caddy and Envoy | same | failure |
+| AES-128-only client, TLS 1.2 | failure | n/a | n/a |
+| Negotiated cipher suite, default client | AES-256-GCM or ChaCha20 | same | AES-256-GCM |
 | Request through to backend | 200 | 200 | 200 |
 | Log line `tls_group` | canonical name after alias | same | same |
 
@@ -330,6 +349,7 @@ Every Phase 1 requirement appears once. "Deferred" has a reason.
 | PRB-R6 | M2.5 | PRB-R13 | M2.3 |
 | PRB-R7 | M1.4, M2.5 | PRB-R14 | M2.5 |
 | PRB-R15 | M2.12 | PRB-R16 | M2.5, M2.12 |
+| PRB-R17 | M2.13 | PRB-R18 | M2.14 |
 
 ### Spec 01 (IMG)
 
@@ -345,7 +365,8 @@ Every Phase 1 requirement appears once. "Deferred" has a reason.
 | IMG-R8 | M3.8 | IMG-R18 | M1.5, M3.3; n/a for Caddy and Envoy by design (tested in the matrix anyway) |
 | IMG-R9 | M1.5 (digests), M6.3, M7.3 (tarballs) | IMG-R19 | M3.1 |
 | IMG-R10 | M6.1 | IMG-R20 | M7 |
-| IMG-R21 | M3.15 | | |
+| IMG-R21 | M3.15 | IMG-R22 | M3.16 |
+| IMG-R23 | M3.17 | | |
 
 ### Spec 02 (GEN)
 
@@ -359,6 +380,7 @@ Every Phase 1 requirement appears once. "Deferred" has a reason.
 | GEN-R6 | M4.5 | GEN-R13 | M4.3, M4.5 |
 | GEN-R7 | M4.5 | GEN-R14 | M4.3 |
 | GEN-R15 | M4.3, M4.5 | GEN-R16 | M4.11 |
+| GEN-R17 | M4.3, M4.5 | | |
 
 ### Spec 06 (MON)
 
@@ -372,7 +394,7 @@ Every Phase 1 requirement appears once. "Deferred" has a reason.
 | MON-R6 | M5.6 | MON-R14 | M2.1, M5.1 |
 | MON-R7 | M5.3 | MON-R15 | M5.1 |
 | MON-R8 | M5.4 | MON-R16 | M5.11 |
-| MON-R17 | M5.12 | | |
+| MON-R17 | M5.12 | MON-R18 | M5.13 |
 
 Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-rendered page.
 
@@ -387,7 +409,11 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 | The probe cannot offer `secp521r1` or finite-field groups. | Without `--cross-check`, a `pq-required` check can pass for a server that accepts only those. | Every result lists them under `not_tested` (PRB-R16). `--cross-check` closes the gap (PRB-R15). The image CI always runs with the flag. |
 | `--cross-check` and `detect --ssh` each start an external program. | A new attack surface in tools that had none: argument injection, a wrong binary on `PATH`. | Argument vectors only, no shell. Reject values that start with `-`. Tests in M2.12 and M4.11. Run `crypto-change-review`. |
 | Zeek and certificate-class support rest on facts that are not verified. | M5.11 or M5.12 can grow, or Zeek can lack a usable group field. | Each task starts with a fact check. If Zeek cannot report the group, stop and report to the user; do not ship a parser that guesses. |
-| Phase 1 grew by six requirements on 2026-12-03. | A later first release. | None of the six is in M1. M5.11, M5.12, M4.11, and M3.15 are leaf tasks; they can slip without a block on other work. |
+| Phase 1 grew by twelve requirements on 2026-12-03. | A later first release. | None is in M1. M5.11, M5.12, M5.13, M4.11, and M3.15 are leaf tasks; they can slip without a block on other work. The cipher tasks (M2.13, M3.16) are not leaf tasks: the profile matrix depends on them. |
+| Caddy and Envoy accept AES-128 in TLS 1.3, and Caddy selects it for a default OpenSSL client. | Two of four images cannot meet the cipher policy. Users can assume all four are equal. | IMG-R22 and IMG-R23 state the limit at startup. The README comparison table shows it. Upstream fixes are unlikely: Go and BoringSSL fix the list by design. |
+| Our release signatures are classical. Cosign keyless signs with ECDSA P-256 (reported; not verified). | The project tells users to distrust P-256 and signs its own images with it. A forged signature defeats IMG-R10. | No fix is known today. Verify Sigstore's PQ plans with the `verify-upstream-fact` skill during M6.1. State the limit in the release notes. Publish SHA-256 digests through a second channel (the Git tag message). |
+| The scope additions rest on unverified public claims. | Work on a threat that is not real, or wrong advice in a README. | `00-context.md` section 1.5 labels the claims. Each addition is useful without them: AES-256, stronger certificates, and rotation are sound practice. No tool text cites the claims. |
+| The stricter cipher list breaks old TLS 1.2 clients that lack AES-256-GCM and ChaCha20. | More failed clients under `compat`. | Such clients are rare (reported, not measured). The monitor counts handshake failures only where the proxy logs them. Spec 05 measures it in Phase 2. |
 | FIPS in version 1 rests on facts that are not verified. | M7 can grow into a source-build pipeline, or `X25519MLKEM768` can be unavailable in FIPS mode. | M7.1 is a gate. M7 is last, so it cannot delay M1 to M6. |
 | Caddy and Traefik cannot log the group. | The monitor is blind for them; users can assume coverage. | README limits; MON-R15; UG-1 and UG-3 patches. |
 | Two registries can drift. | A tag has different digests in each. | Copy by digest; never rebuild; M6.1 compares digests. |
@@ -413,7 +439,12 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 14. Zeek: the `ssl.log` field and name format for the negotiated group. (M5.12)
 15. The log field for the server certificate signature algorithm in each proxy. (M5.11)
 16. Which ACME client fits the sidecar example. (M3.15)
-17. Reports from the agents that I did not re-run myself: the pqcscan and tlsref source reads, and the rustls test matrix. The test sources are in the session scratchpad, not in the repository.
+17. The rustls API for a per-connection cipher suite list. (M2.13)
+18. Cipher directives for Apache httpd and Traefik; Traefik TLS 1.3 behavior with AES-128. (M4.3)
+19. The signature algorithm of cosign keyless signing, and Sigstore's PQ plans. (M6.1)
+20. Every fact in spec 12. Phase 2.
+21. The public claims in `00-context.md` section 1.5.
+22. Reports from the agents that I did not re-run myself: the pqcscan and tlsref source reads, and the rustls test matrix. The test sources are in the session scratchpad, not in the repository.
 
 ## 12. Upstream contributions
 

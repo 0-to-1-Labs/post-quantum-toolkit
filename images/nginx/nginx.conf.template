@@ -1,0 +1,55 @@
+# Rendered by dk-entrypoint from the profile "${DK_PROFILE}". Do not edit the rendered file.
+# One `server` block only: nginx behavior for `ssl_ecdh_curve` in a second block is not verified.
+
+worker_processes auto;
+pid /tmp/dk/nginx.pid;
+error_log /dev/stderr warn;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    server_tokens off;
+    client_body_temp_path /tmp/dk/client_body;
+    proxy_temp_path /tmp/dk/proxy;
+    fastcgi_temp_path /tmp/dk/fastcgi;
+    uwsgi_temp_path /tmp/dk/uwsgi;
+    scgi_temp_path /tmp/dk/scgi;
+
+    # One JSON object per request. `tls_group` is the negotiated group, in nginx spelling.
+    # The line has no query string and no header value.
+    log_format dk_json escape=json
+        '{"time":"$time_iso8601","service":"$hostname","client_addr":"$remote_addr",'
+        '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
+        '"method":"$request_method","path":"$uri","status":$status}';
+    access_log /dev/stdout dk_json;
+
+    upstream dk_backend {
+        server ${DK_BACKEND};
+    }
+
+    server {
+        listen ${DK_LISTEN} ssl;
+
+        ssl_certificate ${DK_CERT};
+        ssl_certificate_key ${DK_KEY};
+
+        # TLS 1.0 and 1.1 are off in every profile.
+        ssl_protocols TLSv1.2 TLSv1.3;
+
+        # The group list comes from profiles.toml. The "/" separates the hybrid tier
+        # from the classical fallback tier. With ":" only, a client that sends a
+        # classical key share gets a classical handshake.
+        ssl_ecdh_curve ${DK_GROUPS};
+
+        location / {
+            proxy_pass http://dk_backend;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto https;
+        }
+    }
+}

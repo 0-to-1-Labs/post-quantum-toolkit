@@ -1,0 +1,220 @@
+//! The probe CLI. Exit codes: 0 pass, 1 policy failure, 2 connection or
+//! protocol error, 64 usage error.
+
+use std::process::ExitCode;
+use std::time::Duration;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use dk_probe_core::{CheckResult, Mode, Target, TlsOptions, TlsResult, check, probe_tls};
+use dk_profiles::Profiles;
+use dk_profiles::names::PROBE_BIN;
+
+const EXIT_POLICY: u8 = 1;
+const EXIT_CONNECTION: u8 = 2;
+const EXIT_USAGE: u8 = 64;
+
+#[derive(Parser)]
+#[command(name = PROBE_BIN, version, about = "Prove the negotiated TLS group of an endpoint.")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Make one TLS handshake and report the negotiated group.
+    Tls {
+        /// The target, as host:port.
+        target: String,
+        /// What the client offers.
+        #[arg(long, value_enum, default_value_t = ModeArg::Default)]
+        mode: ModeArg,
+        #[command(flatten)]
+        common: Common,
+    },
+    /// Compare an endpoint with a profile.
+    Check {
+        /// The target, as host:port.
+        target: String,
+        /// The profile name.
+        #[arg(long)]
+        profile: String,
+        #[command(flatten)]
+        common: Common,
+    },
+    /// Print the group list of a profile for a server config.
+    Profile {
+        /// The profile name.
+        name: String,
+        /// The output syntax.
+        #[arg(long, value_enum, default_value_t = Syntax::Openssl)]
+        syntax: Syntax,
+        /// Replace the classical fallback list. Groups separated by `:`. Empty removes the list.
+        #[arg(long, value_name = "LIST")]
+        fallback_groups: Option<String>,
+    },
+}
+
+#[derive(clap::Args)]
+struct Common {
+    /// Print one JSON document.
+    #[arg(long)]
+    json: bool,
+    /// The limit for each network step, in seconds.
+    #[arg(long, value_name = "SECONDS", default_value_t = 10,
+          value_parser = clap::value_parser!(u64).range(1..=600))]
+    timeout: u64,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ModeArg {
+    Default,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Syntax {
+    /// OpenSSL 3.5 group list: `:` between groups, `/` between tiers.
+    Openssl,
+}
+
+fn usage(message: impl std::fmt::Display) -> ExitCode {
+    eprintln!("{PROBE_BIN}: {message}");
+    ExitCode::from(EXIT_USAGE)
+}
+
+fn show<T: std::fmt::Display>(value: &Option<T>) -> String {
+    value
+        .as_ref()
+        .map_or_else(|| "-".to_string(), ToString::to_string)
+}
+
+fn print_json<T: serde::Serialize>(value: &T) {
+    match serde_json::to_string_pretty(value) {
+        Ok(text) => println!("{text}"),
+        Err(e) => eprintln!("{PROBE_BIN}: cannot write JSON: {e}"),
+    }
+}
+
+fn print_tls_text(result: &TlsResult) {
+    println!("target: {}", result.target);
+    println!("mode: {}", result.mode);
+    println!("ok: {}", result.ok);
+    println!("tls_version: {}", show(&result.tls_version));
+    println!("negotiated_group: {}", show(&result.negotiated_group));
+    println!("group_class: {}", show(&result.group_class));
+    println!("cipher_suite: {}", show(&result.cipher_suite));
+    if let Some(error) = &result.error {
+        println!("error: {error}");
+    }
+}
+
+fn print_check_text(result: &CheckResult) {
+    let verdict = if result.pass { "PASS" } else { "FAIL" };
+    println!(
+        "{verdict}: {} against the profile {}",
+        result.target, result.profile
+    );
+    for handshake in &result.handshakes {
+        print_tls_text(handshake);
+    }
+    for failure in &result.failures {
+        println!("failure: {failure}");
+    }
+}
+
+fn run() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => {
+            // `--help` and `--version` are not errors.
+            let code = if e.use_stderr() { EXIT_USAGE } else { 0 };
+            let _ = e.print();
+            return ExitCode::from(code);
+        }
+    };
+    let profiles = match Profiles::embedded() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{PROBE_BIN}: {e}");
+            return ExitCode::from(EXIT_CONNECTION);
+        }
+    };
+    match cli.command {
+        Command::Tls {
+            target,
+            mode,
+            common,
+        } => {
+            let target = match Target::parse(&target) {
+                Ok(t) => t,
+                Err(e) => return usage(e),
+            };
+            let options = TlsOptions {
+                mode: match mode {
+                    ModeArg::Default => Mode::Default,
+                },
+                timeout: Duration::from_secs(common.timeout),
+            };
+            let result = probe_tls(&target, &options, &profiles);
+            if common.json {
+                print_json(&result);
+            } else {
+                print_tls_text(&result);
+            }
+            ExitCode::from(if result.ok { 0 } else { EXIT_CONNECTION })
+        }
+        Command::Check {
+            target,
+            profile,
+            common,
+        } => {
+            let target = match Target::parse(&target) {
+                Ok(t) => t,
+                Err(e) => return usage(e),
+            };
+            let options = TlsOptions {
+                mode: Mode::Default,
+                timeout: Duration::from_secs(common.timeout),
+            };
+            let result = match check(&target, &profile, &options, &profiles) {
+                Ok(r) => r,
+                Err(e) => {
+                    return usage(format!(
+                        "{e}. Profiles in this build: {}",
+                        profiles.profile_names().join(", ")
+                    ));
+                }
+            };
+            if common.json {
+                print_json(&result);
+            } else {
+                print_check_text(&result);
+            }
+            debug_assert!(result.exit_code() != EXIT_POLICY || !result.failures.is_empty());
+            ExitCode::from(result.exit_code())
+        }
+        Command::Profile {
+            name,
+            syntax: Syntax::Openssl,
+            fallback_groups,
+        } => {
+            let fallback: Option<Vec<String>> = fallback_groups.map(|list| {
+                list.split(':')
+                    .filter(|g| !g.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            });
+            match profiles.openssl_groups(&name, fallback.as_deref()) {
+                Ok(list) => {
+                    println!("{list}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => usage(e),
+            }
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    run()
+}

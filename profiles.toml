@@ -1,0 +1,35 @@
+# Profiles, tiers, and group classes. One file for all tools.
+# Source of the profile definitions: specs/00-context.md section 6.
+# M1 holds the `compat` profile only. M2.1 adds `pq-required`, `cnsa`, and the alias table.
+
+schema = 1
+data_date = "2026-12-03"
+
+# Group classes. Every group that a tool can name or negotiate needs a class.
+# Names are the canonical names (IANA TLS Supported Groups registry spelling, as OpenSSL 3.5 prints them).
+[groups]
+X25519MLKEM768 = { class = "hybrid" }
+SecP256r1MLKEM768 = { class = "hybrid" }
+SecP384r1MLKEM1024 = { class = "hybrid" }
+MLKEM768 = { class = "pq" }
+MLKEM1024 = { class = "pq" }
+X25519 = { class = "classical" }
+secp256r1 = { class = "classical" }
+secp384r1 = { class = "classical" }
+secp521r1 = { class = "classical" }
+
+# A profile is an ordered list of tiers. A server must use a group from the
+# first tier that has a common group with the client.
+[profiles.compat]
+min_tls = "1.2"
+
+[[profiles.compat.tiers]]
+name = "hybrid"
+groups = ["X25519MLKEM768", "SecP256r1MLKEM768"]
+
+# The fallback tier is a setting (specs/00-context.md section 1.4).
+# The default excludes standalone X25519 and secp256r1.
+[[profiles.compat.tiers]]
+name = "fallback"
+groups = ["secp384r1"]
+setting = true

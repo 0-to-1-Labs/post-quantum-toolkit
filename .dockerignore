@@ -1,0 +1,8 @@
+# Keep the build context small. Never send the advisory PDF, keys, or caches.
+*
+!Cargo.toml
+!Cargo.lock
+!profiles.toml
+!LICENSE
+!crates/
+!images/

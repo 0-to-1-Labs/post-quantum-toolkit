@@ -1,0 +1,13 @@
+# The NSA advisory PDF. Never commit it.
+*.pdf
+*.PDF
+
+# Build output and caches
+/target/
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.DS_Store

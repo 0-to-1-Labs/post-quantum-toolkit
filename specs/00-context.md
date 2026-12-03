@@ -15,31 +15,63 @@ Last research date: 2026-12-02. Facts in this file can be out of date. Check the
   It supports the government guidance and asks organizations to move to the NIST PQ algorithms faster.
 - No government or company document names a broken algorithm.
 
-### 1.2 What the advisory asks for (six actions, paraphrased from press coverage)
+### 1.2 What the advisory asks for (P: read in the PDF on 2026-12-03)
 
-1. Inventory all cryptography: TLS, IPsec, SSH, PKI, code signing, Wi-Fi, identity credentials.
-2. Move TLS to 1.3 with PQ key exchange. Remove weaker elliptic curves and deprecated Diffie-Hellman groups.
-3. Establish PQ certificate authorities and roots of trust.
-4. Reissue certificates, re-sign software and firmware, remove old trust anchors.
-5. Apply vendor updates that enable PQ, then lock each product to the approved profile.
-6. Isolate systems that cannot upgrade. Detect weak cryptography in live traffic.
+Six actions. The advisory orders them "to emphasize quick wins with the broadest reach first" (page 1).
+
+1. **Inventory where cryptography is used** (page 1): TLS, IPsec, SSH, PKI and certificates, code signing, Wi-Fi, identity credentials.
+   Record the algorithms. Flag systems with data that needs long-term protection.
+2. **Move TLS services to TLS 1.3 with approved crypto profiles** (page 2).
+   Enable PQC settings where available; otherwise use the strongest approved classical options (CNSA 1.0).
+   Remove weaker elliptic curves and deprecated Diffie-Hellman options. Validate the server configuration and document the change.
+   Where TLS 1.3 is not possible, use TLS 1.2 with CNSA 1.0 algorithms.
+3. **Stand up PQC certificate authorities and roots of trust** (page 2). The base size for roots is RSA 3K or P-384.
+4. **Replace or reconfigure certificates, PKI, and code signing** (page 3).
+   Reissue certificates that use deprecated algorithms "with approved algorithms and PQC algorithms as new hardware allows".
+   Re-sign software and firmware. Remove old certificate chains and trust anchors.
+5. **Update software and firmware to enable PQC** (pages 3 and 4). Then lock each product to the approved profile:
+   "Do not leave non-PQC defaults in place."
+6. **Triage systems that cannot upgrade, and add live detection** (page 4). Isolate those systems.
+   "Deploy live traffic detection tuned to identify weak, legacy cryptography still in use."
+   An interim solution is an update to CNSA 1.0 algorithms.
 
 This project maps to actions 2, 3, 5, and 6. Action 1 has existing tools.
 
-### 1.3 Advisory text quoted by secondary sources (not read in the primary PDF)
+The appendix (pages 6 and 7) lists two suites:
 
-- Inventory: check for "elliptic curves other than P-384 or P-521 for ECDH or ECDSA, EdDSA, deprecated Diffie-Hellman groups, pairing-based cryptography," plus DSA.
-- Roots: "Verify the use of RSA 3K or P-384 as the base size for roots when updating infrastructure." A footnote permits RSA 2048 for legacy support.
-- Hybrid: "If needing a hybrid key exchange, configure according to IETF RFC 10024 specifications."
+| Suite | Key establishment | Signatures | Symmetric | Hash |
+|---|---|---|---|---|
+| CNSA 2.0 (CNSS Policy 15, March 2025) | ML-KEM-1024 | ML-DSA-87; LMS and XMSS for firmware and software signing | AES-256 | SHA-384 or SHA-512 |
+| CNSA 1.0 (CNSS Policy 15, October 2016) | ECDH P-384; DH and RSA with a 3072-bit modulus or more | ECDSA P-384; RSA with a 3072-bit modulus or more | AES-256 | SHA-384 |
 
-The NSA and defense.gov servers return HTTP 403 to automated clients. A person must download the PDF to confirm this text.
+Footnote 1 (page 1): CNSA 2.0 is "the suite of post-quantum cryptography (PQC) approved for national security systems (NSS)".
+Where the advisory says PQC, the NSS meaning is CNSA 2.0.
+
+### 1.3 Advisory text (P: quoted from the PDF, with page numbers)
+
+- Inventory (page 1): "Record which algorithms each system uses for key establishment, signatures, and certificates, particularly checking for algorithms not approved in CNSA 2.0 or CNSA 1.0 (e.g., DSA, elliptic curves other than P-384 or P-521 for ECDH or ECDSA, EdDSA, deprecated Diffie-Hellman groups, pairing-based cryptography)."
+- TLS (page 2): "Enabling PQC settings where available; otherwise configure to the strongest approved classical options. See the Appendix for CNSA 1.0-approved algorithms."
+- Hybrid (page 2, a sub-item of the TLS line above): "If needing a hybrid key exchange, configure according to IETF RFC 10024 specifications."
+- Removal (page 2): "Removing all weaker elliptic-curve and deprecated DH options (e.g., IKE groups 22-24) from cipher suite and key exchange preferences."
+- TLS 1.2 (page 2): "Where TLS 1.3 is not possible, ensure use of TLS 1.2 and follow CNSA suite 1.0 guidelines."
+- Roots (page 2): "Verify the use of RSA 3K or P-384 as the base size for roots when updating infrastructure." Footnote 3: "2K may be required for legacy support in certain instances."
+- Lock (page 4): "After upgrading, configure the product to exclusively use the approved cryptography profile. Do not leave non-PQC defaults in place."
+
+What the text shows, and what it does not:
+
+- The advisory frames the flagged list as "algorithms not approved in CNSA 2.0 or CNSA 1.0". The press quotes left this clause out. It supports the second reading in section 1.4.
+- The advisory names no threat, no attack, and no broken algorithm. It does not mention AI. Its only reason is Executive Order 14412 (page 1).
+- The advisory permits a hybrid key exchange; it does not recommend one. The first choice is "PQC settings", and for NSS that is ML-KEM-1024.
+- The inventory line accepts P-521. The CNSA 1.0 table (page 7) lists P-384 only.
+- The TLS 1.3 reference is an Internet-Draft, `draft-becker-cnsa2-tls-profile` (reference 4, page 5). It is not read yet. See section 10, item 13.
+- The advisory does not mention cipher suites by name, session tickets, or certificate lifetimes.
 
 ### 1.4 The open question
 
 Filippo Valsorda infers that 256-bit curves (P-256, X25519, Ed25519) are "likely broken or significantly weaker than we thought."
 His reason: AI companies made the disclosure, and the flagged list excludes RSA and P-384.
 A second reading: P-256 and Ed25519 were never in the CNSA suites, so the list is routine compliance language.
-NSA has confirmed neither reading.
+NSA has confirmed neither reading. The advisory text itself frames the list as "algorithms not approved in CNSA 2.0 or CNSA 1.0" (section 1.3). That fits the second reading; it does not disprove the first.
 
 **Design consequence:** treat 256-bit curves as suspect for standalone use. A hybrid group stays safe if either part holds,
 so `X25519MLKEM768` remains a sound default. For classical fallback, prefer `secp384r1` over `X25519` and `secp256r1`.
@@ -282,12 +314,13 @@ A planner must confirm these items against primary sources before the related wo
 9. OpenSSH 10.4+ ML-DSA key type name and status. Read the official release notes.
 10. The relation between RFC 9954 and RFC 10024.
 11. OpenSSL versions in RHEL 9, RHEL 10, Ubuntu 26.04, Alpine, and Amazon Linux 2023.
-12. The NSA advisory text. A person must download the PDF.
+12. The NSA advisory text. **Done 2026-12-03 (P).** The user downloaded the PDF. See sections 1.2 and 1.3.
+13. The Internet-Draft `draft-becker-cnsa2-tls-profile`, which the advisory cites for TLS 1.3. Read it before the `cnsa` profile is built (M3.2): the group list and order in section 6 are not checked against it.
 
 ## 11. Sources
 
 - Joint statement, CISA copy (read directly): https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities
-- NSA advisory PDF (blocked for automated clients): https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF
+- NSA advisory PDF (blocked for automated clients; read from a copy that the user downloaded on 2026-12-03): https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF
 - NSA press release (blocked for automated clients): https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
 - Company joint statement: https://openai.com/index/joint-statement-post-quantum-cryptography/
 - Valsorda analysis: https://words.filippo.io/nsa-advisory/

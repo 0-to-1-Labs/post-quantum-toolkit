@@ -89,13 +89,15 @@ Environment variables, the same for every image:
 | `DK_LISTEN` | `8443` | TLS listen port. |
 | `DK_SELFTEST` | `on` | Run the startup self-test. |
 | `DK_METRICS` | `off` | Expose Prometheus metrics on port 9145. |
-| `DK_FALLBACK_GROUPS` | from profile | Override the classical fallback list. |
+| `DK_FALLBACK_GROUPS` | from profile | Override the classical fallback list. Groups separated by `:`. An empty value removes the fallback. The value cannot change the hybrid tier. |
 
 A user can also mount a full native config file. The self-test still runs against it.
 
 ### Startup sequence
 
-1. Render the native config from the profile and the variables.
+1. Check the variables. Render the native config from the profile and the variables.
+   The group list comes from `dk-probe profile` (PRB-R19), which reads `profiles.toml`. The entrypoint and the templates hold no group list.
+   A variable value that goes into the config must match a small character set. A value that does not match stops the container.
 2. Validate the config with the proxy's own check command.
 3. Start the proxy.
 4. Run `dk-probe check 127.0.0.1:$DK_LISTEN --profile $DK_PROFILE`.
@@ -107,6 +109,8 @@ A user can also mount a full native config file. The self-test still runs agains
 
 Each access log line is JSON and includes `tls_version`, `tls_group`, `tls_cipher`, `client_addr`, and `service` (the value of `DK_SERVICE`, default: the container host name).
 The field names are the same for every image. Spec 06 reads this format.
+Stdout carries access log lines only. Status lines, limit lines, and errors go to stderr.
+A line can also carry `time`, `method`, `path`, and `status`. It never carries a query string or a header value.
 The value of `tls_group` is the proxy's own spelling (`secp384r1`, `SECP384R1`, `P-384`). `profiles.toml` holds the alias table. Readers map the value to the canonical name.
 `dk-caddy` cannot fill `tls_group` until Caddy exposes the negotiated group. Its log line carries `"tls_group": null`.
 
@@ -140,6 +144,8 @@ The README states this limit. For a remote backend, the image offers the same hy
 - **IMG-R21** The `dk-nginx` docs ship a Compose example with an ACME client sidecar that obtains a certificate and triggers a reload.
 - **IMG-R22** Each image applies the profile's cipher list. `dk-nginx` and `dk-haproxy` refuse a client that offers only AES-128 suites, in TLS 1.3 and TLS 1.2. `dk-caddy` and `dk-envoy` refuse it in TLS 1.2 and state the TLS 1.3 limit at startup and in the README.
 - **IMG-R23** The startup output names each active limit in plain words: classical fallback under `compat`, the AES-128 limit, and a weak certificate.
+- **IMG-R24** Each line on stdout is one JSON access log object. The image writes status lines and errors to stderr.
+- **IMG-R25** `DK_FALLBACK_GROUPS` changes the fallback tier only. The image exits non-zero before it listens when the value names a group that is not a known classical group.
 
 ## Security requirements
 

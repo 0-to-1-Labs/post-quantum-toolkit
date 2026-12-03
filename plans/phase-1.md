@@ -66,6 +66,8 @@ Eight findings shape this plan. Each one came from a real handshake or a source 
 | GEN-R15, GEN-R16 | New (2026-12-03): full config output for Envoy and Traefik; `detect --ssh`. |
 | MON-R16, MON-R17 | New (2026-12-03): certificate signature class; Zeek `ssl.log` input. |
 | PRB-R17, PRB-R18 | New (2026-12-03): AES-128 check; certificate key, size, and strength. |
+| PRB-R19 | New (M1, 2026-12-03): `dk-probe profile` prints the group list of a profile for a server config. |
+| IMG-R24, IMG-R25 | New (M1, 2026-12-03): stdout carries JSON log lines only; `DK_FALLBACK_GROUPS` cannot change the hybrid tier. |
 | IMG-R22, IMG-R23 | New (2026-12-03): cipher policy in the images; plain-word limits at startup. |
 | GEN-R17 | New (2026-12-03): cipher list in fragments, with a warning where a server has no setting. |
 | MON-R18 | New (2026-12-03): exposure report per service. |
@@ -118,6 +120,7 @@ Write the test before the code. Run `crypto-change-review` before a task that to
 | M0.1 The user downloads the NSA advisory PDF into the repository folder (not committed). Read it. Correct `00-context.md` sections 1.2 and 1.3, and mark them `P`. Report each difference from the press quotes, and each spec that it touches. | `00-context.md` section 10, item 12 | The quotes in section 1.3 match the PDF text, with page numbers. |
 
 M0 does not block M1. It must finish before M3.2, which builds the `cnsa` profile and the default fallback list into the images.
+M0.1 is done (2026-12-03). The result is in `plans/m1-report.md`.
 
 ### M1. Thin path: one image, one profile, one proof
 
@@ -423,7 +426,7 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 
 ## 11. Facts still not verified
 
-1. The NSA advisory text (`00-context.md` section 10, item 12). The user downloads the PDF. (M0.1)
+1. The NSA advisory text: **done 2026-12-03 (M0.1)**. New open item: the Internet-Draft `draft-becker-cnsa2-tls-profile` that the advisory cites (`00-context.md` section 10, item 13). Read it before M3.2.
 2. Every FIPS fact: module validation status for ML-KEM, group availability in FIPS mode, AWS-LC support in nginx and HAProxy. (M7.1)
 3. `linux/amd64` behavior of all images. All tests ran on `linux/arm64`. (M3.8)
 4. The minimum version of each proxy and TLS library that supports a hybrid group. Only the current releases are tested. (M4.2 handles this honestly; M6.5 can extend the range.)

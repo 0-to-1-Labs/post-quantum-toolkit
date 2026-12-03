@@ -1,0 +1,322 @@
+"""Starts containers on a private network with a per-run certificate.
+
+Every group assertion uses two independent clients: the probe (rustls) and
+``openssl s_client`` from a pinned OpenSSL 3.5 container. Both make a real handshake.
+
+The harness calls ``docker`` with argument lists. It uses no shell on the host.
+Test keys are made per run, in a Docker volume. None are in the repository.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import TracebackType
+from typing import Any, Self
+
+from dk_harness import names
+from dk_harness.openssl import SClientResult, parse_s_client
+from dk_harness.versions import pinned
+
+CERT_DIR = "/certs"
+# The uid of the `nginx` user in the official nginx image. The key file belongs to it.
+SERVER_UID = 101
+
+_MAKE_CERT = (
+    "set -eu; umask 077; "
+    "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes "
+    "-keyout /certs/tls.key -out /certs/tls.crt -days 2 -subj /CN=dk-test "
+    "-addext subjectAltName=DNS:localhost 2>/dev/null; "
+    "chmod 0444 /certs/tls.crt; chmod 0400 /certs/tls.key; "
+    f"chown {SERVER_UID}:{SERVER_UID} /certs/tls.key /certs/tls.crt"
+)
+
+
+class DockerError(RuntimeError):
+    """A ``docker`` command failed."""
+
+
+def docker(
+    *args: str, check: bool = True, timeout: float = 180, stdin: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """Run ``docker`` with an argument list. Stderr goes into stdout."""
+    result = subprocess.run(
+        ["docker", *args],
+        input=stdin,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if check and result.returncode != 0:
+        raise DockerError(f"docker {' '.join(args)} failed ({result.returncode}):\n{result.stdout}")
+    return result
+
+
+def compose(*args: str, check: bool = True, timeout: float = 1800) -> str:
+    """Run Docker Compose with an argument list. Stderr goes into stdout.
+
+    Use the ``docker compose`` plugin when the Docker CLI has it. Some hosts
+    have only the standalone ``docker-compose`` binary.
+    """
+    plugin = subprocess.run(
+        ["docker", "compose", "version"], capture_output=True, text=True, check=False
+    )
+    command = ["docker", "compose"] if plugin.returncode == 0 else ["docker-compose"]
+    result = subprocess.run(
+        [*command, *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if check and result.returncode != 0:
+        raise DockerError(f"{' '.join(command + list(args))} failed:\n{result.stdout}")
+    return result.stdout
+
+
+@dataclass(frozen=True)
+class ProbeRun:
+    """One run of the probe CLI."""
+
+    exit_code: int
+    stdout: str
+    stderr: str
+
+    @property
+    def json(self) -> dict[str, Any]:
+        """The JSON document on stdout."""
+        loaded = json.loads(self.stdout)
+        if not isinstance(loaded, dict):
+            raise ValueError("the probe output is not a JSON object")
+        return loaded
+
+
+@dataclass(frozen=True)
+class CurlResult:
+    """One HTTP request through ``curl``."""
+
+    exit_code: int
+    status: int
+    body: str
+
+
+@dataclass
+class Container:
+    """A container that the harness started."""
+
+    name: str
+    alias: str
+
+    def logs(self) -> str:
+        """Stdout and stderr of the container."""
+        return docker("logs", self.name).stdout
+
+    def stdout(self) -> str:
+        """Stdout of the container alone."""
+        result = subprocess.run(
+            ["docker", "logs", self.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=60,
+            check=True,
+        )
+        return result.stdout
+
+    def stderr(self) -> str:
+        """Stderr of the container alone."""
+        result = subprocess.run(
+            ["docker", "logs", self.name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=60,
+            check=True,
+        )
+        return result.stderr
+
+    def wait_for_stderr(self, text: str, timeout: float = 30) -> None:
+        """Wait until stderr holds ``text``. Fail when the container stops first."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if text in self.stderr():
+                return
+            if not self.running():
+                break
+            time.sleep(0.2)
+        if text in self.stderr():
+            return
+        raise TimeoutError(f"{self.name}: no {text!r} in stderr:\n{self.logs()}")
+
+    def running(self) -> bool:
+        """True while the container runs."""
+        out = docker("inspect", "-f", "{{.State.Running}}", self.name).stdout.strip()
+        return out == "true"
+
+    def wait(self, timeout: float = 60) -> int:
+        """Wait for the container to exit. Return its exit code."""
+        out = docker("wait", self.name, timeout=timeout).stdout.strip()
+        return int(out.splitlines()[-1])
+
+    def inspect(self, template: str) -> str:
+        """Read one ``docker inspect`` template."""
+        return docker("inspect", "-f", template, self.name).stdout.strip()
+
+    def exec(self, *command: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        """Run a command in the container."""
+        return docker("exec", self.name, *command, check=check)
+
+
+@dataclass
+class Harness:
+    """A private Docker network, a certificate volume, and the clients."""
+
+    run_id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+    toolbox_image: str = field(default_factory=lambda: pinned("NGINX_IMAGE"))
+    probe_image: str = field(
+        default_factory=lambda: os.environ.get(names.ENV_PREFIX + "PROBE_IMAGE", names.PROBE_IMAGE)
+    )
+    _containers: list[Container] = field(default_factory=list)
+
+    @property
+    def network(self) -> str:
+        return f"{names.PREFIX}t-{self.run_id}-net"
+
+    @property
+    def cert_volume(self) -> str:
+        return f"{names.PREFIX}t-{self.run_id}-certs"
+
+    def __enter__(self) -> Self:
+        docker("network", "create", self.network)
+        docker("volume", "create", self.cert_volume)
+        docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}",
+            self.toolbox_image, "sh", "-c", _MAKE_CERT,
+        )  # fmt: skip
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        for container in self._containers:
+            docker("rm", "-f", "-v", container.name, check=False)
+        docker("network", "rm", self.network, check=False)
+        docker("volume", "rm", self.cert_volume, check=False)
+
+    # -- servers ---------------------------------------------------------
+
+    def start(
+        self,
+        image: str,
+        alias: str,
+        *,
+        command: Sequence[str] = (),
+        env: Mapping[str, str] | None = None,
+        files: Mapping[str, Path] | None = None,
+        certs: bool = True,
+    ) -> Container:
+        """Create a container on the network, copy files into it, and start it.
+
+        ``alias`` is its host name on the network. ``files`` maps a container
+        path to a local file; the harness copies it before the start.
+        """
+        name = f"{names.PREFIX}t-{self.run_id}-{alias}"
+        args = ["create", "--name", name, "--network", self.network, "--network-alias", alias]
+        if certs:
+            args += ["-v", f"{self.cert_volume}:{CERT_DIR}:ro"]
+        for key, value in (env or {}).items():
+            args += ["-e", f"{key}={value}"]
+        docker(*args, image, *command)
+        container = Container(name=name, alias=alias)
+        self._containers.append(container)
+        for target, source in (files or {}).items():
+            docker("cp", str(source), f"{name}:{target}")
+        docker("start", name)
+        return container
+
+    def openssl_server(self, alias: str, groups: str, port: int = 4433) -> Container:
+        """Start ``openssl s_server`` (OpenSSL 3.5) with a fixed group list."""
+        container = self.start(
+            self.toolbox_image,
+            alias,
+            command=[
+                "openssl", "s_server", "-accept", str(port), "-www",
+                "-cert", f"{CERT_DIR}/tls.crt", "-key", f"{CERT_DIR}/tls.key",
+                "-groups", groups,
+            ],
+        )  # fmt: skip
+        self.wait_tls(alias, port)
+        return container
+
+    def wait_tls(self, host: str, port: int, timeout: float = 30) -> None:
+        """Wait until a TCP connection to ``host:port`` gets a TLS answer or a TLS alert."""
+        deadline = time.monotonic() + timeout
+        last = ""
+        while time.monotonic() < deadline:
+            last = self._s_client(host, port, []).stdout
+            if "Protocol version:" in last or "alert" in last:
+                return
+            time.sleep(0.5)
+        raise TimeoutError(f"no TLS listener at {host}:{port} after {timeout}s:\n{last}")
+
+    # -- clients ---------------------------------------------------------
+
+    def _s_client(
+        self, host: str, port: int, extra: Sequence[str]
+    ) -> subprocess.CompletedProcess[str]:
+        return docker(
+            "run", "--rm", "-i", "--network", self.network, self.toolbox_image,
+            "openssl", "s_client", "-connect", f"{host}:{port}", "-brief", *extra,
+            check=False,
+        )  # fmt: skip
+
+    def openssl_version(self) -> str:
+        """The version line of the independent client."""
+        return docker("run", "--rm", self.toolbox_image, "openssl", "version").stdout.strip()
+
+    def openssl_client(
+        self, host: str, port: int, *, groups: str | None = None, tls12: bool = False
+    ) -> SClientResult:
+        """Make one handshake with ``openssl s_client``. Read the negotiated group.
+
+        ``groups`` is the client group list. The client sends a key share for the first group.
+        """
+        extra: list[str] = []
+        if groups is not None:
+            extra += ["-groups", groups]
+        if tls12:
+            extra += ["-tls1_2"]
+        return parse_s_client(self._s_client(host, port, extra).stdout)
+
+    def probe(self, *args: str, timeout: float = 60) -> ProbeRun:
+        """Run the probe CLI in a container on the network."""
+        result = subprocess.run(
+            ["docker", "run", "--rm", "--network", self.network, self.probe_image, *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return ProbeRun(result.returncode, result.stdout, result.stderr)
+
+    def curl(self, url: str, *extra: str) -> CurlResult:
+        """Make one HTTP request from the toolbox container. No certificate check."""
+        result = docker(
+            "run", "--rm", "--network", self.network, self.toolbox_image,
+            "curl", "-sk", "--max-time", "15", "-w", "\n%{http_code}", *extra, url,
+            check=False,
+        )  # fmt: skip
+        body, _, status = result.stdout.rpartition("\n")
+        return CurlResult(result.returncode, int(status) if status.isdigit() else 0, body)

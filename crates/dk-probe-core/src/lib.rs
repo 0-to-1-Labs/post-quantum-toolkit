@@ -1,0 +1,16 @@
+//! Makes a real TLS handshake and reports the negotiated group.
+//!
+//! This crate writes no cryptography. rustls with the aws-lc-rs provider does
+//! the handshake. The crate reads the negotiated group from the completed
+//! handshake; it never infers it from a list of supported groups.
+
+mod check;
+mod target;
+mod tls;
+
+pub use check::{CheckResult, check};
+pub use target::{Target, TargetError};
+pub use tls::{DEFAULT_TIMEOUT, Mode, TlsOptions, TlsResult, offerable_groups, probe_tls};
+
+/// The version of the JSON result format.
+pub const RESULT_SCHEMA: u32 = 1;

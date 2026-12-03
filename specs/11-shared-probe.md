@@ -55,6 +55,8 @@ Build the client configuration per probe mode:
 | `pq-only` | Hybrid and PQ groups only | Does the server support PQ at all? |
 | `classical-only` | Classical groups only | Does the server refuse classical clients? |
 
+Within a mode, the order is: hybrid groups, then pure PQ groups, then classical groups. The class of each group comes from `profiles.toml`.
+
 Read the negotiated group from the completed handshake with `negotiated_key_exchange_group()`. Do not infer it from the server's supported list.
 The call gives the group for TLS 1.3 and for TLS 1.2, and it gives the final group after a HelloRetryRequest (tested).
 The result also carries `hello_retry: true|false` from `handshake_kind()`.
@@ -67,6 +69,7 @@ Consequences:
 - The probe reads the leaf certificate with `peer_certificates()`. It carries its own OID table for signature algorithm names, because the parser crates do not name ML-DSA.
 The probe does not validate the certificate chain by default, because its purpose is the key exchange.
 A `--verify-cert` flag turns validation on.
+With validation off, the probe accepts every certificate chain. It still checks the handshake signature through rustls, so the server must hold the key of the certificate that it sends.
 
 ### SSH method
 
@@ -102,7 +105,7 @@ Do not complete the key exchange or authenticate.
 
 `cert_strength` is one of:
 - `pq`: ML-DSA or SLH-DSA key and signature.
-- `interim`: RSA 3072 bits or more, or ECDSA P-384 or P-521. This is the NSA interim choice as quoted by secondary sources.
+- `interim`: RSA 3072 bits or more, or ECDSA P-384 or P-521. RSA 3072 and P-384 are the CNSA 1.0 choice in the NSA advisory (`00-context.md` sections 1.2 and 1.3). P-521 is in the advisory's inventory line only, not in its CNSA 1.0 table.
 - `weak`: everything else, for example RSA 2048, ECDSA P-256, Ed25519.
 The value uses the weaker of the leaf key and the leaf signature. The thresholds live in `profiles.toml`, because the facts can change.
 `weak` is a finding, not a failure: public CAs issue such certificates by default. `check --require-cert interim|pq` makes it a failure.
@@ -116,12 +119,22 @@ Not tested yet: the rustls API for a per-connection cipher suite list.
 ### CLI
 
 ```
-dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--sni NAME] [--json] [--verify-cert]
+dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--sni NAME] [--json] [--verify-cert] [--timeout SECONDS]
 dk-probe ssh <host:port> [--json]
-dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check]
+dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [--timeout SECONDS]
+dk-probe profile <name> [--syntax openssl] [--fallback-groups LIST]
 ```
 
 `check` runs the modes a profile needs and compares the results with the profile.
+Its JSON result has `profile`, `pass`, `failures` (one plain sentence per policy failure), `error`, and `handshakes` (one TLS result per handshake that it made).
+
+`--timeout` sets the limit of PRB-R10 in seconds, from 1 to 600. The limit applies to the name lookup, to the TCP connection, and to the TLS handshake as a whole.
+
+`profile` makes no connection. It prints the group list of a profile from the embedded `profiles.toml`, in the syntax of a server.
+The images use it to render their config, so that no group list exists outside `profiles.toml`.
+The `openssl` syntax puts `:` between groups and `/` between tiers (`00-context.md` section 4.2.1).
+`--fallback-groups` replaces the fallback tier. Groups are separated by `:`. An empty value removes the tier.
+The command refuses a name that is not in `profiles.toml` and a group that is not classical. It exits with code 64 and prints nothing on stdout.
 
 Every `check` result lists the groups the probe cannot offer under `not_tested`, in text and in JSON.
 `--cross-check` closes that gap with a second tool: the probe runs a local `openssl s_client` (OpenSSL 3.5 or later) once per missing group and adds the results.
@@ -150,6 +163,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R16** Every `check` result carries a `not_tested` list. It is empty only when the probe, with or without the cross-check, offered every group that the profile decision needs.
 - **PRB-R17** `check` fails when the server completes a handshake with a client that offers only AES-128 cipher suites. `--allow-aes128-tls13` reports it as a finding under `compat` and `pq-required`. Under `cnsa` it always fails.
 - **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert interim|pq` fails on a weaker certificate.
+- **PRB-R19** `dk-probe profile <name>` prints the group list of the profile in OpenSSL syntax, with `/` between tiers. `--fallback-groups` changes the fallback tier only. The command refuses a fallback group that is not a known classical group.
 
 ## Security requirements
 

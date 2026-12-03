@@ -1,0 +1,414 @@
+//! Reads `profiles.toml`: profiles, tiers, and group classes.
+//!
+//! The file is the one source for group lists (`specs/00-context.md` section 6).
+//! This crate does no cryptography.
+
+pub mod names;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::Deserialize;
+
+/// The copy of `profiles.toml` that the build embeds.
+const EMBEDDED: &str = include_str!("../../../profiles.toml");
+
+/// The schema version of `profiles.toml` that this crate reads.
+pub const SCHEMA: u32 = 1;
+
+/// The class of a TLS group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GroupClass {
+    /// A classical and a PQ algorithm together.
+    Hybrid,
+    /// A PQ algorithm alone.
+    Pq,
+    /// An elliptic curve or finite-field group.
+    Classical,
+}
+
+impl GroupClass {
+    /// The lower-case name, as in `profiles.toml` and in the probe JSON.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            GroupClass::Hybrid => "hybrid",
+            GroupClass::Pq => "pq",
+            GroupClass::Classical => "classical",
+        }
+    }
+}
+
+impl fmt::Display for GroupClass {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupInfo {
+    class: GroupClass,
+}
+
+/// One tier of a profile: an ordered group list.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tier {
+    /// The tier name, for messages.
+    pub name: String,
+    /// The groups, in preference order.
+    pub groups: Vec<String>,
+    /// True when a user can replace this tier (the classical fallback list).
+    #[serde(default)]
+    pub setting: bool,
+}
+
+/// A named policy.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    /// The minimum TLS version: `"1.2"` or `"1.3"`.
+    pub min_tls: String,
+    /// The tiers, in preference order. Tier 1 never holds a classical group.
+    pub tiers: Vec<Tier>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    schema: u32,
+    data_date: String,
+    groups: BTreeMap<String, GroupInfo>,
+    profiles: BTreeMap<String, Profile>,
+}
+
+/// An error in `profiles.toml` or in a request against it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProfileError {
+    /// The file does not parse, or it breaks a rule.
+    Invalid(String),
+    /// The profile name is not in the file.
+    UnknownProfile(String),
+    /// A group name is not in the class table.
+    UnknownGroup(String),
+    /// The request breaks a policy rule.
+    Refused(String),
+}
+
+impl fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProfileError::Invalid(m) => write!(f, "profiles.toml is not valid: {m}"),
+            ProfileError::UnknownProfile(p) => write!(f, "unknown profile: {p}"),
+            ProfileError::UnknownGroup(g) => write!(f, "unknown group: {g}"),
+            ProfileError::Refused(m) => write!(f, "refused: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for ProfileError {}
+
+/// The loaded and validated data.
+#[derive(Clone, Debug)]
+pub struct Profiles {
+    data_date: String,
+    groups: BTreeMap<String, GroupInfo>,
+    profiles: BTreeMap<String, Profile>,
+}
+
+impl Profiles {
+    /// Loads the embedded `profiles.toml`.
+    pub fn embedded() -> Result<Self, ProfileError> {
+        Self::from_toml_str(EMBEDDED)
+    }
+
+    /// Loads and validates a `profiles.toml` text.
+    pub fn from_toml_str(text: &str) -> Result<Self, ProfileError> {
+        let file: File = toml::from_str(text).map_err(|e| ProfileError::Invalid(e.to_string()))?;
+        if file.schema != SCHEMA {
+            return Err(ProfileError::Invalid(format!(
+                "schema {} is not supported; this build reads schema {SCHEMA}",
+                file.schema
+            )));
+        }
+        let loaded = Profiles {
+            data_date: file.data_date,
+            groups: file.groups,
+            profiles: file.profiles,
+        };
+        for (name, profile) in &loaded.profiles {
+            loaded.validate_profile(name, profile)?;
+        }
+        Ok(loaded)
+    }
+
+    fn validate_profile(&self, name: &str, profile: &Profile) -> Result<(), ProfileError> {
+        if profile.min_tls != "1.2" && profile.min_tls != "1.3" {
+            return Err(ProfileError::Invalid(format!(
+                "profile {name}: min_tls must be \"1.2\" or \"1.3\""
+            )));
+        }
+        let first = profile
+            .tiers
+            .first()
+            .ok_or_else(|| ProfileError::Invalid(format!("profile {name}: no tiers")))?;
+        if first.groups.is_empty() {
+            return Err(ProfileError::Invalid(format!(
+                "profile {name}: tier 1 is empty"
+            )));
+        }
+        if first.setting {
+            return Err(ProfileError::Invalid(format!(
+                "profile {name}: tier 1 cannot be a setting"
+            )));
+        }
+        for (index, tier) in profile.tiers.iter().enumerate() {
+            for group in &tier.groups {
+                let class = self.class_of(group).ok_or_else(|| {
+                    ProfileError::Invalid(format!("profile {name}: group {group} has no class"))
+                })?;
+                if index == 0 && class == GroupClass::Classical {
+                    return Err(ProfileError::Invalid(format!(
+                        "profile {name}: tier 1 holds the classical group {group}"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The data date of the file.
+    pub fn data_date(&self) -> &str {
+        &self.data_date
+    }
+
+    /// The class of a group, by canonical name. `None` for an unknown name.
+    pub fn class_of(&self, group: &str) -> Option<GroupClass> {
+        self.groups.get(group).map(|g| g.class)
+    }
+
+    /// A profile by name.
+    pub fn profile(&self, name: &str) -> Result<&Profile, ProfileError> {
+        self.profiles
+            .get(name)
+            .ok_or_else(|| ProfileError::UnknownProfile(name.to_string()))
+    }
+
+    /// The profile names in the file.
+    pub fn profile_names(&self) -> Vec<&str> {
+        self.profiles.keys().map(String::as_str).collect()
+    }
+
+    /// The tiers of a profile after the fallback override.
+    ///
+    /// `fallback` replaces each tier that is a setting. An empty list removes
+    /// the tier. Each name must be a known classical group. Tier 1 never
+    /// changes, so an override cannot remove the hybrid groups.
+    pub fn resolved_tiers(
+        &self,
+        profile: &str,
+        fallback: Option<&[String]>,
+    ) -> Result<Vec<Vec<String>>, ProfileError> {
+        let profile_data = self.profile(profile)?;
+        if let Some(list) = fallback {
+            if !profile_data.tiers.iter().any(|t| t.setting) {
+                return Err(ProfileError::Refused(format!(
+                    "profile {profile} has no fallback tier to override"
+                )));
+            }
+            for group in list {
+                match self.class_of(group) {
+                    None => return Err(ProfileError::UnknownGroup(group.clone())),
+                    Some(GroupClass::Classical) => {}
+                    Some(class) => {
+                        return Err(ProfileError::Refused(format!(
+                            "the fallback list takes classical groups only; {group} is {class}"
+                        )));
+                    }
+                }
+            }
+        }
+        let mut tiers = Vec::new();
+        for tier in &profile_data.tiers {
+            let groups = match (tier.setting, fallback) {
+                (true, Some(list)) => list.to_vec(),
+                _ => tier.groups.clone(),
+            };
+            if !groups.is_empty() {
+                tiers.push(groups);
+            }
+        }
+        Ok(tiers)
+    }
+
+    /// The group list of a profile in OpenSSL 3.5 syntax.
+    ///
+    /// `:` separates groups in one tier. `/` separates tiers. The `/` makes an
+    /// OpenSSL server prefer the first tier even when the client sends a key
+    /// share for a later tier only (`specs/00-context.md` section 4.2.1).
+    pub fn openssl_groups(
+        &self,
+        profile: &str,
+        fallback: Option<&[String]>,
+    ) -> Result<String, ProfileError> {
+        let tiers = self.resolved_tiers(profile, fallback)?;
+        Ok(tiers
+            .iter()
+            .map(|tier| tier.join(":"))
+            .collect::<Vec<_>>()
+            .join("/"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn embedded_file_loads() {
+        let p = Profiles::embedded().unwrap();
+        assert!(p.profile_names().contains(&"compat"));
+        assert!(!p.data_date().is_empty());
+    }
+
+    #[test]
+    fn every_group_in_every_profile_has_a_class() {
+        let p = Profiles::embedded().unwrap();
+        for name in p.profile_names() {
+            for tier in &p.profile(name).unwrap().tiers {
+                for group in &tier.groups {
+                    assert!(p.class_of(group).is_some(), "{group} has no class");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn classes() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(p.class_of("X25519MLKEM768"), Some(GroupClass::Hybrid));
+        assert_eq!(p.class_of("MLKEM1024"), Some(GroupClass::Pq));
+        assert_eq!(p.class_of("secp384r1"), Some(GroupClass::Classical));
+        assert_eq!(p.class_of("X25519"), Some(GroupClass::Classical));
+        assert_eq!(p.class_of("no-such-group"), None);
+    }
+
+    #[test]
+    fn compat_renders_with_the_tuple_separator() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(
+            p.openssl_groups("compat", None).unwrap(),
+            "X25519MLKEM768:SecP256r1MLKEM768/secp384r1"
+        );
+    }
+
+    #[test]
+    fn compat_default_fallback_excludes_256_bit_curves() {
+        let p = Profiles::embedded().unwrap();
+        let tiers = p.resolved_tiers("compat", None).unwrap();
+        for group in tiers.iter().skip(1).flatten() {
+            assert_ne!(group, "X25519");
+            assert_ne!(group, "secp256r1");
+        }
+    }
+
+    #[test]
+    fn fallback_override_replaces_the_fallback_tier_only() {
+        let p = Profiles::embedded().unwrap();
+        let list = names(&["secp521r1", "secp384r1"]);
+        assert_eq!(
+            p.openssl_groups("compat", Some(&list)).unwrap(),
+            "X25519MLKEM768:SecP256r1MLKEM768/secp521r1:secp384r1"
+        );
+    }
+
+    #[test]
+    fn empty_fallback_override_removes_the_fallback_tier() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(
+            p.openssl_groups("compat", Some(&[])).unwrap(),
+            "X25519MLKEM768:SecP256r1MLKEM768"
+        );
+    }
+
+    #[test]
+    fn fallback_override_refuses_unknown_and_non_classical_groups() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(
+            p.openssl_groups("compat", Some(&names(&["bogus"]))),
+            Err(ProfileError::UnknownGroup("bogus".into()))
+        );
+        assert!(matches!(
+            p.openssl_groups("compat", Some(&names(&["X25519MLKEM768"]))),
+            Err(ProfileError::Refused(_))
+        ));
+        assert!(matches!(
+            p.openssl_groups("compat", Some(&names(&["secp384r1;evil"]))),
+            Err(ProfileError::UnknownGroup(_))
+        ));
+    }
+
+    #[test]
+    fn unknown_profile() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(
+            p.openssl_groups("pq-required", None),
+            Err(ProfileError::UnknownProfile("pq-required".into()))
+        );
+    }
+
+    const BASE: &str = r#"
+schema = 1
+data_date = "2026-01-01"
+[groups]
+H = { class = "hybrid" }
+C = { class = "classical" }
+"#;
+
+    #[test]
+    fn a_classical_group_in_tier_one_is_refused() {
+        let text = format!(
+            "{BASE}[profiles.p]\nmin_tls = \"1.3\"\n[[profiles.p.tiers]]\nname = \"a\"\ngroups = [\"C\"]\n"
+        );
+        assert!(matches!(
+            Profiles::from_toml_str(&text),
+            Err(ProfileError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn an_empty_tier_one_is_refused() {
+        let text = format!(
+            "{BASE}[profiles.p]\nmin_tls = \"1.3\"\n[[profiles.p.tiers]]\nname = \"a\"\ngroups = []\n"
+        );
+        assert!(matches!(
+            Profiles::from_toml_str(&text),
+            Err(ProfileError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn a_group_with_no_class_is_refused() {
+        let text = format!(
+            "{BASE}[profiles.p]\nmin_tls = \"1.3\"\n[[profiles.p.tiers]]\nname = \"a\"\ngroups = [\"H\", \"X\"]\n"
+        );
+        assert!(matches!(
+            Profiles::from_toml_str(&text),
+            Err(ProfileError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn a_wrong_schema_is_refused() {
+        let text = BASE.replace("schema = 1", "schema = 2") + "[profiles]\n";
+        assert!(matches!(
+            Profiles::from_toml_str(&text),
+            Err(ProfileError::Invalid(_))
+        ));
+    }
+}

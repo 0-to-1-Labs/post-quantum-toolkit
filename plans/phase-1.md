@@ -426,7 +426,7 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 
 ## 11. Facts still not verified
 
-1. The NSA advisory text: **done 2026-12-03 (M0.1)**. New open item: the Internet-Draft `draft-becker-cnsa2-tls-profile` that the advisory cites (`00-context.md` section 10, item 13). Read it before M3.2.
+1. The NSA advisory text: **done 2026-12-03 (M0.1)**. The Internet-Draft `draft-becker-cnsa2-tls-profile` that the advisory cites is read also (`00-context.md` section 6.1). It accepts `MLKEM1024` only. **Open decision before M2.5 and M3.2:** the group order of the `cnsa` profile.
 2. Every FIPS fact: module validation status for ML-KEM, group availability in FIPS mode, AWS-LC support in nginx and HAProxy. (M7.1)
 3. `linux/amd64` behavior of all images. All tests ran on `linux/arm64`. (M3.8)
 4. The minimum version of each proxy and TLS library that supports a hybrid group. Only the current releases are tested. (M4.2 handles this honestly; M6.5 can extend the range.)

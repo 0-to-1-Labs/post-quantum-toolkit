@@ -107,7 +107,7 @@ a port below 1025, a key file that is not readable, and a bad `DK_SELFTEST` valu
 | IMG-R18 | `test_a_classical_key_share_still_gets_the_hybrid_group` | pass |
 | IMG-R24 (new) | `test_stdout_holds_json_lines_only` | pass |
 | IMG-R25 (new) | `test_fallback_groups_replaces_the_fallback_tier_only`, `test_an_empty_fallback_list_refuses_classical_clients`, three refusal cases | pass |
-| M1.1 "CI is green" | `.github/workflows/ci.yml` exists. **Not run on GitHub.** I ran each command of the `lint`, `unit`, and `e2e` jobs locally; all pass. | not proven |
+| M1.1 "CI is green" | `.github/workflows/ci.yml`: run 47194139424 on GitHub, jobs `lint`, `unit`, `e2e` (see section 8) | pass |
 | M1.2 harness self-test | `tests/e2e/test_harness_selftest.py` (six tests; both `s_client` formats) | pass |
 
 ## 4. The `crypto-change-review` result
@@ -217,3 +217,16 @@ Specs that it touches:
 7. **`draft-becker-cnsa2-tls-profile`.** May I fetch it from the IETF datatracker before M2.5 builds the `cnsa` check? It can change the `cnsa` group order.
 8. **`docker compose`.** One command fixes the plugin on this host: `mkdir -p ~/.docker/cli-plugins && ln -sfn /opt/homebrew/lib/docker/cli-plugins/docker-compose ~/.docker/cli-plugins/docker-compose`. I did not change your Docker config.
 9. **amd64.** M2.9 needs an x86_64 runner for the static build. That is GitHub Actions again (item 2).
+
+## 8. After the gate (2026-12-03)
+
+Your answers: commit, push, host toolchain by best practice, IDs and M1.6 method approved, draft fetch approved, self-test to use the preference test.
+
+- **Commit and push.** M1 is commit `1180e8f`. The repository is `0-to-1-Labs/dark-knight` (private). Both branches are pushed.
+- **Rust on the host.** `rustup` is installed with the official installer. `rust-toolchain.toml` selects 1.100.1 with `rustfmt` and `clippy`.
+- **The CNSA 2.0 TLS draft is read** (`draft-becker-cnsa2-tls-profile-06`). The result is in `specs/00-context.md` section 6.1.
+  The draft accepts **pure `MLKEM1024` only**. It excludes every hybrid group, and it requires ML-DSA-87 certificates.
+  The `cnsa` profile puts the hybrid `SecP384r1MLKEM1024` first. **You must decide the `cnsa` group order before M2.5.** My recommendation: `MLKEM1024` first, then `SecP384r1MLKEM1024`.
+  Then a client that follows the draft gets what the draft requires, and other clients still get a hybrid group. The probe can also prove `MLKEM1024` fully; it cannot offer `SecP384r1MLKEM1024` (PRB-R14).
+- **CI is green.** Run 47194139424 on `m1-thin-path`, commit `1180e8f`: `lint`, `unit`, and `e2e` all passed. The `e2e` job ran on the `ubuntu-24.04-arm` runner. This proves the M1.1 test "CI is green" and the M1.7 test "the demo, in CI". It also verifies the three action SHAs and the runner label.
+- **The probe builds and passes its tests on macOS arm64** with the host toolchain. This is not the static release build of M2.9.

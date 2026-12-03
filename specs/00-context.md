@@ -63,7 +63,7 @@ What the text shows, and what it does not:
 - The advisory names no threat, no attack, and no broken algorithm. It does not mention AI. Its only reason is Executive Order 14412 (page 1).
 - The advisory permits a hybrid key exchange; it does not recommend one. The first choice is "PQC settings", and for NSS that is ML-KEM-1024.
 - The inventory line accepts P-521. The CNSA 1.0 table (page 7) lists P-384 only.
-- The TLS 1.3 reference is an Internet-Draft, `draft-becker-cnsa2-tls-profile` (reference 4, page 5). It is not read yet. See section 10, item 13.
+- The TLS 1.3 reference is an Internet-Draft, `draft-becker-cnsa2-tls-profile` (reference 4, page 5). Section 6.1 has its rules.
 - The advisory does not mention cipher suites by name, session tickets, or certificate lifetimes.
 
 ### 1.4 The open question
@@ -269,6 +269,25 @@ Rules:
 - A profile is one data file (`profiles.toml`) that all tools read. One change updates every tool.
 - The `cnsa` profile makes no compliance claim. It is a best effort.
 
+### 6.1 The CNSA 2.0 TLS draft and the `cnsa` profile (P, read 2026-12-03)
+
+Source: `draft-becker-cnsa2-tls-profile-06` (30 October 2026). It is an individual Internet-Draft by NSA authors, with intended status Informational. The IETF does not endorse it. It can change.
+
+What the draft requires for a CNSA-compliant TLS 1.3 connection:
+
+| Item | Rule in the draft |
+|---|---|
+| Key exchange | `MLKEM1024` only (codepoint 0x0202). The client puts it first. The server selects it, and "MUST NOT" accept any other group. |
+| Hybrid groups | The draft names none. The rule above excludes them: a connection with `SecP384r1MLKEM1024` is not CNSA-compliant. |
+| Cipher suite | `TLS_AES_256_GCM_SHA384` only. |
+| Signatures and certificates | ML-DSA-87 only, for the certificate and for the handshake signature. No RSA and no ECDSA. |
+| TLS version | 1.3 only. A TLS 1.2 connection "cannot be CNSA compliant". |
+| Early data | Forbidden. |
+
+**Conflict with the `cnsa` profile in section 6.** The profile puts the hybrid `SecP384r1MLKEM1024` first and pure `MLKEM1024` second. The draft accepts only `MLKEM1024`.
+The profile name suggests a match that the group order does not give. This is an open decision for the user (see `plans/m1-report.md`). M3.2 must not build `cnsa` before the decision.
+Two facts do not change: the profile makes no compliance claim, and a public CA cannot issue an ML-DSA-87 certificate (section 4.6), so no public site can meet the draft today.
+
 ## 7. Known limits (state these in every user-facing README)
 
 1. PQ key exchange protects confidentiality. It does not protect authentication. Certificates stay classical on the public web.
@@ -315,7 +334,7 @@ A planner must confirm these items against primary sources before the related wo
 10. The relation between RFC 9954 and RFC 10024.
 11. OpenSSL versions in RHEL 9, RHEL 10, Ubuntu 26.04, Alpine, and Amazon Linux 2023.
 12. The NSA advisory text. **Done 2026-12-03 (P).** The user downloaded the PDF. See sections 1.2 and 1.3.
-13. The Internet-Draft `draft-becker-cnsa2-tls-profile`, which the advisory cites for TLS 1.3. Read it before the `cnsa` profile is built (M3.2): the group list and order in section 6 are not checked against it.
+13. The Internet-Draft `draft-becker-cnsa2-tls-profile`, which the advisory cites for TLS 1.3. **Done 2026-12-03 (P)** for revision 06. See section 6.1. The `cnsa` group order conflicts with it; the user must decide before M3.2.
 
 ## 11. Sources
 

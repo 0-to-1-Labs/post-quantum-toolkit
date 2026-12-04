@@ -10,6 +10,13 @@ from dk_harness.versions import REPO_ROOT, load_versions
 ARG_DEFAULT = re.compile(r"^ARG (\w+_IMAGE)=(\S+)$", re.MULTILINE)
 
 
+def dockerfiles() -> list[Path]:
+    """Every Dockerfile of the project: the images and the test tools."""
+    return sorted(
+        [*(REPO_ROOT / "images").glob("*/Dockerfile"), *(REPO_ROOT / "tools").glob("*/Dockerfile")]
+    )
+
+
 def test_every_pin_has_a_digest() -> None:
     pins = load_versions()
     assert pins
@@ -26,9 +33,8 @@ def test_a_pin_with_no_digest_is_refused(tmp_path: Path) -> None:
 
 def test_dockerfile_arg_defaults_equal_the_versions_file() -> None:
     pins = load_versions()
-    dockerfiles = sorted((REPO_ROOT / "images").glob("*/Dockerfile"))
-    assert dockerfiles, "no Dockerfile found"
-    for dockerfile in dockerfiles:
+    assert len(dockerfiles()) >= 2, "a Dockerfile is missing"
+    for dockerfile in dockerfiles():
         found = dict(ARG_DEFAULT.findall(dockerfile.read_text()))
         assert found, f"{dockerfile} has no pinned ARG"
         for key, value in found.items():
@@ -36,7 +42,7 @@ def test_dockerfile_arg_defaults_equal_the_versions_file() -> None:
 
 
 def test_no_dockerfile_uses_an_unpinned_base() -> None:
-    for dockerfile in sorted((REPO_ROOT / "images").glob("*/Dockerfile")):
+    for dockerfile in dockerfiles():
         for line in dockerfile.read_text().splitlines():
             if line.startswith("FROM "):
                 source = line.split()[1]

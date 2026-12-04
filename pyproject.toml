@@ -19,7 +19,10 @@ packages = ["python/dk_harness"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
-markers = ["e2e: needs Docker; makes real TLS handshakes"]
+markers = [
+    "e2e: needs Docker; makes real TLS handshakes",
+    "crosscheck: needs Docker; builds pqcscan and compares it with the probe",
+]
 
 [tool.ruff]
 line-length = 100

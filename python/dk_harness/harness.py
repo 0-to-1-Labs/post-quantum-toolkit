@@ -439,6 +439,28 @@ class Harness:
             raise DockerError(f"ssh -vv gave no key exchange for {host}:{port}:\n{log}")
         return negotiated.group(1), server_list.group(1).split(",")
 
+    def pqcscan(self, host: str, port: int, image: str = names.PQCSCAN_IMAGE) -> dict[str, Any]:
+        """Run ``pqcscan tls-scan`` against one target. Return its result for the target.
+
+        pqcscan lists the PQ and hybrid groups that a server supports. It
+        completes no handshake, and it has its own ClientHello code.
+        """
+        result = subprocess.run(
+            ["docker", "run", "--rm", "--network", self.network, image,
+             "tls-scan", "-t", f"{host}:{port}", "-o", "/dev/stdout"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )  # fmt: skip
+        if result.returncode != 0:
+            raise DockerError(f"pqcscan failed ({result.returncode}):\n{result.stderr}")
+        document = json.loads(result.stdout)
+        tls = document["results"][0]["Tls"]
+        if not isinstance(tls, dict):
+            raise ValueError("pqcscan gave no TLS result")
+        return tls
+
     def curl(self, url: str, *extra: str) -> CurlResult:
         """Make one HTTP request from the toolbox container. No certificate check."""
         result = docker(

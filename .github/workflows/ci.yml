@@ -46,6 +46,11 @@ jobs:
           docker run --rm -i
           hadolint/hadolint@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
           < images/nginx/Dockerfile
+      - name: hadolint (pqcscan)
+        run: >
+          docker run --rm -i
+          hadolint/hadolint@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+          < tools/pqcscan/Dockerfile
 
   unit:
     runs-on: ubuntu-24.04
@@ -86,6 +91,20 @@ jobs:
           file ./dk-probe | tee file.txt
           grep -E "statically linked|static-pie linked" file.txt
           ./dk-probe --version
+
+  # pqcscan lists the supported groups with other code. Each group that the
+  # probe negotiates must be in that list (plan M2.10).
+  crosscheck:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: pytest (crosscheck)
+        run: |
+          uv sync --locked
+          uv run pytest tests/crosscheck
 
   # The macOS arm64 build (PRB-R8). macOS has no Docker on the runner, so the
   # proof is a smoke test against a local `openssl s_server`.

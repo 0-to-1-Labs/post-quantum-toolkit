@@ -148,4 +148,16 @@ Not verified:
 
 ## 8. CI
 
-See the end of this file after the push.
+Run 47273905422 on commit `2e30862`:
+
+| Job | Result |
+|---|---|
+| `e2e` on arm64 | pass |
+| `e2e` on x86_64 | pass |
+| `crosscheck` | pass |
+| `unit` | pass |
+| `macos` | pass |
+| `lint` | fail: the ShellCheck version on the runner reports SC2015 (info) for one line in `images/nginx/acme/acme.sh`. The local ShellCheck did not. |
+
+The `e2e` job on x86_64 is the proof for M3.8: the profile matrix of all six image variants passes on linux/amd64 and on linux/arm64.
+The next commit rewrites that one line as an `if`. Its run is the last line of this section.

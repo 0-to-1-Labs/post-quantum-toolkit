@@ -53,11 +53,10 @@ deploy() {
 case ${1:-} in
     init)
         lego_run
-        [ -s "$CERT_DIR/tls.crt" ] && [ -s "$CERT_DIR/tls.key" ] ||
-            {
-                log "ERROR: no certificate in $CERT_DIR after the first run"
-                exit 1
-            }
+        if [ ! -s "$CERT_DIR/tls.crt" ] || [ ! -s "$CERT_DIR/tls.key" ]; then
+            log "ERROR: no certificate in $CERT_DIR after the first run"
+            exit 1
+        fi
         ;;
     renew)
         while :; do

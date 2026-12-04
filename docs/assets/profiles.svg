@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="t d">
+  <title id="t">The three profiles</title>
+  <desc id="d">compat: hybrid groups first, then a classical fallback, TLS 1.2 minimum. pq-required: hybrid groups only, TLS 1.3 only. cnsa: MLKEM1024 first, then SecP384r1MLKEM1024, TLS 1.3 and AES-256-GCM only.</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1B2333; }
+    .h { font-size: 22px; font-weight: 700; }
+    .sub { font-size: 14px; fill: #5B6577; }
+    .name { font-size: 20px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .lbl { font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; fill: #5B6577; }
+    .g { font-size: 13.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .body { font-size: 13.5px; }
+    .small { font-size: 12.5px; fill: #5B6577; }
+    .tag { font-size: 11.5px; font-weight: 700; fill: #FFFFFF; }
+  </style>
+
+  <rect x="1" y="1" width="958" height="558" rx="14" fill="#F7F8FA" stroke="#D5D9E0"/>
+  <text x="32" y="46" class="h">The three profiles</text>
+  <text x="32" y="70" class="sub">A profile is an ordered list of tiers. The server uses the first tier that has a group in common with the client.</text>
+
+  <!-- compat -->
+  <g transform="translate(32,96)">
+    <rect width="286" height="412" rx="12" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <rect width="286" height="6" rx="3" fill="#1D4ED8"/>
+    <text x="20" y="42" class="name">compat</text>
+    <rect x="196" y="24" width="70" height="24" rx="12" fill="#1D4ED8"/>
+    <text x="231" y="40" class="tag" text-anchor="middle">DEFAULT</text>
+    <text x="20" y="68" class="small">PQ for modern clients.</text>
+    <text x="20" y="85" class="small">Service for old clients.</text>
+
+    <text x="20" y="118" class="lbl">TIER 1 · HYBRID</text>
+    <rect x="20" y="126" width="246" height="58" rx="8" fill="#ECFDF5" stroke="#0F766E"/>
+    <text x="32" y="149" class="g">X25519MLKEM768</text>
+    <text x="32" y="171" class="g">SecP256r1MLKEM768</text>
+
+    <text x="20" y="212" class="lbl">TIER 2 · CLASSICAL FALLBACK</text>
+    <rect x="20" y="220" width="246" height="36" rx="8" fill="#FFF7ED" stroke="#B45309"/>
+    <text x="32" y="243" class="g">secp384r1</text>
+    <text x="20" y="276" class="small">The fallback list is a setting.</text>
+
+    <text x="20" y="312" class="lbl">MINIMUM TLS</text>
+    <text x="20" y="332" class="body">1.2 (1.3 preferred)</text>
+    <text x="20" y="362" class="lbl">CIPHER SUITES</text>
+    <text x="20" y="382" class="body">AES-256-GCM, ChaCha20-Poly1305</text>
+  </g>
+
+  <!-- pq-required -->
+  <g transform="translate(337,96)">
+    <rect width="286" height="412" rx="12" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <rect width="286" height="6" rx="3" fill="#0F766E"/>
+    <text x="20" y="42" class="name">pq-required</text>
+    <text x="20" y="68" class="small">Refuses every classical</text>
+    <text x="20" y="85" class="small">handshake. The destination.</text>
+
+    <text x="20" y="118" class="lbl">TIER 1 · HYBRID</text>
+    <rect x="20" y="126" width="246" height="80" rx="8" fill="#ECFDF5" stroke="#0F766E"/>
+    <text x="32" y="149" class="g">X25519MLKEM768</text>
+    <text x="32" y="171" class="g">SecP256r1MLKEM768</text>
+    <text x="32" y="193" class="g">SecP384r1MLKEM1024</text>
+
+    <text x="20" y="234" class="lbl">NO FALLBACK</text>
+    <rect x="20" y="242" width="246" height="36" rx="8" fill="#F7F8FA" stroke="#D5D9E0" stroke-dasharray="5 4"/>
+    <text x="32" y="265" class="small">A classical client gets an alert.</text>
+
+    <text x="20" y="312" class="lbl">MINIMUM TLS</text>
+    <text x="20" y="332" class="body">1.3</text>
+    <text x="20" y="362" class="lbl">CIPHER SUITES</text>
+    <text x="20" y="382" class="body">AES-256-GCM, ChaCha20-Poly1305</text>
+  </g>
+
+  <!-- cnsa -->
+  <g transform="translate(642,96)">
+    <rect width="286" height="412" rx="12" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <rect width="286" height="6" rx="3" fill="#6D28D9"/>
+    <text x="20" y="42" class="name">cnsa</text>
+    <text x="20" y="68" class="small">Nearest match to CNSA 2.0.</text>
+    <text x="20" y="85" class="small">A best effort. No compliance claim.</text>
+
+    <text x="20" y="118" class="lbl">TIER 1 · PURE PQ</text>
+    <rect x="20" y="126" width="246" height="36" rx="8" fill="#F5F3FF" stroke="#6D28D9"/>
+    <text x="32" y="149" class="g">MLKEM1024</text>
+
+    <text x="20" y="190" class="lbl">TIER 2 · HYBRID</text>
+    <rect x="20" y="198" width="246" height="36" rx="8" fill="#ECFDF5" stroke="#0F766E"/>
+    <text x="32" y="221" class="g">SecP384r1MLKEM1024</text>
+    <text x="20" y="256" class="small">Works on nginx, HAProxy, and</text>
+    <text x="20" y="273" class="small">Apache httpd only.</text>
+
+    <text x="20" y="312" class="lbl">MINIMUM TLS</text>
+    <text x="20" y="332" class="body">1.3</text>
+    <text x="20" y="362" class="lbl">CIPHER SUITES</text>
+    <text x="20" y="382" class="body">AES-256-GCM only</text>
+  </g>
+
+  <text x="32" y="536" class="small">No profile permits AES-128, a CBC suite, SHA-1, TLS 1.0, or TLS 1.1. One data file, profiles.toml, holds all three profiles.</text>
+</svg>

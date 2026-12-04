@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="t d">
+  <title id="t">What each server can do</title>
+  <desc id="d">nginx, HAProxy, and Apache httpd support all three profiles and limit TLS 1.3 cipher suites. Caddy and Envoy support one hybrid group, cannot apply cnsa, and cannot limit TLS 1.3 cipher suites. Traefik supports all hybrid groups but not cnsa. Envoy has no hybrid group without a setting. Caddy, Traefik, and Apache httpd cannot log the negotiated group.</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1B2333; }
+    .h { font-size: 22px; font-weight: 700; }
+    .sub { font-size: 14px; fill: #5B6577; }
+    .col { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; fill: #5B6577; }
+    .name { font-size: 15px; font-weight: 700; }
+    .small { font-size: 12px; fill: #5B6577; }
+    .c { font-size: 12.5px; font-weight: 700; text-anchor: middle; }
+    .yes { fill: #0F766E; }
+    .part { fill: #B45309; }
+    .no { fill: #B42318; }
+  </style>
+  <defs>
+    <g id="y"><circle r="9" fill="#0F766E"/><path d="M-4.5 0 L-1.2 3.4 L4.8 -3.2" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="p"><circle r="8" fill="#FFF7ED" stroke="#B45309" stroke-width="2"/><path d="M0 -8 A8 8 0 0 0 0 8 z" fill="#B45309"/></g>
+    <g id="n"><circle r="8" fill="#FFFFFF" stroke="#B42318" stroke-width="2"/><path d="M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5" stroke="#B42318" stroke-width="2" stroke-linecap="round"/></g>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="518" rx="14" fill="#F7F8FA" stroke="#D5D9E0"/>
+  <text x="32" y="46" class="h">What each server can do</text>
+  <text x="32" y="70" class="sub">Tested with real handshakes on the official images, 2026-12-02 to 2026-12-04. Earlier versions are not tested.</text>
+
+  <!-- column heads: centers 330, 430, 530, 630, 730, 830, (image 905) -->
+  <text x="52" y="108" class="col">SERVER</text>
+  <text x="318" y="100" class="col" text-anchor="middle">HYBRID WITH</text>
+  <text x="318" y="114" class="col" text-anchor="middle">NO SETTING</text>
+  <text x="424" y="108" class="col" text-anchor="middle">COMPAT</text>
+  <text x="530" y="108" class="col" text-anchor="middle">PQ-REQUIRED</text>
+  <text x="636" y="108" class="col" text-anchor="middle">CNSA</text>
+  <text x="742" y="100" class="col" text-anchor="middle">LIMITS TLS 1.3</text>
+  <text x="742" y="114" class="col" text-anchor="middle">CIPHERS</text>
+  <text x="858" y="100" class="col" text-anchor="middle">LOGS THE</text>
+  <text x="858" y="114" class="col" text-anchor="middle">GROUP</text>
+
+  <!-- rows: height 54, step 60 -->
+  <g transform="translate(32,126)">
+    <rect width="896" height="54" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <text x="20" y="24" class="name">nginx</text>
+    <text x="20" y="42" class="small">1.31.10, 1.30.8 · OpenSSL 3.5.9</text>
+    <use href="#y" x="286" y="27"/><use href="#y" x="392" y="27"/><use href="#y" x="498" y="27"/><use href="#y" x="604" y="27"/><use href="#y" x="710" y="27"/><use href="#y" x="826" y="27"/>
+  </g>
+  <g transform="translate(32,186)">
+    <rect width="896" height="54" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <text x="20" y="24" class="name">HAProxy</text>
+    <text x="20" y="42" class="small">3.3.19, 3.4.9 · OpenSSL 3.5.9</text>
+    <use href="#y" x="286" y="27"/><use href="#y" x="392" y="27"/><use href="#y" x="498" y="27"/><use href="#y" x="604" y="27"/><use href="#y" x="710" y="27"/><use href="#y" x="826" y="27"/>
+  </g>
+  <g transform="translate(32,246)">
+    <rect width="896" height="54" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <text x="20" y="24" class="name">Apache httpd</text>
+    <text x="20" y="42" class="small">2.4.71 · OpenSSL 3.5.9</text>
+    <use href="#y" x="286" y="27"/><use href="#y" x="392" y="27"/><use href="#y" x="498" y="27"/><use href="#y" x="604" y="27"/><use href="#y" x="710" y="27"/><use href="#n" x="826" y="27"/>
+  </g>
+  <g transform="translate(32,306)">
+    <rect width="896" height="54" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <text x="20" y="24" class="name">Traefik</text>
+    <text x="20" y="42" class="small">3.8.0 · Go 1.27.4</text>
+    <use href="#y" x="286" y="27"/><use href="#y" x="392" y="27"/><use href="#y" x="498" y="27"/><use href="#n" x="604" y="27"/><use href="#n" x="710" y="27"/><use href="#n" x="826" y="27"/>
+  </g>
+  <g transform="translate(32,366)">
+    <rect width="896" height="54" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <text x="20" y="24" class="name">Caddy</text>
+    <text x="20" y="42" class="small">2.11.9 · Go 1.27.3</text>
+    <use href="#y" x="286" y="27"/><use href="#p" x="392" y="27"/><use href="#p" x="498" y="27"/><use href="#n" x="604" y="27"/><use href="#n" x="710" y="27"/><use href="#n" x="826" y="27"/>
+  </g>
+  <g transform="translate(32,426)">
+    <rect width="896" height="54" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <text x="20" y="24" class="name">Envoy</text>
+    <text x="20" y="42" class="small">1.39.6 · BoringSSL</text>
+    <use href="#n" x="286" y="27"/><use href="#p" x="392" y="27"/><use href="#p" x="498" y="27"/><use href="#n" x="604" y="27"/><use href="#n" x="710" y="27"/><use href="#y" x="826" y="27"/>
+  </g>
+
+  <!-- legend -->
+  <use href="#y" x="44" y="498"/>
+  <text x="60" y="502" class="small">Yes</text>
+  <use href="#p" x="110" y="498"/>
+  <text x="126" y="502" class="small">One hybrid group only (X25519MLKEM768)</text>
+  <use href="#n" x="386" y="498"/>
+  <text x="402" y="502" class="small">No</text>
+  <text x="928" y="502" class="small" text-anchor="end">Project images exist for nginx, HAProxy, Caddy, and Envoy.</text>
+</svg>

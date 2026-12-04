@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 590" width="960" height="590" role="img" aria-labelledby="t d">
+  <title id="t">Six threats and what the toolkit does about each</title>
+  <desc id="d">Harvest now decrypt later, false assurance, and downgrade are covered. Weak symmetric ciphers are partly covered. Exposed secrets are partly covered: the toolkit finds the services, and you rotate. Forged authentication is partly covered: private PKI only, not the public web.</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1B2333; }
+    .h { font-size: 22px; font-weight: 700; }
+    .sub { font-size: 14px; fill: #5B6577; }
+    .col { font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; fill: #5B6577; }
+    .name { font-size: 15px; font-weight: 700; }
+    .body { font-size: 13px; }
+    .small { font-size: 12.5px; fill: #5B6577; }
+    .pill { font-size: 11.5px; font-weight: 700; fill: #FFFFFF; }
+  </style>
+
+  <rect x="1" y="1" width="958" height="588" rx="14" fill="#F7F8FA" stroke="#D5D9E0"/>
+  <text x="32" y="46" class="h">Six threats, and what the toolkit does about each</text>
+  <text x="32" y="70" class="sub">The toolkit covers key exchange first. It does not fix authentication on the public web.</text>
+
+  <text x="52" y="104" class="col">THREAT</text>
+  <text x="372" y="104" class="col">FIX</text>
+  <text x="640" y="104" class="col">IN THE TOOLKIT</text>
+
+  <!-- row template: y step 76 -->
+  <g transform="translate(32,116)">
+    <rect width="896" height="66" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <rect width="6" height="66" rx="3" fill="#0F766E"/>
+    <text x="20" y="28" class="name">Harvest now, decrypt later</text>
+    <text x="20" y="48" class="small">An attacker records traffic and decrypts it later.</text>
+    <text x="340" y="28" class="body">Hybrid key exchange</text>
+    <text x="340" y="48" class="small">A server setting</text>
+    <rect x="608" y="12" width="86" height="22" rx="11" fill="#0F766E"/>
+    <text x="651" y="27" class="pill" text-anchor="middle">COVERED</text>
+    <text x="608" y="52" class="small">Images, generator, SSH, VPN keys</text>
+  </g>
+
+  <g transform="translate(32,192)">
+    <rect width="896" height="66" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <rect width="6" height="66" rx="3" fill="#0F766E"/>
+    <text x="20" y="28" class="name">False assurance</text>
+    <text x="20" y="48" class="small">A team believes it has PQ protection and does not.</text>
+    <text x="340" y="28" class="body">Proof by a real handshake</text>
+    <text x="340" y="48" class="small">Not by a config read</text>
+    <rect x="608" y="12" width="86" height="22" rx="11" fill="#0F766E"/>
+    <text x="651" y="27" class="pill" text-anchor="middle">COVERED</text>
+    <text x="608" y="52" class="small">Probe, self-test, monitor, CI gate</text>
+  </g>
+
+  <g transform="translate(32,268)">
+    <rect width="896" height="66" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <rect width="6" height="66" rx="3" fill="#0F766E"/>
+    <text x="20" y="28" class="name">Downgrade</text>
+    <text x="20" y="48" class="small">An attacker or an old client forces a classical handshake.</text>
+    <text x="340" y="28" class="body">Refuse classical groups</text>
+    <text x="340" y="48" class="small">Breaks old clients</text>
+    <rect x="608" y="12" width="86" height="22" rx="11" fill="#0F766E"/>
+    <text x="651" y="27" class="pill" text-anchor="middle">COVERED</text>
+    <text x="608" y="52" class="small">The pq-required profile</text>
+  </g>
+
+  <g transform="translate(32,344)">
+    <rect width="896" height="66" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <rect width="6" height="66" rx="3" fill="#B45309"/>
+    <text x="20" y="28" class="name">Weak symmetric cipher</text>
+    <text x="20" y="48" class="small">A connection uses AES-128 or a hash below SHA-384.</text>
+    <text x="340" y="28" class="body">Cipher policy in each profile</text>
+    <text x="340" y="48" class="small">AES-256-GCM, ChaCha20-Poly1305</text>
+    <rect x="608" y="12" width="76" height="22" rx="11" fill="#B45309"/>
+    <text x="646" y="27" class="pill" text-anchor="middle">PARTLY</text>
+    <text x="608" y="52" class="small">Full on nginx, HAProxy, Apache httpd.</text>
+  </g>
+
+  <g transform="translate(32,420)">
+    <rect width="896" height="66" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <rect width="6" height="66" rx="3" fill="#B45309"/>
+    <text x="20" y="28" class="name">Exposed secrets</text>
+    <text x="20" y="48" class="small">A credential crossed a classical connection in the past.</text>
+    <text x="340" y="28" class="body">Find the services, then rotate</text>
+    <text x="340" y="48" class="small">Needs an inventory</text>
+    <rect x="608" y="12" width="76" height="22" rx="11" fill="#B45309"/>
+    <text x="646" y="27" class="pill" text-anchor="middle">PARTLY</text>
+    <text x="608" y="52" class="small">Exposure report, runbook. You rotate.</text>
+  </g>
+
+  <g transform="translate(32,496)">
+    <rect width="896" height="66" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>
+    <rect width="6" height="66" rx="3" fill="#B45309"/>
+    <text x="20" y="28" class="name">Forged authentication</text>
+    <text x="20" y="48" class="small">An attacker breaks a signature key and acts as a server.</text>
+    <text x="340" y="28" class="body">PQ signatures (ML-DSA)</text>
+    <text x="340" y="48" class="small">Interim: RSA 3072 or P-384</text>
+    <rect x="608" y="12" width="76" height="22" rx="11" fill="#B45309"/>
+    <text x="646" y="27" class="pill" text-anchor="middle">PARTLY</text>
+    <text x="608" y="52" class="small">Private PKI only. Not on the public web.</text>
+  </g>
+</svg>

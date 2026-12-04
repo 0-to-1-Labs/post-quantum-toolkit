@@ -399,6 +399,22 @@ class Harness:
         )
         return ProbeRun(result.returncode, result.stdout, result.stderr)
 
+    def probe_with_openssl(self, image: str, *args: str, timeout: float = 120) -> ProbeRun:
+        """Run the probe from an image that also holds the ``openssl`` CLI.
+
+        The probe image is empty, so ``--cross-check`` cannot work there. The
+        proxy images hold the probe and OpenSSL 3.5.
+        """
+        result = subprocess.run(
+            ["docker", "run", "--rm", "--network", self.network,
+             "--entrypoint", names.PROBE_BIN, image, *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )  # fmt: skip
+        return ProbeRun(result.returncode, result.stdout, result.stderr)
+
     def curl(self, url: str, *extra: str) -> CurlResult:
         """Make one HTTP request from the toolbox container. No certificate check."""
         result = docker(

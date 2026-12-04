@@ -57,6 +57,7 @@ def check_result() -> dict[str, Any]:
         "accepts_aes128": False,
         "not_tested": ["secp521r1"],
         "note": None,
+        "cross_check": None,
         "handshakes": [tls_result()],
     }
 

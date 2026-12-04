@@ -134,6 +134,14 @@ fn usage_errors_give_exit_64() {
             "h:1",
             "--profile",
             "compat",
+            "--openssl",
+            "/usr/bin/openssl",
+        ],
+        vec![
+            "check",
+            "h:1",
+            "--profile",
+            "compat",
             "--require-cert",
             "weak",
         ],
@@ -171,4 +179,93 @@ fn profile_prints_the_compat_group_list_with_the_tuple_separator() {
         String::from_utf8_lossy(&output.stdout).trim(),
         "X25519MLKEM768:SecP256r1MLKEM768/secp384r1"
     );
+}
+
+/// A stand-in for `openssl` that prints one version line. It makes no handshake.
+#[cfg(unix)]
+fn fake_openssl(name: &str, version_line: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("dk-probe-test-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("openssl");
+    std::fs::write(&path, format!("#!/bin/sh\necho '{version_line}'\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// PRB-R15: `--cross-check` with no usable `openssl` gives exit code 2 and a
+/// reason. It never skips in silence. The tool check comes before any handshake.
+#[cfg(unix)]
+#[test]
+fn cross_check_needs_openssl_3_5() {
+    let cases = [
+        (
+            "old",
+            "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+            "too old",
+        ),
+        ("libre", "LibreSSL 3.3.6", "is not OpenSSL"),
+    ];
+    for (name, line, reason) in cases {
+        let path = fake_openssl(name, line);
+        let output = probe(&[
+            "check",
+            "127.0.0.1:1",
+            "--profile",
+            "compat",
+            "--json",
+            "--cross-check",
+            "--openssl",
+            path.to_str().unwrap(),
+        ]);
+        assert_eq!(output.status.code(), Some(2), "{name}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("--cross-check"), "{name}: {stderr}");
+        assert!(stderr.contains(reason), "{name}: {stderr}");
+        assert!(output.stdout.is_empty(), "{name}");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+    let missing = probe(&[
+        "check",
+        "127.0.0.1:1",
+        "--profile",
+        "compat",
+        "--cross-check",
+        "--openssl",
+        "/no/such/openssl",
+    ]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("cannot start"));
+}
+
+/// A good version passes the tool check. The target has no listener, so the
+/// check then stops with exit code 2 and a JSON result.
+#[cfg(unix)]
+#[test]
+fn cross_check_takes_openssl_3_5_and_later() {
+    for (name, line) in [
+        ("ok35", "OpenSSL 3.5.9 7 Oct 2026"),
+        ("ok41", "OpenSSL 4.1.0 1 Oct 2026"),
+    ] {
+        let path = fake_openssl(name, line);
+        let output = probe(&[
+            "check",
+            "127.0.0.1:1",
+            "--profile",
+            "compat",
+            "--json",
+            "--timeout",
+            "2",
+            "--cross-check",
+            "--openssl",
+            path.to_str().unwrap(),
+        ]);
+        assert_eq!(output.status.code(), Some(2), "{name}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains(&format!("\"tool\": \"{}\"", &line[..13])),
+            "{name}: {stdout}"
+        );
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
 }

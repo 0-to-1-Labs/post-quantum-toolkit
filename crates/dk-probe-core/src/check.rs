@@ -4,11 +4,14 @@
 //! profile name (spec 11, "CLI"). Every rule fails closed: a result that the
 //! code does not know is a failure or an error, never a pass.
 
+use std::path::PathBuf;
+
 use dk_profiles::{GroupClass, Profile, ProfileError, Profiles};
 use serde::Serialize;
 
 use crate::RESULT_SCHEMA;
 use crate::cert::CertStrength;
+use crate::cross::{self, CrossCheck, CrossHandshake};
 use crate::target::Target;
 use crate::tls::{
     Mode, OUTSIDE_PROFILE_MODE, Offer, PROFILE_GROUPS_MODE, TlsOptions, TlsResult, TlsVersions,
@@ -42,6 +45,8 @@ pub struct CheckResult {
     pub not_tested: Vec<String>,
     /// A limit of the profile, from `profiles.toml`.
     pub note: Option<String>,
+    /// The `--cross-check` handshakes. `None` without the flag.
+    pub cross_check: Option<CrossCheck>,
     /// The handshakes that the check made.
     pub handshakes: Vec<TlsResult>,
 }
@@ -261,6 +266,94 @@ pub struct CheckOptions {
     /// The lowest certificate strength that passes (`--require-cert`).
     /// `None`: a weak certificate is a finding, not a failure.
     pub require_cert: Option<CertStrength>,
+    /// The `openssl` program for `--cross-check`. `None`: no cross-check.
+    pub cross_check: Option<PathBuf>,
+}
+
+/// Why a check did not start.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CheckError {
+    /// The profile is not in `profiles.toml`. A usage error.
+    Profile(ProfileError),
+    /// `--cross-check` has no usable `openssl`. The check never skips the
+    /// cross-check in silence (PRB-R15).
+    CrossCheck(String),
+}
+
+impl std::fmt::Display for CheckError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CheckError::Profile(e) => e.fmt(f),
+            CheckError::CrossCheck(reason) => write!(f, "--cross-check: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for CheckError {}
+
+impl From<ProfileError> for CheckError {
+    fn from(e: ProfileError) -> Self {
+        CheckError::Profile(e)
+    }
+}
+
+/// The client group list of one cross-check handshake, and what it must show.
+#[derive(Debug, PartialEq, Eq)]
+enum CrossRule {
+    /// A classical group alone. The profile has no classical group, so the
+    /// server must refuse it.
+    MustRefuse,
+    /// A classical key share, with the hybrid groups of the profile in the
+    /// list. The server must select a hybrid or PQ group (the preference test).
+    MustPreferHybrid,
+    /// A group of the profile alone. Each result is fine: the server has the
+    /// group, or it does not.
+    Report,
+}
+
+fn cross_rule(group: &str, plan: &Plan, profiles: &Profiles) -> CrossRule {
+    match profiles.class_of(group) {
+        Some(GroupClass::Classical) if plan.refuse_classical => CrossRule::MustRefuse,
+        Some(GroupClass::Classical) => CrossRule::MustPreferHybrid,
+        _ => CrossRule::Report,
+    }
+}
+
+/// Judges one cross-check handshake. `None`: the handshake gave its proof and
+/// breaks nothing.
+fn judge_cross(
+    name: &str,
+    rule: &CrossRule,
+    handshake: &CrossHandshake,
+    profiles: &Profiles,
+) -> Option<Finding> {
+    let group = &handshake.group;
+    let negotiated = handshake.negotiated_group.as_deref().unwrap_or("none");
+    let no_proof = || {
+        Finding::Error(format!(
+            "the cross-check for {group} gave no proof: {}",
+            handshake.error.as_deref().unwrap_or("no reason")
+        ))
+    };
+    match rule {
+        CrossRule::MustRefuse if handshake.ok => Some(Finding::Failure(format!(
+            "cross-check: the server completed a handshake with the classical group \
+             {negotiated}; a classical handshake is not permitted by the profile {name}"
+        ))),
+        CrossRule::MustRefuse if handshake.refused => None,
+        CrossRule::MustRefuse => Some(no_proof()),
+        CrossRule::MustPreferHybrid if handshake.ok => match profiles.class_of(negotiated) {
+            Some(GroupClass::Hybrid | GroupClass::Pq) => None,
+            _ => Some(Finding::Failure(format!(
+                "cross-check: the server does not prefer the hybrid groups: a client that \
+                 offers them and sends a key share for {group} only gets the group {negotiated}"
+            ))),
+        },
+        // The client offers hybrid groups also, so a refusal is not a result.
+        CrossRule::MustPreferHybrid => Some(no_proof()),
+        CrossRule::Report if handshake.ok || handshake.refused => None,
+        CrossRule::Report => Some(no_proof()),
+    }
 }
 
 /// Judges the leaf certificate of the main handshake (PRB-R18).
@@ -352,9 +445,18 @@ pub fn check(
     profile_name: &str,
     check_options: &CheckOptions,
     profiles: &Profiles,
-) -> Result<CheckResult, ProfileError> {
+) -> Result<CheckResult, CheckError> {
     let profile = profiles.profile(profile_name)?;
-    let plan = plan(profile, profiles);
+    let mut plan = plan(profile, profiles);
+    // Check the tool first. A missing or old `openssl` stops the check.
+    let cross_tool = match &check_options.cross_check {
+        None => None,
+        Some(program) => Some((
+            program,
+            cross::openssl_version(program, check_options.tls.timeout)
+                .map_err(CheckError::CrossCheck)?,
+        )),
+    };
     let mut findings = Vec::new();
     let mut handshakes = Vec::new();
     let options = &TlsOptions {
@@ -491,6 +593,53 @@ pub fn check(
         accepts_aes128 = aes128;
     }
 
+    // Cross-check (PRB-R15): one `openssl s_client` handshake per group that
+    // the probe cannot offer. A group leaves `not_tested` when its handshake
+    // gave a proof.
+    let mut cross_check = None;
+    if let Some((program, tool)) = cross_tool {
+        let mut results = Vec::new();
+        if reached {
+            let hybrids: Vec<String> = profile
+                .tiers
+                .iter()
+                .flat_map(|t| &t.groups)
+                .filter(|g| profiles.class_of(g) != Some(GroupClass::Classical))
+                .cloned()
+                .collect();
+            let mut still_not_tested = Vec::new();
+            for group in &plan.not_tested {
+                let rule = cross_rule(group, &plan, profiles);
+                let mut offer = vec![group.clone()];
+                if rule == CrossRule::MustPreferHybrid {
+                    offer.extend(hybrids.iter().cloned());
+                }
+                let handshake = cross::handshake(
+                    program,
+                    target,
+                    options.sni.as_deref(),
+                    &offer,
+                    options.timeout,
+                    profiles,
+                );
+                match judge_cross(profile_name, &rule, &handshake, profiles) {
+                    None => {}
+                    Some(Finding::Error(text)) => {
+                        still_not_tested.push(group.clone());
+                        findings.push(Finding::Error(text));
+                    }
+                    Some(failure) => findings.push(failure),
+                }
+                results.push(handshake);
+            }
+            plan.not_tested = still_not_tested;
+        }
+        cross_check = Some(CrossCheck {
+            tool,
+            handshakes: results,
+        });
+    }
+
     let mut failures = Vec::new();
     let mut error = None;
     for finding in findings {
@@ -513,6 +662,7 @@ pub fn check(
         accepts_aes128,
         not_tested: plan.not_tested,
         note: profile.note.clone(),
+        cross_check,
         handshakes,
     })
 }
@@ -795,6 +945,90 @@ mod tests {
         assert_eq!(judge_cert(&cert(None), None), Verdict::Refused);
     }
 
+    fn cross(group: &str, negotiated: Option<&str>, refused: bool) -> CrossHandshake {
+        CrossHandshake {
+            group: group.into(),
+            offered_groups: vec![group.into()],
+            ok: negotiated.is_some(),
+            negotiated_group: negotiated.map(str::to_string),
+            refused,
+            error: (negotiated.is_none() && !refused).then(|| "timeout".to_string()),
+        }
+    }
+
+    #[test]
+    fn cross_check_rules_per_profile() {
+        let p = profiles();
+        let rule =
+            |name: &str, group: &str| cross_rule(group, &plan(p.profile(name).unwrap(), &p), &p);
+        assert_eq!(rule("pq-required", "secp521r1"), CrossRule::MustRefuse);
+        assert_eq!(rule("cnsa", "ffdhe2048"), CrossRule::MustRefuse);
+        assert_eq!(rule("compat", "secp521r1"), CrossRule::MustPreferHybrid);
+        assert_eq!(rule("cnsa", "SecP384r1MLKEM1024"), CrossRule::Report);
+        assert_eq!(rule("pq-required", "SecP384r1MLKEM1024"), CrossRule::Report);
+    }
+
+    #[test]
+    fn a_classical_group_from_the_cross_check_fails_pq_required() {
+        let p = profiles();
+        let judge = |rule: CrossRule, h: CrossHandshake| judge_cross("pq-required", &rule, &h, &p);
+        assert!(matches!(
+            judge(CrossRule::MustRefuse, cross("secp521r1", Some("secp521r1"), false)),
+            Some(Finding::Failure(f)) if f.contains("secp521r1")
+        ));
+        assert_eq!(
+            judge(CrossRule::MustRefuse, cross("secp521r1", None, true)),
+            None
+        );
+        // No answer is not a refusal.
+        assert!(matches!(
+            judge(CrossRule::MustRefuse, cross("secp521r1", None, false)),
+            Some(Finding::Error(_))
+        ));
+    }
+
+    #[test]
+    fn the_cross_check_preference_rule() {
+        let p = profiles();
+        let judge = |h: CrossHandshake| judge_cross("compat", &CrossRule::MustPreferHybrid, &h, &p);
+        assert_eq!(
+            judge(cross("secp521r1", Some("X25519MLKEM768"), false)),
+            None
+        );
+        assert!(matches!(
+            judge(cross("secp521r1", Some("secp521r1"), false)),
+            Some(Finding::Failure(_))
+        ));
+        // A group with no class is not a pass.
+        assert!(matches!(
+            judge(cross("secp521r1", Some("brainpoolP256r1"), false)),
+            Some(Finding::Failure(_))
+        ));
+        assert!(matches!(
+            judge(cross("secp521r1", None, true)),
+            Some(Finding::Error(_))
+        ));
+    }
+
+    #[test]
+    fn a_profile_group_from_the_cross_check_is_reported_only() {
+        let p = profiles();
+        let judge = |h: CrossHandshake| judge_cross("cnsa", &CrossRule::Report, &h, &p);
+        assert_eq!(
+            judge(cross(
+                "SecP384r1MLKEM1024",
+                Some("SecP384r1MLKEM1024"),
+                false
+            )),
+            None
+        );
+        assert_eq!(judge(cross("SecP384r1MLKEM1024", None, true)), None);
+        assert!(matches!(
+            judge(cross("SecP384r1MLKEM1024", None, false)),
+            Some(Finding::Error(_))
+        ));
+    }
+
     #[test]
     fn exit_codes() {
         let mut r = CheckResult {
@@ -809,6 +1043,7 @@ mod tests {
             accepts_aes128: None,
             not_tested: vec![],
             note: None,
+            cross_check: None,
             handshakes: vec![],
         };
         assert_eq!(r.exit_code(), 0);
@@ -877,11 +1112,18 @@ mod tests {
             accepts_aes128: Some(false),
             not_tested: vec![],
             note: None,
+            cross_check: Some(CrossCheck {
+                tool: "OpenSSL 3.5.9".into(),
+                handshakes: vec![cross("secp521r1", None, true)],
+            }),
             handshakes: vec![tls],
         };
+        let check_json = serde_json::to_value(&check).unwrap();
+        assert_eq!(sorted(&check_json), fields("check"));
+        assert_eq!(sorted(&check_json["cross_check"]), fields("cross_check"));
         assert_eq!(
-            sorted(&serde_json::to_value(&check).unwrap()),
-            fields("check")
+            sorted(&check_json["cross_check"]["handshakes"][0]),
+            fields("cross_handshake")
         );
         assert_eq!(
             schema["$defs"]["check"]["properties"]["schema"]["const"],

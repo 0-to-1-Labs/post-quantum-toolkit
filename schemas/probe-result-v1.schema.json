@@ -306,6 +306,16 @@
           ],
           "description": "A limit of the profile."
         },
+        "cross_check": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/cross_check"
+            }
+          ]
+        },
         "handshakes": {
           "type": "array",
           "items": {
@@ -325,7 +335,75 @@
         "accepts_aes128",
         "not_tested",
         "note",
+        "cross_check",
         "handshakes"
+      ],
+      "additionalProperties": false
+    },
+    "cross_check": {
+      "type": "object",
+      "description": "The --cross-check handshakes: one openssl s_client handshake per group that the probe cannot offer.",
+      "properties": {
+        "tool": {
+          "type": "string",
+          "description": "The tool and its version, for example OpenSSL 3.5.9."
+        },
+        "handshakes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cross_handshake"
+          }
+        }
+      },
+      "required": [
+        "tool",
+        "handshakes"
+      ],
+      "additionalProperties": false
+    },
+    "cross_handshake": {
+      "type": "object",
+      "description": "One openssl s_client handshake.",
+      "properties": {
+        "group": {
+          "type": "string",
+          "description": "The group under test."
+        },
+        "offered_groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The client list. The client sends a key share for the first group."
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "True when the handshake completed."
+        },
+        "negotiated_group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "refused": {
+          "type": "boolean",
+          "description": "True when the server refused the handshake with a TLS alert."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "group",
+        "offered_groups",
+        "ok",
+        "negotiated_group",
+        "refused",
+        "error"
       ],
       "additionalProperties": false
     }

@@ -84,3 +84,19 @@ def test_failure_is_not_ok_and_has_no_group() -> None:
 
 def test_empty_output_is_not_ok() -> None:
     assert not parse_s_client("").ok
+
+
+def test_finite_field_format() -> None:
+    result = parse_s_client(
+        "CONNECTION ESTABLISHED\nProtocol version: TLSv1.3\n"
+        "Ciphersuite: TLS_AES_256_GCM_SHA384\nPeer Temp Key: DH, 2048 bits\n"
+    )
+    assert result.ok is True
+    assert result.negotiated_group == "ffdhe2048"
+
+
+def test_x448_format() -> None:
+    result = parse_s_client(
+        "CONNECTION ESTABLISHED\nProtocol version: TLSv1.3\nPeer Temp Key: X448, 448 bits\n"
+    )
+    assert result.negotiated_group == "X448"

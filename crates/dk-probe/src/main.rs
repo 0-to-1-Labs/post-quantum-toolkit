@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use dk_probe_core::{
-    CertCheck, CertStrength, CheckOptions, CheckResult, Mode, StartTls, Target, TargetError,
-    TlsOptions, TlsResult, check, probe_tls, valid_server_name,
+    CertCheck, CertStrength, CheckError, CheckOptions, CheckResult, Mode, StartTls, Target,
+    TargetError, TlsOptions, TlsResult, check, probe_tls, valid_server_name,
 };
 use dk_profiles::Profiles;
 use dk_profiles::names::PROBE_BIN;
@@ -50,6 +50,13 @@ enum Command {
         /// certificate is a finding.
         #[arg(long, value_enum, value_name = "STRENGTH")]
         require_cert: Option<RequireCert>,
+        /// Test the groups that this probe cannot offer with a local
+        /// `openssl s_client` (OpenSSL 3.5 or later).
+        #[arg(long)]
+        cross_check: bool,
+        /// The `openssl` program for --cross-check. Default: `openssl` on PATH.
+        #[arg(long, value_name = "PATH", requires = "cross_check")]
+        openssl: Option<std::path::PathBuf>,
         #[command(flatten)]
         common: Common,
     },
@@ -247,6 +254,17 @@ fn print_check_text(result: &CheckResult) {
         println!("finding: {finding}");
     }
     println!("accepts_aes128: {}", show(&result.accepts_aes128));
+    if let Some(cross) = &result.cross_check {
+        println!("cross_check: {}", cross.tool);
+        for handshake in &cross.handshakes {
+            let outcome = match (&handshake.negotiated_group, handshake.refused) {
+                (Some(group), _) => group.clone(),
+                (None, true) => "refused".to_string(),
+                (None, false) => handshake.error.clone().unwrap_or_else(|| "-".to_string()),
+            };
+            println!("  {}: {outcome}", handshake.offered_groups.join(":"));
+        }
+    }
     if let Some(error) = &result.error {
         println!("check_error: {error}");
     }
@@ -303,6 +321,8 @@ fn run() -> ExitCode {
             profile,
             allow_aes128_tls13,
             require_cert,
+            cross_check,
+            openssl,
             common,
         } => {
             let target = match parse_target(&target, &common) {
@@ -316,14 +336,19 @@ fn run() -> ExitCode {
                     RequireCert::Interim => CertStrength::Interim,
                     RequireCert::Pq => CertStrength::Pq,
                 }),
+                cross_check: cross_check.then(|| openssl.unwrap_or_else(|| "openssl".into())),
             };
             let result = match check(&target, &profile, &options, &profiles) {
                 Ok(r) => r,
-                Err(e) => {
+                Err(CheckError::Profile(e)) => {
                     return usage(format!(
                         "{e}. Profiles in this build: {}",
                         profiles.profile_names().join(", ")
                     ));
+                }
+                Err(e @ CheckError::CrossCheck(_)) => {
+                    eprintln!("{PROBE_BIN}: {e}");
+                    return ExitCode::from(EXIT_CONNECTION);
                 }
             };
             if common.json {

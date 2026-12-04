@@ -6,11 +6,13 @@
 
 mod cert;
 mod check;
+mod cross;
 mod target;
 mod tls;
 
 pub use cert::{CertClass, CertStrength};
-pub use check::{CheckOptions, CheckResult, check};
+pub use check::{CheckError, CheckOptions, CheckResult, check};
+pub use cross::{CrossCheck, CrossHandshake};
 pub use target::{StartTls, Target, TargetError};
 pub use tls::{
     CertCheck, DEFAULT_TIMEOUT, Mode, Preference, TlsOptions, TlsResult, offerable_groups,

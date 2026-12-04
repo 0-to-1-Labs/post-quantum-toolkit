@@ -167,7 +167,7 @@ The probe cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite; rus
 ```
 dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--json] [common options]
 dk-probe ssh <host:port> [--json]
-dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [--allow-aes128-tls13] [--require-cert interim|pq] [common options]
+dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check [--openssl PATH]] [--allow-aes128-tls13] [--require-cert interim|pq] [common options]
 common options: [--sni NAME] [--verify-cert [--ca-file PATH]] [--timeout SECONDS] [--starttls none]
 dk-probe profile <name> [--syntax openssl|openssl-ciphersuites|openssl-ciphers] [--fallback-groups LIST]
 ```
@@ -212,8 +212,23 @@ The command refuses a name that is not in `profiles.toml` and a group that is no
 
 Every `check` result lists the groups the probe cannot offer under `not_tested`, in text and in JSON.
 `--cross-check` closes that gap with a second tool: the probe runs a local `openssl s_client` (OpenSSL 3.5 or later) once per missing group and adds the results.
-The probe finds `openssl` on `PATH` or through `--openssl PATH`. If the binary is missing or older than 3.5, `--cross-check` exits with code 2 and says why; it never skips in silence.
-The probe passes the target to `openssl` as arguments, never through a shell.
+The probe finds `openssl` on `PATH` or through `--openssl PATH`. If the binary is missing, older than 3.5, or not OpenSSL (LibreSSL, for example), `--cross-check` exits with code 2 and says why; it never skips in silence.
+The probe tests the tool before it makes a handshake. In that case it prints the reason on stderr and no JSON.
+The probe passes the target to `openssl` as arguments, never through a shell. Each run has the `--timeout` limit.
+
+One `s_client` handshake per group in `not_tested`. The rule depends on the group and the profile:
+
+| Group | Profile | Client list | The check fails when |
+|---|---|---|---|
+| Classical | No classical group in the profile | The group alone | The handshake completes (PRB-R15). |
+| Classical | `compat` | The group first, then the profile's hybrid groups | The server selects the classical group: the preference test of PRB-R13 for a key share that rustls cannot send. |
+| A group of the profile | Any | The group alone | Never. The result reports whether the server has the group. |
+
+A refusal is proof only with a TLS alert, as for the probe's own handshakes. A handshake with no proof keeps its group in `not_tested` and gives exit code 2.
+The JSON field `cross_check` holds the tool version and the handshakes. It is `null` without the flag.
+OpenSSL prints a finite-field group as `Peer Temp Key: DH, 2048 bits` (T, 2026-12-03); the probe maps it to `ffdhe2048`.
+The static probe image holds no `openssl`. The proxy images hold the probe and OpenSSL 3.5, so `--cross-check` works there.
+Not done: a cross-check for TLS 1.2 suites with RSA key exchange or CBC.
 
 Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64` usage error.
 
@@ -233,7 +248,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R12** The Python tools call the CLI with `--json`. No PyO3 bindings in version 1. (Decided 2026-12-02: one static binary is simpler to ship and to pin than a wheel per platform, and the JSON schema is already the contract.)
 - **PRB-R13** The `default` mode makes one more handshake per classical group that the probe can offer. Each sends a key share for that classical group only and also lists the hybrid groups. The probe reports whether the server selects a hybrid or PQ group in every one. `check --profile compat` fails when it does not. This is the test for IMG-R18. (Changed 2026-12-03: one handshake per classical group, not one handshake.)
 - **PRB-R14** `check --profile cnsa` never reports a pass for a group that the probe cannot offer. It lists each such group as not tested.
-- **PRB-R15** `check --cross-check` tests each group in `not_tested` with a local `openssl s_client` and merges the results. Under `pq-required`, the check fails when a classical group that only the cross-check can offer (`secp521r1`, a finite-field group) completes a handshake.
+- **PRB-R15** `check --cross-check` tests each group in `not_tested` with a local `openssl s_client` and merges the results. Under `pq-required` and `cnsa`, the check fails when a classical group that only the cross-check can offer (`secp521r1`, `X448`, a finite-field group) completes a handshake. Under `compat`, it fails when the server selects such a group for a client that also offers the hybrid groups.
 - **PRB-R16** Every `check` result carries a `not_tested` list. It is empty only when the probe, with or without the cross-check, offered every group that the profile decision needs.
 - **PRB-R17** `check` fails when the server completes a handshake with a client that offers only AES-128 cipher suites. `--allow-aes128-tls13` reports it as a finding under `compat` and `pq-required`, for TLS 1.3 only. Under `cnsa` it always fails.
 - **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert interim|pq` fails on a weaker certificate. Without the flag, `check` reports a `weak` certificate as a finding.

@@ -31,9 +31,12 @@ class SClientResult:
 
 def _group_from_temp_key(value: str) -> str:
     # "ECDH, secp384r1, 384 bits" -> "secp384r1";  "X25519, 253 bits" -> "X25519"
+    # "DH, 2048 bits" -> "ffdhe2048": OpenSSL names a finite-field group by its size only.
     parts = [part.strip() for part in value.split(",")]
-    if parts[0] in ("ECDH", "DH") and len(parts) >= 3:
+    if parts[0] == "ECDH" and len(parts) >= 3:
         return parts[1]
+    if parts[0] == "DH" and len(parts) == 2:
+        return "ffdhe" + parts[1].removesuffix(" bits")
     return parts[0]
 
 

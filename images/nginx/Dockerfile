@@ -3,7 +3,7 @@
 #   docker build -f images/nginx/Dockerfile --target nginx -t dk-nginx:dev .
 # Targets: `probe` (the static probe binary alone) and `nginx` (the image).
 # The pins equal images/_shared/versions.env; a unit test checks that.
-# Tested on linux/arm64 only.
+# Tested on linux/arm64 and linux/amd64.
 
 ARG RUST_IMAGE=rust:1.100.1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
 ARG NGINX_IMAGE=nginx:mainline@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3

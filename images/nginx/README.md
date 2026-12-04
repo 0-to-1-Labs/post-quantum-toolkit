@@ -80,7 +80,7 @@ Limits of this version (M1):
 - The self-test proves the local listener only. A load balancer in front of the container can still end TLS with a classical group. Run the probe from outside also.
 - The self-test uses one client library (rustls). It makes four handshakes: one that offers hybrid groups first, and one per classical group (`X25519`, `secp256r1`, `secp384r1`) that sends a key share for that group only. It cannot offer `secp521r1` or a finite-field group, so it does not test a key share for those.
 - The self-test cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite. The cipher setting excludes them. The project's tests prove that with OpenSSL for a CBC suite. A suite with RSA key exchange is not tested.
-- Only `linux/arm64` is tested. Only the `compat` profile exists.
+- `linux/arm64` and `linux/amd64` are tested, each on its own CI runner. No multi-arch image exists yet. Only the `compat` profile exists.
 - The image has no IPv6 listener.
 - Session tickets and session resumption follow the nginx defaults.
 - The image has a shell, because the entrypoint is a shell script and the official nginx image is based on Debian.

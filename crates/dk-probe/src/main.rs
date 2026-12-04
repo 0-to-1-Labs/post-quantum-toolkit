@@ -119,6 +119,16 @@ fn print_tls_text(result: &TlsResult) {
     println!("group_class: {}", show(&result.group_class));
     println!("cipher_suite: {}", show(&result.cipher_suite));
     println!("hello_retry: {}", show(&result.hello_retry));
+    println!(
+        "cert_signature_algorithm: {} ({})",
+        show(&result.cert_signature_algorithm),
+        show(&result.cert_signature_class)
+    );
+    println!(
+        "cert_key_algorithm: {} ({})",
+        show(&result.cert_key_algorithm),
+        show(&result.cert_key_class)
+    );
     if let Some(error) = &result.error {
         println!("error: {error}");
     }

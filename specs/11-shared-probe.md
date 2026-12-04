@@ -114,8 +114,10 @@ Do not complete the key exchange or authenticate.
     "handshakes": []
   },
   "cert_signature_algorithm": "ecdsa-with-SHA384",
-  "cert_key_class": "classical",
+  "cert_signature_class": "classical",
   "cert_key_algorithm": "ECDSA P-384",
+  "cert_key_bits": 384,
+  "cert_key_class": "classical",
   "cert_strength": "interim",
   "accepts_aes128": false,
   "error": null,
@@ -124,6 +126,12 @@ Do not complete the key exchange or authenticate.
 ```
 
 `group_class` is one of `hybrid`, `pq`, `classical`. The mapping from group name to class lives in `profiles.toml`.
+
+The `cert_` fields describe the leaf certificate. `cert_signature_algorithm` is the algorithm of the signature on it; `cert_key_algorithm` is the algorithm of its key.
+`cert_signature_class` and `cert_key_class` are `classical` or `pq`. They are `null` for an OID that the probe's table does not hold; the algorithm field then holds the dotted OID.
+`cert_key_bits` has a value for RSA and ECDSA keys only.
+The names are the OpenSSL names. Tested on 2026-12-03 against `openssl x509 -text` (OpenSSL 3.5.9) for ECDSA P-256 and P-384, RSA 2048 and 3072, Ed25519, ML-DSA-65, and ML-DSA-87.
+The parser is the `x509-cert` crate (RustCrypto). The probe completes a handshake with an ML-DSA certificate (T): rustls with aws-lc-rs checks the ML-DSA handshake signature.
 
 `preference` is the result of the preference test. Its `handshakes` list holds one TLS result per classical key share (shortened to `[]` in the example).
 `key_share` is `null` except in those handshakes.
@@ -172,7 +180,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 
 - **PRB-R1** The probe reports the negotiated TLS group from a completed handshake.
 - **PRB-R2** The probe supports the three modes in the table above.
-- **PRB-R3** The probe reports the leaf certificate signature algorithm and its class.
+- **PRB-R3** The probe reports the leaf certificate signature algorithm and its class, and the leaf key algorithm and its class.
 - **PRB-R4** The probe reports the SSH server key exchange list and the predicted negotiated algorithm.
 - **PRB-R5** `--json` output matches a published JSON Schema. The schema has a version field.
 - **PRB-R6** `check --profile pq-required` fails when a `classical-only` handshake succeeds.

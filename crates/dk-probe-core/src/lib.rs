@@ -4,10 +4,12 @@
 //! the handshake. The crate reads the negotiated group from the completed
 //! handshake; it never infers it from a list of supported groups.
 
+mod cert;
 mod check;
 mod target;
 mod tls;
 
+pub use cert::CertClass;
 pub use check::{CheckResult, check};
 pub use target::{Target, TargetError};
 pub use tls::{

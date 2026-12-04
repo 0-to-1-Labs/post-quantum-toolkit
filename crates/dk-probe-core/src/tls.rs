@@ -17,6 +17,7 @@ use rustls::{
 use serde::Serialize;
 
 use crate::RESULT_SCHEMA;
+use crate::cert::{CertClass, CertFacts, read_leaf};
 use crate::target::Target;
 
 /// The default timeout for each network step (PRB-R10).
@@ -114,6 +115,16 @@ pub struct TlsResult {
     pub cipher_suite: Option<String>,
     /// True when the server sent a HelloRetryRequest.
     pub hello_retry: Option<bool>,
+    /// The algorithm of the signature on the leaf certificate (PRB-R3).
+    pub cert_signature_algorithm: Option<String>,
+    /// The class of that algorithm: `classical` or `pq`.
+    pub cert_signature_class: Option<CertClass>,
+    /// The algorithm of the leaf certificate key.
+    pub cert_key_algorithm: Option<String>,
+    /// The size of the leaf certificate key in bits, for RSA and ECDSA.
+    pub cert_key_bits: Option<u32>,
+    /// The class of the leaf certificate key: `classical` or `pq`.
+    pub cert_key_class: Option<CertClass>,
     /// The classical group of the one key share, in a preference test handshake.
     pub key_share: Option<String>,
     /// The preference test. `default` mode only, after a hybrid or PQ handshake.
@@ -394,6 +405,8 @@ struct Facts {
     negotiated_group: String,
     cipher_suite: String,
     hello_retry: bool,
+    /// `None` when the server sent no certificate that the parser can read.
+    cert: Option<CertFacts>,
 }
 
 fn run(
@@ -426,12 +439,17 @@ fn run(
     let kind = conn
         .handshake_kind()
         .ok_or("the handshake completed, but rustls reports no handshake kind")?;
+    let cert = conn
+        .peer_certificates()
+        .and_then(|chain| chain.first())
+        .and_then(|leaf| read_leaf(leaf.as_ref()));
     let facts = Facts {
         tls_version: version_name(version),
         negotiated_group: group_name(group.name()),
         // rustls prints TLS 1.3 suites as `TLS13_…`. The IANA name is `TLS_…`.
         cipher_suite: format!("{:?}", suite.suite()).replacen("TLS13_", "TLS_", 1),
         hello_retry: kind == HandshakeKind::FullWithHelloRetryRequest,
+        cert,
     };
 
     conn.send_close_notify();
@@ -460,6 +478,11 @@ fn one_handshake(
         group_class: None,
         cipher_suite: None,
         hello_retry: None,
+        cert_signature_algorithm: None,
+        cert_signature_class: None,
+        cert_key_algorithm: None,
+        cert_key_bits: None,
+        cert_key_class: None,
         key_share: offer.key_share().map(str::to_string),
         preference: None,
         error: None,
@@ -473,6 +496,13 @@ fn one_handshake(
             result.negotiated_group = Some(facts.negotiated_group);
             result.cipher_suite = Some(facts.cipher_suite);
             result.hello_retry = Some(facts.hello_retry);
+            if let Some(cert) = facts.cert {
+                result.cert_signature_algorithm = Some(cert.signature_algorithm);
+                result.cert_signature_class = cert.signature_class;
+                result.cert_key_algorithm = Some(cert.key_algorithm);
+                result.cert_key_bits = cert.key_bits;
+                result.cert_key_class = cert.key_class;
+            }
         }
         Err(reason) => result.error = Some(reason),
     }
@@ -589,6 +619,11 @@ mod tests {
             group_class: group.and_then(|g| profiles.class_of(g)),
             cipher_suite: None,
             hello_retry: group.map(|_| false),
+            cert_signature_algorithm: None,
+            cert_signature_class: None,
+            cert_key_algorithm: None,
+            cert_key_bits: None,
+            cert_key_class: None,
             key_share: Some(share.into()),
             preference: None,
             error: group.is_none().then(|| "timeout".to_string()),

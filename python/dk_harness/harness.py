@@ -246,17 +246,47 @@ class Harness:
         docker("start", name)
         return container
 
-    def openssl_server(self, alias: str, groups: str, port: int = 4433) -> Container:
-        """Start ``openssl s_server`` (OpenSSL 3.5) with a fixed group list."""
-        container = self.start(
-            self.toolbox_image,
-            alias,
-            command=[
-                "openssl", "s_server", "-accept", str(port), "-www",
-                "-cert", f"{CERT_DIR}/tls.crt", "-key", f"{CERT_DIR}/tls.key",
-                "-groups", groups,
-            ],
+    def make_cert(self, name: str, *key_args: str) -> None:
+        """Make one more self-signed certificate in the volume: ``<name>.crt`` and ``<name>.key``.
+
+        ``key_args`` are the ``openssl req`` arguments for the key, for example
+        ``"-newkey", "rsa:3072"``. The key is made per run and never leaves the volume.
+        """
+        docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}", self.toolbox_image,
+            "openssl", "req", "-x509", *key_args, "-nodes",
+            "-keyout", f"{CERT_DIR}/{name}.key", "-out", f"{CERT_DIR}/{name}.crt",
+            "-days", "2", "-subj", f"/CN={names.PREFIX}-test-{name}",
         )  # fmt: skip
+        docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}", self.toolbox_image,
+            "sh", "-c",
+            f"chmod 0400 {CERT_DIR}/{name}.key && chmod 0444 {CERT_DIR}/{name}.crt && "
+            f"chown {SERVER_UID}:{SERVER_UID} {CERT_DIR}/{name}.key {CERT_DIR}/{name}.crt",
+        )  # fmt: skip
+
+    def cert_text(self, name: str = "tls") -> str:
+        """The ``openssl x509 -text`` form of a certificate in the volume."""
+        return docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}:ro", self.toolbox_image,
+            "openssl", "x509", "-in", f"{CERT_DIR}/{name}.crt", "-noout", "-text",
+        ).stdout  # fmt: skip
+
+    def openssl_server(
+        self, alias: str, groups: str | None, port: int = 4433, *, cert: str = "tls"
+    ) -> Container:
+        """Start ``openssl s_server`` (OpenSSL 3.5).
+
+        ``groups`` is the server group list; ``None`` keeps the OpenSSL default.
+        ``cert`` names a certificate in the volume.
+        """
+        command = [
+            "openssl", "s_server", "-accept", str(port), "-www",
+            "-cert", f"{CERT_DIR}/{cert}.crt", "-key", f"{CERT_DIR}/{cert}.key",
+        ]  # fmt: skip
+        if groups is not None:
+            command += ["-groups", groups]
+        container = self.start(self.toolbox_image, alias, command=command)
         self.wait_tls(alias, port)
         return container
 

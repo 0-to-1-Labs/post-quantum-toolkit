@@ -1,0 +1,294 @@
+//! Reads the leaf certificate: signature algorithm, key algorithm, and class.
+//!
+//! This module parses. It verifies nothing: rustls and aws-lc-rs check the
+//! handshake signature. The parser is the `x509-cert` crate. The names come
+//! from the tables below, because the parser crates do not name ML-DSA.
+//!
+//! OID source: `openssl list -signature-algorithms`, OpenSSL 3.5.9, read on
+//! 2026-12-03, and RFC 5480, RFC 8410, and RFC 8017 for the classical OIDs.
+
+use serde::Serialize;
+use x509_cert::certificate::{CertificateInner, Raw};
+use x509_cert::der::asn1::{ObjectIdentifier, UintRef};
+use x509_cert::der::{Decode, Reader, SliceReader};
+
+/// The class of a signature algorithm or of a certificate key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CertClass {
+    /// RSA, ECDSA, or EdDSA.
+    Classical,
+    /// ML-DSA or SLH-DSA.
+    Pq,
+}
+
+impl CertClass {
+    /// The lower-case name, as in the JSON.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CertClass::Classical => "classical",
+            CertClass::Pq => "pq",
+        }
+    }
+}
+
+impl std::fmt::Display for CertClass {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What the leaf certificate shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CertFacts {
+    /// The algorithm of the signature on the certificate, by OpenSSL name.
+    /// A dotted OID when the table does not hold it.
+    pub signature_algorithm: String,
+    /// The class of that algorithm. `None` for an OID that the table does not hold.
+    pub signature_class: Option<CertClass>,
+    /// The algorithm of the certificate key, for example `ECDSA P-384`.
+    pub key_algorithm: String,
+    /// The key size in bits, for RSA and ECDSA keys.
+    pub key_bits: Option<u32>,
+    /// The class of the key. `None` for an OID that the table does not hold.
+    pub key_class: Option<CertClass>,
+}
+
+use CertClass::{Classical, Pq};
+
+/// Signature algorithm OIDs. ML-DSA and SLH-DSA use one OID for the key and the signature.
+const SIGNATURES: &[(&str, &str, CertClass)] = &[
+    ("1.2.840.113549.1.1.5", "sha1WithRSAEncryption", Classical),
+    ("1.2.840.113549.1.1.10", "RSASSA-PSS", Classical),
+    (
+        "1.2.840.113549.1.1.11",
+        "sha256WithRSAEncryption",
+        Classical,
+    ),
+    (
+        "1.2.840.113549.1.1.12",
+        "sha384WithRSAEncryption",
+        Classical,
+    ),
+    (
+        "1.2.840.113549.1.1.13",
+        "sha512WithRSAEncryption",
+        Classical,
+    ),
+    ("1.2.840.10045.4.1", "ecdsa-with-SHA1", Classical),
+    ("1.2.840.10045.4.3.2", "ecdsa-with-SHA256", Classical),
+    ("1.2.840.10045.4.3.3", "ecdsa-with-SHA384", Classical),
+    ("1.2.840.10045.4.3.4", "ecdsa-with-SHA512", Classical),
+    ("1.3.101.112", "ED25519", Classical),
+    ("1.3.101.113", "ED448", Classical),
+    ("2.16.840.1.101.3.4.3.17", "ML-DSA-44", Pq),
+    ("2.16.840.1.101.3.4.3.18", "ML-DSA-65", Pq),
+    ("2.16.840.1.101.3.4.3.19", "ML-DSA-87", Pq),
+    ("2.16.840.1.101.3.4.3.20", "SLH-DSA-SHA2-128s", Pq),
+    ("2.16.840.1.101.3.4.3.21", "SLH-DSA-SHA2-128f", Pq),
+    ("2.16.840.1.101.3.4.3.22", "SLH-DSA-SHA2-192s", Pq),
+    ("2.16.840.1.101.3.4.3.23", "SLH-DSA-SHA2-192f", Pq),
+    ("2.16.840.1.101.3.4.3.24", "SLH-DSA-SHA2-256s", Pq),
+    ("2.16.840.1.101.3.4.3.25", "SLH-DSA-SHA2-256f", Pq),
+    ("2.16.840.1.101.3.4.3.26", "SLH-DSA-SHAKE-128s", Pq),
+    ("2.16.840.1.101.3.4.3.27", "SLH-DSA-SHAKE-128f", Pq),
+    ("2.16.840.1.101.3.4.3.28", "SLH-DSA-SHAKE-192s", Pq),
+    ("2.16.840.1.101.3.4.3.29", "SLH-DSA-SHAKE-192f", Pq),
+    ("2.16.840.1.101.3.4.3.30", "SLH-DSA-SHAKE-256s", Pq),
+    ("2.16.840.1.101.3.4.3.31", "SLH-DSA-SHAKE-256f", Pq),
+];
+
+const RSA_KEY: &str = "1.2.840.113549.1.1.1";
+const RSA_PSS_KEY: &str = "1.2.840.113549.1.1.10";
+const EC_KEY: &str = "1.2.840.10045.2.1";
+
+/// Named curves of an `id-ecPublicKey` key: OID, NIST name, size in bits.
+const CURVES: &[(&str, &str, u32)] = &[
+    ("1.2.840.10045.3.1.7", "P-256", 256),
+    ("1.3.132.0.34", "P-384", 384),
+    ("1.3.132.0.35", "P-521", 521),
+];
+
+/// The name and class of a signature algorithm OID.
+fn signature_name(oid: &str) -> (String, Option<CertClass>) {
+    SIGNATURES
+        .iter()
+        .find(|(known, _, _)| *known == oid)
+        .map_or_else(
+            || (oid.to_string(), None),
+            |(_, name, class)| ((*name).to_string(), Some(*class)),
+        )
+}
+
+/// The size of an RSA modulus, from the `RSAPublicKey` structure.
+fn rsa_bits(key: &[u8]) -> Option<u32> {
+    let mut reader = SliceReader::new(key).ok()?;
+    let bits = reader
+        .sequence(|inner| -> x509_cert::der::Result<u64> {
+            let modulus = UintRef::decode(inner)?;
+            let _exponent = UintRef::decode(inner)?;
+            // `as_bytes` has no leading zero octet.
+            let bytes = modulus.as_bytes();
+            let first = bytes.first().copied().unwrap_or(0);
+            let total = bytes.len().saturating_mul(8) as u64;
+            Ok(total.saturating_sub(u64::from(first.leading_zeros())))
+        })
+        .ok()?;
+    u32::try_from(bits).ok().filter(|b| *b > 0)
+}
+
+/// The name, size, and class of a certificate key.
+fn key_facts(
+    oid: &str,
+    curve: Option<&str>,
+    key: Option<&[u8]>,
+) -> (String, Option<u32>, Option<CertClass>) {
+    match oid {
+        RSA_KEY | RSA_PSS_KEY => ("RSA".to_string(), key.and_then(rsa_bits), Some(Classical)),
+        EC_KEY => match CURVES.iter().find(|(known, _, _)| Some(*known) == curve) {
+            Some((_, name, bits)) => (format!("ECDSA {name}"), Some(*bits), Some(Classical)),
+            // An elliptic curve key is classical, whatever the curve.
+            None => (
+                format!("ECDSA {}", curve.unwrap_or("unknown curve")),
+                None,
+                Some(Classical),
+            ),
+        },
+        _ => {
+            // EdDSA, ML-DSA, and SLH-DSA use one OID for the key and the signature.
+            let (name, class) = signature_name(oid);
+            let known_key = matches!(oid, "1.3.101.112" | "1.3.101.113") || class == Some(Pq);
+            if known_key {
+                (name, None, class)
+            } else {
+                (oid.to_string(), None, None)
+            }
+        }
+    }
+}
+
+/// Reads the facts of one DER certificate. `None` when it does not parse.
+pub fn read_leaf(der: &[u8]) -> Option<CertFacts> {
+    // The `Raw` profile reads a certificate as it is. The probe reports; it does not validate.
+    let cert = CertificateInner::<Raw>::from_der(der).ok()?;
+    let (signature_algorithm, signature_class) =
+        signature_name(&cert.signature_algorithm().oid.to_string());
+    let spki = cert.tbs_certificate().subject_public_key_info();
+    let curve = spki
+        .algorithm
+        .parameters
+        .as_ref()
+        .and_then(|params| params.decode_as::<ObjectIdentifier>().ok())
+        .map(|oid| oid.to_string());
+    let (key_algorithm, key_bits, key_class) = key_facts(
+        &spki.algorithm.oid.to_string(),
+        curve.as_deref(),
+        spki.subject_public_key.as_bytes(),
+    );
+    Some(CertFacts {
+        signature_algorithm,
+        signature_class,
+        key_algorithm,
+        key_bits,
+        key_class,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signature_names() {
+        assert_eq!(
+            signature_name("1.2.840.10045.4.3.3"),
+            ("ecdsa-with-SHA384".to_string(), Some(Classical))
+        );
+        assert_eq!(
+            signature_name("2.16.840.1.101.3.4.3.18"),
+            ("ML-DSA-65".to_string(), Some(Pq))
+        );
+        assert_eq!(
+            signature_name("2.16.840.1.101.3.4.3.31"),
+            ("SLH-DSA-SHAKE-256f".to_string(), Some(Pq))
+        );
+    }
+
+    #[test]
+    fn an_unknown_signature_oid_has_no_class() {
+        assert_eq!(signature_name("1.2.3.4"), ("1.2.3.4".to_string(), None));
+    }
+
+    #[test]
+    fn every_oid_in_the_tables_parses_and_is_there_once() {
+        let mut seen = std::collections::BTreeSet::new();
+        for (oid, name, _) in SIGNATURES {
+            assert!(ObjectIdentifier::new(oid).is_ok(), "{oid}");
+            assert!(seen.insert(*oid), "{oid} is there twice");
+            assert!(seen.insert(*name), "{name} is there twice");
+        }
+        for (oid, _, _) in CURVES {
+            assert!(ObjectIdentifier::new(oid).is_ok(), "{oid}");
+        }
+    }
+
+    #[test]
+    fn every_ml_dsa_and_slh_dsa_name_is_pq_and_nothing_else_is() {
+        for (_, name, class) in SIGNATURES {
+            let pq_name = name.starts_with("ML-DSA") || name.starts_with("SLH-DSA");
+            assert_eq!(*class == Pq, pq_name, "{name}");
+        }
+    }
+
+    #[test]
+    fn key_names() {
+        assert_eq!(
+            key_facts(EC_KEY, Some("1.3.132.0.34"), None),
+            ("ECDSA P-384".to_string(), Some(384), Some(Classical))
+        );
+        assert_eq!(
+            key_facts(EC_KEY, Some("1.2.840.10045.3.1.7"), None),
+            ("ECDSA P-256".to_string(), Some(256), Some(Classical))
+        );
+        assert_eq!(
+            key_facts(EC_KEY, Some("1.3.36.3.3.2.8.1.1.7"), None).2,
+            Some(Classical)
+        );
+        assert_eq!(
+            key_facts("2.16.840.1.101.3.4.3.19", None, None),
+            ("ML-DSA-87".to_string(), None, Some(Pq))
+        );
+        assert_eq!(
+            key_facts("1.3.101.112", None, None),
+            ("ED25519".to_string(), None, Some(Classical))
+        );
+        // A signature-only OID is not a key algorithm.
+        assert_eq!(
+            key_facts("1.2.840.10045.4.3.3", None, None),
+            ("1.2.840.10045.4.3.3".to_string(), None, None)
+        );
+    }
+
+    #[test]
+    fn rsa_modulus_size() {
+        // SEQUENCE { INTEGER 0x00C1 (8 bits, with the sign octet), INTEGER 3 }
+        assert_eq!(
+            rsa_bits(&[0x30, 0x07, 0x02, 0x02, 0x00, 0xC1, 0x02, 0x01, 0x03]),
+            Some(8)
+        );
+        // SEQUENCE { INTEGER 0x01FF (9 bits), INTEGER 3 }
+        assert_eq!(
+            rsa_bits(&[0x30, 0x07, 0x02, 0x02, 0x01, 0xFF, 0x02, 0x01, 0x03]),
+            Some(9)
+        );
+        assert_eq!(rsa_bits(&[0x30, 0x00]), None);
+        assert_eq!(rsa_bits(b"not DER"), None);
+        assert_eq!(key_facts(RSA_KEY, None, Some(b"junk")).1, None);
+    }
+
+    #[test]
+    fn junk_is_not_a_certificate() {
+        assert_eq!(read_leaf(b""), None);
+        assert_eq!(read_leaf(b"-----BEGIN CERTIFICATE-----"), None);
+    }
+}

@@ -22,7 +22,7 @@ I want an implementation plan for this project. The project builds open source t
 2. **Answer the reuse questions.** Each Phase 1 spec names an existing tool to check first: pqcscan for the probe, and the Mozilla SSL Configuration Generator for the config generator. Read their source and decide: wrap, contribute, or build new. I contribute upstream, so prefer that when the gap is small.
 3. **Answer the open questions you can answer by research or test.** Each spec ends with a list. Record each answer in the spec with the `write-spec` skill.
 
-**Then ask me** about the open questions that need my decision. Ask them together, in one round. I expect these at least: the image registry, OpenSSL or AWS-LC for nginx and HAProxy, whether a FIPS variant is in version 1, and the project and binary names (`dk-` is a placeholder).
+**Then ask me** about the open questions that need my decision. Ask them together, in one round. I expect these at least: the image registry, OpenSSL or AWS-LC for nginx and HAProxy, whether a FIPS variant is in version 1, and the project and binary names (`pqtk-` is a placeholder).
 
 **What the plan must contain:**
 

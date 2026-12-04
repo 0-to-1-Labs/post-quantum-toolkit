@@ -23,7 +23,7 @@ Most distro packages do not qualify. Most teams cannot tell whether their proxy 
 
 - A fork or patch of any proxy.
 - A general proxy distribution with every module.
-- Certificate issuance. The image accepts certificates; it does not obtain them. The one exception is Caddy's built-in ACME client (`DK_ACME=on`).
+- Certificate issuance. The image accepts certificates; it does not obtain them. The one exception is Caddy's built-in ACME client (`PQTK_ACME=on`).
 - PQ certificates on the public web. See `00-context.md` section 7.
 
 ## Existing work
@@ -42,26 +42,26 @@ no image set pins a tested version, applies a profile, enforces hybrid preferenc
 
 | Image | Base | TLS library | Notes |
 |---|---|---|---|
-| `dk-nginx` | Official `nginx` image, mainline and stable, pinned by digest | OpenSSL 3.5 (from Debian 13) | First image to build. No source rebuild. |
-| `dk-haproxy` | Official `haproxy` image, 3.3 and LTS, pinned by digest | OpenSSL 3.5 (from Debian 13) | No source rebuild. The vendor-build claim is false. |
-| `dk-caddy` | Official `caddy` image | Go `crypto/tls` | Supports `X25519MLKEM768` only. Cannot log the group. See "Per-proxy limits". |
-| `dk-envoy` | Official `envoyproxy/envoy` image | BoringSSL | Config only. Supports `X25519MLKEM768` only. |
+| `pqtk-nginx` | Official `nginx` image, mainline and stable, pinned by digest | OpenSSL 3.5 (from Debian 13) | First image to build. No source rebuild. |
+| `pqtk-haproxy` | Official `haproxy` image, 3.3 and LTS, pinned by digest | OpenSSL 3.5 (from Debian 13) | No source rebuild. The vendor-build claim is false. |
+| `pqtk-caddy` | Official `caddy` image | Go `crypto/tls` | Supports `X25519MLKEM768` only. Cannot log the group. See "Per-proxy limits". |
+| `pqtk-envoy` | Official `envoyproxy/envoy` image | BoringSSL | Config only. Supports `X25519MLKEM768` only. |
 
-Each image is a thin layer on the official image: the entrypoint, the config templates, `profiles.toml`, and the `dk-probe` binary.
+Each image is a thin layer on the official image: the entrypoint, the config templates, `profiles.toml`, and the `pqtk-probe` binary.
 Rebuild a proxy from source only if a later decision selects a different TLS library (for example, AWS-LC for a FIPS variant).
 
 ### Per-proxy limits (tested 2026-12-02)
 
 | Image | `compat` | `pq-required` | `cnsa` | Logs the group |
 |---|---|---|---|---|
-| `dk-nginx` | Full list | Full list | Yes | Yes |
-| `dk-haproxy` | Full list | Full list | Yes | Yes, in upper case |
-| `dk-caddy` | `X25519MLKEM768` + fallback | `X25519MLKEM768` only | No. The image exits non-zero. | No. Upstream gap. |
-| `dk-envoy` | `X25519MLKEM768` + fallback | `X25519MLKEM768` only | No. The image exits non-zero. Envoy completes a handshake with `MLKEM1024` (tested 2026-12-04), but it cannot limit the TLS 1.3 cipher suites. | Yes, with BoringSSL names (`P-384`) |
+| `pqtk-nginx` | Full list | Full list | Yes | Yes |
+| `pqtk-haproxy` | Full list | Full list | Yes | Yes, in upper case |
+| `pqtk-caddy` | `X25519MLKEM768` + fallback | `X25519MLKEM768` only | No. The image exits non-zero. | No. Upstream gap. |
+| `pqtk-envoy` | `X25519MLKEM768` + fallback | `X25519MLKEM768` only | No. The image exits non-zero. Envoy completes a handshake with `MLKEM1024` (tested 2026-12-04), but it cannot limit the TLS 1.3 cipher suites. | Yes, with BoringSSL names (`P-384`) |
 
-Cipher policy (tested 2026-12-03): `dk-nginx` and `dk-haproxy` refuse AES-128 in TLS 1.3 and TLS 1.2.
-`dk-caddy` and `dk-envoy` refuse AES-128 in TLS 1.2 only. In TLS 1.3 they accept `TLS_AES_128_GCM_SHA256`, and no setting changes that.
-Their self-test runs with `--allow-aes128-tls13`, and their startup line and README state the limit. A user who needs the full cipher policy uses `dk-nginx` or `dk-haproxy`.
+Cipher policy (tested 2026-12-03): `pqtk-nginx` and `pqtk-haproxy` refuse AES-128 in TLS 1.3 and TLS 1.2.
+`pqtk-caddy` and `pqtk-envoy` refuse AES-128 in TLS 1.2 only. In TLS 1.3 they accept `TLS_AES_128_GCM_SHA256`, and no setting changes that.
+Their self-test runs with `--allow-aes128-tls13`, and their startup line and README state the limit. A user who needs the full cipher policy uses `pqtk-nginx` or `pqtk-haproxy`.
 
 The OpenSSL-based images render the group list with the `/` tuple separator between the hybrid tier and the fallback tier.
 Without it, a client that sends only a classical key share gets a classical handshake. See `00-context.md` section 4.2.1.
@@ -69,15 +69,15 @@ Without it, a client that sends only a classical key share gets a classical hand
 ### Decisions (user, 2026-12-02)
 
 - **Registry:** GHCR and Docker Hub. The same digest goes to both. Each copy is signed.
-- **TLS library:** OpenSSL, from the official images, for `dk-nginx` and `dk-haproxy`.
+- **TLS library:** OpenSSL, from the official images, for `pqtk-nginx` and `pqtk-haproxy`.
 - **FIPS:** a FIPS variant is in version 1. It is the last work item, and it starts with a fact check (open question 2).
   The variant makes no compliance claim (`00-context.md` section 7, item 5). It names the module and its certificate number only when a primary source confirms them.
-- **Names:** `dk-` stays as a placeholder. One rename task runs before the first public release.
+- **Names (user, 2026-12-04):** the project is Post Quantum Toolkit, and the prefix is `pqtk-` (`PQTK_` for variables). Before that date the prefix was `dk-`.
 - **FIPS group rule (2026-12-03):** if `X25519MLKEM768` is not available in FIPS mode, the FIPS variant puts `SecP256r1MLKEM768` first. IMG-R2 does not apply to the FIPS variant in that case; IMG-R20 states its own rule.
-- **ACME (2026-12-03):** `dk-nginx` does not include an ACME module. The docs show an ACME client as a sidecar. `dk-caddy` keeps its built-in ACME.
-  (2026-12-04: `DK_ACME=on` turns it on. The default is the mounted certificate, as in every image. See IMG-R27.)
+- **ACME (2026-12-03):** `pqtk-nginx` does not include an ACME module. The docs show an ACME client as a sidecar. `pqtk-caddy` keeps its built-in ACME.
+  (2026-12-04: `PQTK_ACME=on` turns it on. The default is the mounted certificate, as in every image. See IMG-R27.)
 - **ACME client (2026-12-04):** the sidecar example uses lego (`goacme/lego`, version 5.8.2, tested). It has an official image, a deploy hook, and an `EC384` key type.
-  The sidecar shares the PID namespace of `dk-nginx` and sends `SIGHUP` after each new certificate. It needs no Docker socket.
+  The sidecar shares the PID namespace of `pqtk-nginx` and sends `SIGHUP` after each new certificate. It needs no Docker socket.
 
 ### Configuration interface
 
@@ -85,91 +85,91 @@ Environment variables, the same for every image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DK_BACKEND` | required | Upstream address: `host:port`, or `unix:/absolute/path` for a Unix socket. A Unix socket takes `DK_BACKEND_TLS=off` only. |
-| `DK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. Protects the proxy-to-backend hop. |
-| `DK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | PEM file with the trust roots for `DK_BACKEND_TLS=verify`. |
-| `DK_PROFILE` | `compat` | `compat`, `pq-required`, or `cnsa`. See `00-context.md` section 6. |
-| `DK_CERT`, `DK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. |
-| `DK_LISTEN` | `8443` | TLS listen port. |
-| `DK_SELFTEST` | `on` | Run the startup self-test. |
-| `DK_METRICS` | `off` | Expose Prometheus metrics on port 9145, path `/metrics`, plain HTTP. |
-| `DK_MODE` | `http` | `http` or `tcp`. `tcp` ends TLS and passes the byte stream to the backend (IMG-R17). `dk-caddy` and `dk-envoy` refuse `tcp`. |
-| `DK_SERVICE` | the container host name | The value of the `service` field in each access log line. |
-| `DK_ACME` | `off` | `dk-caddy` only. `on` makes Caddy obtain and renew its certificate with ACME. See "ACME in `dk-caddy`". Every other image refuses `on`. |
-| `DK_CONFIG` | not set | Path of a full native config file that the user mounted. The image does not render a config. The self-test still runs (IMG-R26). |
-| `DK_FALLBACK_GROUPS` | from profile | Override the classical fallback list. Groups separated by `:`. An empty value removes the fallback. The value cannot change the hybrid tier. |
+| `PQTK_BACKEND` | required | Upstream address: `host:port`, or `unix:/absolute/path` for a Unix socket. A Unix socket takes `PQTK_BACKEND_TLS=off` only. |
+| `PQTK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. Protects the proxy-to-backend hop. |
+| `PQTK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | PEM file with the trust roots for `PQTK_BACKEND_TLS=verify`. |
+| `PQTK_PROFILE` | `compat` | `compat`, `pq-required`, or `cnsa`. See `00-context.md` section 6. |
+| `PQTK_CERT`, `PQTK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. |
+| `PQTK_LISTEN` | `8443` | TLS listen port. |
+| `PQTK_SELFTEST` | `on` | Run the startup self-test. |
+| `PQTK_METRICS` | `off` | Expose Prometheus metrics on port 9145, path `/metrics`, plain HTTP. |
+| `PQTK_MODE` | `http` | `http` or `tcp`. `tcp` ends TLS and passes the byte stream to the backend (IMG-R17). `pqtk-caddy` and `pqtk-envoy` refuse `tcp`. |
+| `PQTK_SERVICE` | the container host name | The value of the `service` field in each access log line. |
+| `PQTK_ACME` | `off` | `pqtk-caddy` only. `on` makes Caddy obtain and renew its certificate with ACME. See "ACME in `pqtk-caddy`". Every other image refuses `on`. |
+| `PQTK_CONFIG` | not set | Path of a full native config file that the user mounted. The image does not render a config. The self-test still runs (IMG-R26). |
+| `PQTK_FALLBACK_GROUPS` | from profile | Override the classical fallback list. Groups separated by `:`. An empty value removes the fallback. The value cannot change the hybrid tier. |
 
-A user can also mount a full native config file and name it in `DK_CONFIG`. The self-test still runs against it, on `DK_LISTEN`, with `DK_PROFILE`.
-With `DK_CONFIG`, the image ignores the variables that only change the rendered config (`DK_BACKEND`, `DK_BACKEND_TLS`, `DK_MODE`, `DK_METRICS`, `DK_FALLBACK_GROUPS`), and it says so.
+A user can also mount a full native config file and name it in `PQTK_CONFIG`. The self-test still runs against it, on `PQTK_LISTEN`, with `PQTK_PROFILE`.
+With `PQTK_CONFIG`, the image ignores the variables that only change the rendered config (`PQTK_BACKEND`, `PQTK_BACKEND_TLS`, `PQTK_MODE`, `PQTK_METRICS`, `PQTK_FALLBACK_GROUPS`), and it says so.
 
 Every image runs as uid 101 and gid 101. The key file must be readable by that user. One rule for all images keeps one mount correct for all four.
 
-One shell library, `images/_shared/dk-lib.sh`, holds the startup sequence for all images. Each image adds its template and four small functions (check, start, version, TLS library version).
+One shell library, `images/_shared/pqtk-lib.sh`, holds the startup sequence for all images. Each image adds its template and four small functions (check, start, version, TLS library version).
 A template line that begins with `@http `, `@tcp `, `@metrics `, `@btls `, `@bverify `, or `@bplain ` stays only when that feature is on.
 
 ### Startup sequence
 
 1. Check the variables. Render the native config from the profile and the variables.
-   The group list comes from `dk-probe profile` (PRB-R19), which reads `profiles.toml`. The entrypoint and the templates hold no group list.
+   The group list comes from `pqtk-probe profile` (PRB-R19), which reads `profiles.toml`. The entrypoint and the templates hold no group list.
    A variable value that goes into the config must match a small character set. A value that does not match stops the container.
 2. Validate the config with the proxy's own check command.
 3. Start the proxy.
-4. Run `dk-probe check 127.0.0.1:$DK_LISTEN --profile $DK_PROFILE`.
+4. Run `pqtk-probe check 127.0.0.1:$PQTK_LISTEN --profile $PQTK_PROFILE`.
 5. If the check fails, print the reason, stop the proxy, and exit non-zero.
 6. Print one line: the proxy version, the TLS library version, the profile, the negotiated group, and the cipher suite.
-   `dk-caddy` names the Go version as its TLS library. `dk-envoy` prints `BoringSSL` with no version, because Envoy does not print one.
-7. Print one line per active limit. Under `compat`: "classical fallback is ON: old clients connect with no PQ protection". On `dk-caddy` and `dk-envoy`: the AES-128 limit. For a certificate with `cert_strength: weak`: the key type and a pointer to the docs.
+   `pqtk-caddy` names the Go version as its TLS library. `pqtk-envoy` prints `BoringSSL` with no version, because Envoy does not print one.
+7. Print one line per active limit. Under `compat`: "classical fallback is ON: old clients connect with no PQ protection". On `pqtk-caddy` and `pqtk-envoy`: the AES-128 limit. For a certificate with `cert_strength: weak`: the key type and a pointer to the docs.
 
-### ACME in `dk-caddy` (user decision, 2026-12-04)
+### ACME in `pqtk-caddy` (user decision, 2026-12-04)
 
-`DK_ACME=on` turns on Caddy's built-in ACME client. The image then ignores `DK_CERT` and `DK_KEY`.
+`PQTK_ACME=on` turns on Caddy's built-in ACME client. The image then ignores `PQTK_CERT` and `PQTK_KEY`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DK_DOMAIN` | required | The DNS name of the certificate. |
-| `DK_ACME_EMAIL` | required | The contact address for the CA. |
-| `DK_ACME_SERVER` | Let's Encrypt production | The ACME directory URL. |
-| `DK_ACME_CA_ROOT` | not set | A PEM file with the trust root of the ACME server itself. For a private or test CA. |
-| `DK_ACME_DIR` | `/acme` | Where Caddy keeps the account key and the certificates. Mount a volume here. The directory must be writable by uid 101. |
-| `DK_ACME_HTTP_PORT` | `8080` | The port for the HTTP-01 challenge. The CA connects to port 80 of the domain, so map port 80 to this port. |
-| `DK_ACME_WAIT` | `120` | Seconds that the self-test waits for the first certificate. |
+| `PQTK_DOMAIN` | required | The DNS name of the certificate. |
+| `PQTK_ACME_EMAIL` | required | The contact address for the CA. |
+| `PQTK_ACME_SERVER` | Let's Encrypt production | The ACME directory URL. |
+| `PQTK_ACME_CA_ROOT` | not set | A PEM file with the trust root of the ACME server itself. For a private or test CA. |
+| `PQTK_ACME_DIR` | `/acme` | Where Caddy keeps the account key and the certificates. Mount a volume here. The directory must be writable by uid 101. |
+| `PQTK_ACME_HTTP_PORT` | `8080` | The port for the HTTP-01 challenge. The CA connects to port 80 of the domain, so map port 80 to this port. |
+| `PQTK_ACME_WAIT` | `120` | Seconds that the self-test waits for the first certificate. |
 
-The self-test runs with the domain as the server name. It waits until Caddy serves a certificate, up to `DK_ACME_WAIT` seconds. With no certificate after that time, the container exits non-zero.
+The self-test runs with the domain as the server name. It waits until Caddy serves a certificate, up to `PQTK_ACME_WAIT` seconds. With no certificate after that time, the container exits non-zero.
 Caddy renews the certificate by itself. No self-test runs after a renewal; a renewal does not change the group list.
-Without a volume at `DK_ACME_DIR`, each new container asks the CA for a new certificate, and a public CA limits that rate. The image prints a limit line then. It refuses to start when the directory is not writable.
-Before the first certificate, Caddy answers each handshake with an alert, and the probe reads that as a refusal. So with ACME the image tries a failed self-test again until `DK_ACME_WAIT` is over; a real policy failure takes that long to report.
+Without a volume at `PQTK_ACME_DIR`, each new container asks the CA for a new certificate, and a public CA limits that rate. The image prints a limit line then. It refuses to start when the directory is not writable.
+Before the first certificate, Caddy answers each handshake with an alert, and the probe reads that as a refusal. So with ACME the image tries a failed self-test again until `PQTK_ACME_WAIT` is over; a real policy failure takes that long to report.
 
 ### Reload
 
-`SIGHUP` to the container reloads the proxy config and the certificate files, on `dk-nginx` (`nginx -s reload` behavior) and `dk-haproxy` (master-worker reload).
+`SIGHUP` to the container reloads the proxy config and the certificate files, on `pqtk-nginx` (`nginx -s reload` behavior) and `pqtk-haproxy` (master-worker reload).
 The image does not render the config again. After the reload it runs the self-test again. If that self-test fails, the image stops the proxy and exits non-zero.
-`dk-caddy` and `dk-envoy` have no reload in version 1: a `SIGHUP` prints one line and changes nothing. Restart the container.
+`pqtk-caddy` and `pqtk-envoy` have no reload in version 1: a `SIGHUP` prints one line and changes nothing. Restart the container.
 
 ### Metrics
 
-`DK_METRICS=on` opens port 9145 with plain HTTP. `GET /metrics` returns the Prometheus text format; every other path is refused.
-`dk-haproxy` uses the built-in Prometheus exporter. `dk-envoy` passes `/metrics` to the admin interface path `/stats/prometheus`; the admin interface itself listens on a Unix socket only. `dk-caddy` uses the `metrics` handler.
-`dk-nginx` prints four connection gauges from the `stub_status` variables. The official nginx image has no Prometheus module; this is the limit.
+`PQTK_METRICS=on` opens port 9145 with plain HTTP. `GET /metrics` returns the Prometheus text format; every other path is refused.
+`pqtk-haproxy` uses the built-in Prometheus exporter. `pqtk-envoy` passes `/metrics` to the admin interface path `/stats/prometheus`; the admin interface itself listens on a Unix socket only. `pqtk-caddy` uses the `metrics` handler.
+`pqtk-nginx` prints four connection gauges from the `stub_status` variables. The official nginx image has no Prometheus module; this is the limit.
 The port has no TLS and no login. Publish it on a private network only. The README says so.
 
 ### Logging
 
-Each access log line is JSON and includes `tls_version`, `tls_group`, `tls_cipher`, `client_addr`, and `service` (the value of `DK_SERVICE`, default: the container host name).
+Each access log line is JSON and includes `tls_version`, `tls_group`, `tls_cipher`, `client_addr`, and `service` (the value of `PQTK_SERVICE`, default: the container host name).
 The field names are the same for every image. Spec 06 reads this format.
 Stdout carries access log lines only. Status lines, limit lines, and errors go to stderr.
 A line can also carry `time`, `method`, `path`, and `status`. It never carries a query string or a header value.
 The value of `tls_group` is the proxy's own spelling (`secp384r1`, `SECP384R1`, `P-384`). `profiles.toml` holds the alias table. Readers map the value to the canonical name.
 The value of `tls_version` is the proxy's own spelling also: `TLSv1.3` (nginx, HAProxy, Envoy) or `tls1.3` (Caddy). Readers map it. (Tested 2026-12-04.)
 `schemas/access-log.v1.json` is the JSON Schema of the line. In `tcp` mode the line has no `method`, `path`, or `status`.
-`dk-haproxy` writes a failed handshake and a malformed request to stderr as a text line. They are not access log objects. `dk-nginx`, `dk-caddy`, and `dk-envoy` do not log a failed handshake.
-`dk-caddy` cannot fill `tls_group` until Caddy exposes the negotiated group. Its log line carries `"tls_group": null`.
+`pqtk-haproxy` writes a failed handshake and a malformed request to stderr as a text line. They are not access log objects. `pqtk-nginx`, `pqtk-caddy`, and `pqtk-envoy` do not log a failed handshake.
+`pqtk-caddy` cannot fill `tls_group` until Caddy exposes the negotiated group. Its log line carries `"tls_group": null`.
 
 ### Backend hop
 
-`DK_BACKEND_TLS=off` sends plain traffic to the backend. That is safe only on a private link, such as a shared network namespace.
-The README states this limit. For a remote backend, the image offers the same hybrid groups to the backend when `DK_BACKEND_TLS` is `on` or `verify`.
+`PQTK_BACKEND_TLS=off` sends plain traffic to the backend. That is safe only on a private link, such as a shared network namespace.
+The README states this limit. For a remote backend, the image offers the same hybrid groups to the backend when `PQTK_BACKEND_TLS` is `on` or `verify`.
 The proxy offers the first tier of the profile only, and TLS 1.3 only. A backend with no group of that tier fails the connection; there is no classical fallback on this hop.
-`on` encrypts and accepts every certificate. It does not stop an active attacker. `verify` checks the chain against `DK_BACKEND_CA` and the name against the host part of `DK_BACKEND`.
+`on` encrypts and accepts every certificate. It does not stop an active attacker. `verify` checks the chain against `PQTK_BACKEND_CA` and the name against the host part of `PQTK_BACKEND`.
 The startup self-test does not test the backend hop. The proof is the backend's own log or a probe run against the backend.
 
 ## Requirements
@@ -178,7 +178,7 @@ The startup self-test does not test the backend hop. The proof is the backend's 
 - **IMG-R2** Each image negotiates `X25519MLKEM768` with a client that offers it, under every profile except `cnsa`. (Proven for the four official images on 2026-12-02.)
 - **IMG-R3** Under `pq-required`, the image refuses a client that offers only classical groups.
 - **IMG-R4** The startup self-test runs by default and exits non-zero on failure.
-- **IMG-R5** Each access log line records the negotiated group by name. Exception: `dk-caddy`, until the upstream gap in `upstream-gaps.md` (UG-1) closes. Its README states this limit.
+- **IMG-R5** Each access log line records the negotiated group by name. Exception: `pqtk-caddy`, until the upstream gap in `upstream-gaps.md` (UG-1) closes. Its README states this limit.
 - **IMG-R6** All images accept the same environment variables with the same meaning.
 - **IMG-R7** The image runs as a non-root user (uid 101 in every image) and binds a port above 1024.
 - **IMG-R8** The image supports `linux/amd64` and `linux/arm64`.
@@ -186,22 +186,22 @@ The startup self-test does not test the backend hop. The proof is the backend's 
 - **IMG-R10** Release images are signed with cosign and carry an SBOM and build provenance, in each registry (GHCR and Docker Hub).
 - **IMG-R11** A scheduled job detects a new upstream proxy or TLS library release and opens a rebuild pull request within 24 hours.
 - **IMG-R12** A critical upstream security fix produces a new image within 48 hours.
-- **IMG-R13** The image supports a config reload without dropped connections, where the proxy supports it: `SIGHUP` on `dk-nginx` and `dk-haproxy`. The self-test runs again after the reload and fails closed.
+- **IMG-R13** The image supports a config reload without dropped connections, where the proxy supports it: `SIGHUP` on `pqtk-nginx` and `pqtk-haproxy`. The self-test runs again after the reload and fails closed.
 - **IMG-R14** Each image ships a Compose example that puts it in front of a sample HTTP backend.
 - **IMG-R15** The README states the limits from `00-context.md` section 7.
-- **IMG-R16** Tags are `<proxy-version>-<tls-lib-version>-dk<n>`. No mutable `latest` tag for production use.
-- **IMG-R17** The image supports TCP pass-through with TLS termination (stream mode, `DK_MODE=tcp`) for non-HTTP backends, in `dk-nginx` and `dk-haproxy`. `dk-caddy` and `dk-envoy` refuse `DK_MODE=tcp` before they listen.
+- **IMG-R16** Tags are `<proxy-version>-<tls-lib-version>-pqtk<n>`. No mutable `latest` tag for production use.
+- **IMG-R17** The image supports TCP pass-through with TLS termination (stream mode, `PQTK_MODE=tcp`) for non-HTTP backends, in `pqtk-nginx` and `pqtk-haproxy`. `pqtk-caddy` and `pqtk-envoy` refuse `PQTK_MODE=tcp` before they listen.
 - **IMG-R18** Under `compat`, a client that offers a hybrid group and sends a key share for a classical group only still negotiates the hybrid group.
-- **IMG-R19** An image that cannot apply the selected profile (for example, `cnsa` on `dk-caddy`) exits non-zero before it listens, and names the reason.
-- **IMG-R20** A FIPS variant exists for `dk-nginx` and `dk-haproxy`. Its tag carries the suffix `-fips`. Its startup line names the module and whether the module runs in FIPS mode. It passes the same handshake tests as the standard image, with one permitted difference: where the module cannot offer `X25519MLKEM768` in FIPS mode, the variant negotiates `SecP256r1MLKEM768` with a client that offers it.
-- **IMG-R21** The `dk-nginx` docs ship a Compose example with an ACME client sidecar that obtains a certificate and triggers a reload.
-- **IMG-R22** Each image applies the profile's cipher list. `dk-nginx` and `dk-haproxy` refuse a client that offers only AES-128 suites, in TLS 1.3 and TLS 1.2. `dk-caddy` and `dk-envoy` refuse it in TLS 1.2 and state the TLS 1.3 limit at startup and in the README.
+- **IMG-R19** An image that cannot apply the selected profile (for example, `cnsa` on `pqtk-caddy`) exits non-zero before it listens, and names the reason.
+- **IMG-R20** A FIPS variant exists for `pqtk-nginx` and `pqtk-haproxy`. Its tag carries the suffix `-fips`. Its startup line names the module and whether the module runs in FIPS mode. It passes the same handshake tests as the standard image, with one permitted difference: where the module cannot offer `X25519MLKEM768` in FIPS mode, the variant negotiates `SecP256r1MLKEM768` with a client that offers it.
+- **IMG-R21** The `pqtk-nginx` docs ship a Compose example with an ACME client sidecar that obtains a certificate and triggers a reload.
+- **IMG-R22** Each image applies the profile's cipher list. `pqtk-nginx` and `pqtk-haproxy` refuse a client that offers only AES-128 suites, in TLS 1.3 and TLS 1.2. `pqtk-caddy` and `pqtk-envoy` refuse it in TLS 1.2 and state the TLS 1.3 limit at startup and in the README.
 - **IMG-R23** The startup output names each active limit in plain words: classical fallback under `compat`, the AES-128 limit, and a weak certificate.
 - **IMG-R24** Each line on stdout is one JSON access log object. The image writes status lines and errors to stderr.
-- **IMG-R25** `DK_FALLBACK_GROUPS` changes the fallback tier only. The image exits non-zero before it listens when the value names a group that is not a known classical group, or a group that the proxy does not support.
-- **IMG-R27** `dk-caddy` with `DK_ACME=on` obtains its certificate with ACME. The self-test waits for the first certificate and then runs as in every other mode. The other images exit non-zero before they listen when `DK_ACME` is `on`.
-- **IMG-R28** Each image accepts a Unix socket backend (`DK_BACKEND=unix:/path`) in `http` mode, and in `tcp` mode where the image has one. It exits non-zero before it listens when `DK_BACKEND_TLS` is not `off` with a Unix socket.
-- **IMG-R26** With `DK_CONFIG`, the image starts the proxy with the user's native config file and runs the same self-test. A config that fails the profile stops the container with a non-zero exit code.
+- **IMG-R25** `PQTK_FALLBACK_GROUPS` changes the fallback tier only. The image exits non-zero before it listens when the value names a group that is not a known classical group, or a group that the proxy does not support.
+- **IMG-R27** `pqtk-caddy` with `PQTK_ACME=on` obtains its certificate with ACME. The self-test waits for the first certificate and then runs as in every other mode. The other images exit non-zero before they listen when `PQTK_ACME` is `on`.
+- **IMG-R28** Each image accepts a Unix socket backend (`PQTK_BACKEND=unix:/path`) in `http` mode, and in `tcp` mode where the image has one. It exits non-zero before it listens when `PQTK_BACKEND_TLS` is not `off` with a Unix socket.
+- **IMG-R26** With `PQTK_CONFIG`, the image starts the proxy with the user's native config file and runs the same self-test. A config that fails the profile stops the container with a non-zero exit code.
 
 ## Security requirements
 
@@ -214,7 +214,7 @@ The startup self-test does not test the backend hop. The proof is the backend's 
 ## Validation
 
 - A CI matrix builds each image and runs:
-  1. `dk-probe check` under each profile.
+  1. `pqtk-probe check` under each profile.
   2. `openssl s_client` from OpenSSL 3.5 as an independent check.
   3. A classical-only client against `pq-required`; expect a handshake failure.
   5. A client with `-groups secp384r1:X25519MLKEM768` against `compat`; expect `X25519MLKEM768` (IMG-R18).
@@ -235,7 +235,7 @@ Answered on 2026-12-02 and moved into Design: the HAProxy source-build question 
 2. Which FIPS module does the FIPS variant use: the OpenSSL 3.5 FIPS provider or AWS-LC FIPS? It depends on which one has a validation certificate that covers ML-KEM. Not verified. This blocks IMG-R20.
 3. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. The image uses one `server` block, so the image is not affected. Spec 02 is.
 4. Answered on 2026-12-04 (user): the Unix socket backend is in version 1 (IMG-R28).
-5. Answered on 2026-12-04 (user): `dk-caddy` has an ACME mode (IMG-R27).
+5. Answered on 2026-12-04 (user): `pqtk-caddy` has an ACME mode (IMG-R27).
 
 ## Facts to verify
 

@@ -1,8 +1,8 @@
 # pqcscan (Anvil Secure, BSD-2-Clause), for the cross-check tests only (plan M2.10).
 # It lists the groups that a server supports, with its own ClientHello code.
-# The tests compare that list with the group that dk-probe negotiates.
+# The tests compare that list with the group that pqtk-probe negotiates.
 # No project image holds this binary.
-#   docker build -f tools/pqcscan/Dockerfile -t dk-pqcscan:dev tools/pqcscan
+#   docker build -f tools/pqcscan/Dockerfile -t pqtk-pqcscan:dev tools/pqcscan
 # The Rust image pin equals images/_shared/versions.env; a unit test checks that.
 # The pqcscan commit is pinned here only.
 

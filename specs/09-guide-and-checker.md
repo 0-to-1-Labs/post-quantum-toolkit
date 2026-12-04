@@ -47,9 +47,9 @@ A set of Markdown pages in `docs/guide/`, each one screen long where possible:
 8. **Cloud quick references.** Where the setting lives in AWS, Google Cloud, Azure, and Cloudflare, with verification dates.
 9. **Rotate what was exposed.** A runbook for credential rotation after the move to PQ key exchange:
    1. Fix the transport first. A secret rotated over a classical connection is exposed again.
-   2. List the services that carried classical traffic. Use `dk-monitor exposure` (spec 06) and `dk-check`. With no monitor history, assume every service.
+   2. List the services that carried classical traffic. Use `pqtk-monitor exposure` (spec 06) and `pqtk-check`. With no monitor history, assume every service.
    3. Rank the secrets: long-lived first (API keys, database passwords, signing keys, SSH keys, OAuth client secrets, session-signing keys), then user passwords and tokens.
-   4. Rotate over a connection that `dk-probe` shows as hybrid. Record the date.
+   4. Rotate over a connection that `pqtk-probe` shows as hybrid. Record the date.
    5. Revoke the old secret. Confirm that it no longer works.
    The page states the limit plainly: rotation does not protect data that was already recorded, only future use of the secret.
 10. **Outside this project.** One short paragraph each, with links to primary sources and no tool: encrypted email (PGP, S/MIME), messaging applications, software and firmware signing, disk and backup encryption, cryptocurrency. VPN keys point to spec 12.
@@ -62,10 +62,10 @@ Rules for the guide:
 ### Part 2: The checker
 
 ```
-dk-check example.com [--ports 443,22] [--json]
+pqtk-check example.com [--ports 443,22] [--json]
 ```
 
-It wraps `dk-probe` and prints a short verdict per endpoint:
+It wraps `pqtk-probe` and prints a short verdict per endpoint:
 
 ```
 example.com:443  TLS 1.3
@@ -89,17 +89,17 @@ The checker also takes a file of hosts and prints a summary table.
 - **GDE-R1** The guide covers the ten pages listed above.
 - **GDE-R2** Each factual claim in the guide has a source link and a verification date.
 - **GDE-R3** A CI job fails when a claim's verification date is older than 60 days.
-- **GDE-R4** `dk-check` reports key exchange, classical acceptance, and certificate class for a TLS endpoint.
-- **GDE-R5** `dk-check` reports the SSH key exchange status for an SSH endpoint.
+- **GDE-R4** `pqtk-check` reports key exchange, classical acceptance, and certificate class for a TLS endpoint.
+- **GDE-R5** `pqtk-check` reports the SSH key exchange status for an SSH endpoint.
 - **GDE-R6** Every verdict line has a status, a reason of one sentence, and a guide pointer.
-- **GDE-R7** `dk-check` never calls a classical certificate on a public site a failure. It marks an `interim` certificate `EXPECTED`. See GDE-R14 for a `weak` certificate.
-- **GDE-R8** `dk-check` accepts a host list and prints a summary.
+- **GDE-R7** `pqtk-check` never calls a classical certificate on a public site a failure. It marks an `interim` certificate `EXPECTED`. See GDE-R14 for a `weak` certificate.
+- **GDE-R8** `pqtk-check` accepts a host list and prints a summary.
 - **GDE-R9** `--json` output uses the spec 11 schema plus the verdict fields.
 - **GDE-R10** The guide reads at a general technical level. Test it with at least three readers outside security.
 - **GDE-R11** The guide is written so it can be translated. Keep sentences short and avoid idiom.
 - **GDE-R12** The cloud quick references are tested against real accounts or marked untested.
 - **GDE-R13** The rotation runbook (page 9) gives an ordered procedure, names the tool command for each step that has one, and states what rotation does not fix.
-- **GDE-R14** `dk-check` reports the cipher suite and the certificate strength (`pq`, `interim`, `weak`) from spec 11. A `weak` public certificate gets status `ACTION` with the interim choice (RSA 3072 or P-384) where the CA offers it, never `EXPECTED`.
+- **GDE-R14** `pqtk-check` reports the cipher suite and the certificate strength (`pq`, `interim`, `weak`) from spec 11. A `weak` public certificate gets status `ACTION` with the interim choice (RSA 3072 or P-384) where the CA offers it, never `EXPECTED`.
 
 ## Security requirements
 

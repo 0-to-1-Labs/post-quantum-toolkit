@@ -1,4 +1,6 @@
-# dark-knight
+# Post Quantum Toolkit (PQTK)
+
+The former name of this project was dark-knight, with the prefix `dk-`. Every name is now `pqtk-` or `PQTK_`.
 
 Open source tools that help startups and enterprise teams move to post-quantum (PQ) cryptography fast.
 The first target is TLS. SSH and private PKI follow.

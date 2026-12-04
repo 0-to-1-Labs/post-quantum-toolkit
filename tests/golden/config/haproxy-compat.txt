@@ -1,4 +1,4 @@
-# dk-config 0.1.0, profile compat, data 2026-12-04.
+# pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For HAProxy 3.4.9 with openssl 3.5.9.
 # Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
 # Put these lines in the `global` section.
@@ -9,4 +9,4 @@
 # The negotiated group of each connection: add this to the `log-format` of the frontend.
 #     %[ssl_fc_curve]
 WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
-VERIFY: dk-probe check <host:port> --profile compat
+VERIFY: pqtk-probe check <host:port> --profile compat

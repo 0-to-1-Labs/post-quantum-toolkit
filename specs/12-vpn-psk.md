@@ -42,13 +42,13 @@ Few teams use the setting, and the key handling is easy to get wrong.
 
 ### Part 1: Assess
 
-`dk-vpn assess` reads local config and runtime state and reports, per tunnel and per peer:
+`pqtk-vpn assess` reads local config and runtime state and reports, per tunnel and per peer:
 the protocol, the software version, whether a PSK is configured, the key exchange algorithms, and the cipher.
 It reads config files and runs the read-only status commands of each VPN tool. It prints no key material.
 
 ### Part 2: Generate and apply
 
-- `dk-vpn psk generate` creates a 256-bit key from the operating system random source, through the VPN tool's own command where one exists (`wg genpsk`). The project writes no key generation code of its own beyond a call to the OS random source.
+- `pqtk-vpn psk generate` creates a 256-bit key from the operating system random source, through the VPN tool's own command where one exists (`wg genpsk`). The project writes no key generation code of its own beyond a call to the OS random source.
 - An Ansible role adds the PSK to both ends of a tunnel. The secret comes from Ansible Vault or a secret-store lookup. It never appears in a playbook, a log, or a diff.
 - Order of change, to avoid an outage: the role must know, per protocol, whether a peer with a PSK can talk to a peer without one. Verify this per protocol; it decides whether a rollout needs a short window on both ends at once.
 
@@ -105,7 +105,7 @@ WireGuard first, then IKEv2 with strongSwan. OpenVPN only after its fact check.
 1. Does a maintained Ansible role already cover WireGuard PSK management and rotation?
 2. Is OpenVPN in version 1? It depends on the fact check for `tls-crypt`.
 3. Which secret stores come first: Ansible Vault only, or also HashiCorp Vault and cloud secret managers?
-4. Should `dk-probe` get a VPN mode? Probably not: a PSK is not visible from outside. Decide after the WireGuard fact check.
+4. Should `pqtk-probe` get a VPN mode? Probably not: a PSK is not visible from outside. Decide after the WireGuard fact check.
 5. Should the spec cover cloud VPN gateways (AWS, Google Cloud, Azure) through Terraform examples?
 
 ## Facts to verify

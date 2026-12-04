@@ -1,4 +1,4 @@
-"""`dk-config detect` against real servers (GEN-R5, GEN-R16; plan M4.6 and M4.11)."""
+"""`pqtk-config detect` against real servers (GEN-R5, GEN-R16; plan M4.6 and M4.11)."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from dk_config import detect, generate
-from dk_harness import Harness
-from dk_harness.harness import docker
-from dk_harness.versions import pinned
+from pqtk_config import detect, generate
+from pqtk_harness import Harness
+from pqtk_harness.harness import docker
+from pqtk_harness.versions import pinned
 
 # (pin, server, version, TLS library, library version): the known content of each official image.
 KNOWN = [
@@ -62,7 +62,7 @@ def test_detect_reads_the_versions_of_each_official_image(
 
 # -- detect --ssh -------------------------------------------------------------
 
-SSH_HOST = "dk-detect-test"
+SSH_HOST = "pqtk-detect-test"
 
 
 @pytest.fixture(scope="module")
@@ -120,7 +120,7 @@ def test_detect_over_ssh_reads_the_same_versions_as_a_local_run(ssh_server: Path
     files_before = sorted(p.name for p in ssh_server.parent.iterdir())
 
     result = subprocess.run(
-        [sys.executable, "-m", "dk_config.cli", "detect", "--ssh", SSH_HOST,
+        [sys.executable, "-m", "pqtk_config.cli", "detect", "--ssh", SSH_HOST,
          "--ssh-config", str(ssh_server), "--format", "json"],
         capture_output=True, text=True, timeout=120, check=False,
     )  # fmt: skip
@@ -137,7 +137,7 @@ def test_detect_over_ssh_reads_the_same_versions_as_a_local_run(ssh_server: Path
 
 def test_detect_over_ssh_refuses_a_host_that_looks_like_an_option(ssh_server: Path) -> None:
     result = subprocess.run(
-        [sys.executable, "-m", "dk_config.cli", "detect", "--ssh", "-oProxyCommand=touch x",
+        [sys.executable, "-m", "pqtk_config.cli", "detect", "--ssh", "-oProxyCommand=touch x",
          "--ssh-config", str(ssh_server)],
         capture_output=True, text=True, timeout=60, check=False,
     )  # fmt: skip

@@ -14,10 +14,10 @@ from dataclasses import dataclass
 
 import pytest
 
-from dk_harness import Container, Harness
-from dk_harness.images import AES128, AES256, ALL_IMAGES, ALL_PROFILES, ImageSpec
-from dk_harness.profiles import canonical_group
-from dk_harness.versions import pinned
+from pqtk_harness import Container, Harness
+from pqtk_harness.images import AES128, AES256, ALL_IMAGES, ALL_PROFILES, ImageSpec
+from pqtk_harness.profiles import canonical_group
+from pqtk_harness.versions import pinned
 
 PORT = 8443
 HYBRID = "X25519MLKEM768"
@@ -73,7 +73,7 @@ def cell(
 ) -> Iterator[Cell]:
     spec, profile = request.param
     host = f"{spec.id}-{profile}"
-    env = {"DK_BACKEND": "backend:80", "DK_PROFILE": profile, "DK_SERVICE": host}
+    env = {"PQTK_BACKEND": "backend:80", "PQTK_PROFILE": profile, "PQTK_SERVICE": host}
     container = harness.start(build_image(spec), host, env=env)
     container.wait_for_stderr("self-test")
     harness.wait_tls(host, PORT)
@@ -117,7 +117,7 @@ def test_check_passes_from_another_host(harness: Harness, cell: Cell) -> None:
 def test_check_without_the_aes128_flag_fails_on_a_proxy_with_the_limit(
     harness: Harness, cell: Cell
 ) -> None:
-    """The limit is real: without the flag, `check` fails `dk-caddy` and `dk-envoy`."""
+    """The limit is real: without the flag, `check` fails `pqtk-caddy` and `pqtk-envoy`."""
     if cell.spec.limits_tls13_ciphers:
         pytest.skip("this proxy applies the cipher list in TLS 1.3")
     run = harness.probe("check", f"{cell.host}:{PORT}", "--profile", cell.profile, "--json")
@@ -233,7 +233,7 @@ def test_an_aes128_only_client_in_tls13(harness: Harness, cell: Cell) -> None:
         assert not result.ok
         assert "alert" in result.raw
     else:
-        # The stated limit of dk-caddy and dk-envoy.
+        # The stated limit of pqtk-caddy and pqtk-envoy.
         assert result.ok
         assert result.cipher_suite == AES128
 
@@ -284,7 +284,7 @@ def test_a_request_reaches_the_backend_and_the_log_records_the_group(
     if cell.spec.logs_group:
         assert canonical_group(entry["tls_group"]) == cell.first_group
     else:
-        assert entry["tls_group"] is None  # the stated limit of dk-caddy
+        assert entry["tls_group"] is None  # the stated limit of pqtk-caddy
     assert entry["tls_version"] == cell.spec.tls13_log_name
     assert entry["tls_cipher"] == cell.spec.default_cipher
     assert entry["status"] == 404
@@ -355,7 +355,7 @@ def test_a_profile_that_the_image_cannot_apply_stops_the_container(
     param: tuple[ImageSpec, str],
 ) -> None:
     spec, profile = param
-    env = {"DK_BACKEND": "backend:80", "DK_PROFILE": profile}
+    env = {"PQTK_BACKEND": "backend:80", "PQTK_PROFILE": profile}
     container = harness.start(build_image(spec), f"refused-{spec.id}", env=env)
     assert container.wait(timeout=60) == 1
     stderr = container.stderr()

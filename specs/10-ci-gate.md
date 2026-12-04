@@ -42,14 +42,14 @@ NSA action 5 says to lock each product to the approved profile. A check in CI is
 | `sshd_config`, `ssh_config` | `KexAlgorithms` prefers a hybrid algorithm. No removal of hybrid defaults. |
 | Dockerfile and image references | The base image links a PQ-capable TLS library (from a data table). |
 | Terraform | Cloud load balancer TLS policy is a PQ-capable policy, where the provider has one. |
-| Helm values for `dk-sidecar` | `profile` is not weaker than policy. |
+| Helm values for `pqtk-sidecar` | `profile` is not weaker than policy. |
 
-**Live checks** run `dk-probe check` against an endpoint: a preview environment, a staging URL, or a container the pipeline just built.
+**Live checks** run `pqtk-probe check` against an endpoint: a preview environment, a staging URL, or a container the pipeline just built.
 
 ### Policy file
 
 ```toml
-# .dk-gate.toml
+# .pqtk-gate.toml
 profile = "compat"
 fail_on = ["error"]
 
@@ -83,7 +83,7 @@ A GitHub Action, a GitLab CI template, a pre-commit hook, and a container image.
 - **GTE-R6** The gate outputs SARIF 2.1.0.
 - **GTE-R7** Static checks run with no network access.
 - **GTE-R8** Static checks finish in under 5 seconds on a repository with 1,000 config files.
-- **GTE-R9** Live checks call `dk-probe` and apply the same profile logic.
+- **GTE-R9** Live checks call `pqtk-probe` and apply the same profile logic.
 - **GTE-R10** The gate ships as a GitHub Action, a GitLab template, a pre-commit hook, and a container.
 - **GTE-R11** A `--baseline` mode records current findings so a team can block new findings first.
 - **GTE-R12** Each rule has a documentation page with a bad example and a good example.
@@ -99,7 +99,7 @@ A GitHub Action, a GitLab CI template, a pre-commit hook, and a container image.
 ## Validation
 
 - A fixture repository per rule with a passing and a failing case.
-- A test that every rule's "good example" also passes `dk-probe check` when loaded into a real server (shared with spec 02 CI).
+- A test that every rule's "good example" also passes `pqtk-probe check` when loaded into a real server (shared with spec 02 CI).
 - Fuzz targets per parser.
 - A timing test for GTE-R8.
 

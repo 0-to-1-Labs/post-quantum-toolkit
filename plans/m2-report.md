@@ -16,10 +16,10 @@ Every probe output in the e2e tests is checked against the published JSON Schema
 
 ## 2. Demo, run by me
 
-`dk-nginx` under `compat`, checked from a container that holds the probe and OpenSSL 3.5.9:
+`pqtk-nginx` under `compat`, checked from a container that holds the probe and OpenSSL 3.5.9:
 
 ```
-$ dk-probe check proxy:8443 --profile compat --cross-check
+$ pqtk-probe check proxy:8443 --profile compat --cross-check
 PASS: proxy:8443 against the profile compat
 mode: default
 negotiated_group: X25519MLKEM768
@@ -50,7 +50,7 @@ exit code: 0
 The same server against `pq-required` fails, as it must:
 
 ```
-$ dk-probe check proxy:8443 --profile pq-required
+$ pqtk-probe check proxy:8443 --profile pq-required
 FAIL: proxy:8443 against the profile pq-required
 failure: the server completed the classical-only handshake with the group secp384r1 (TLS 1.3); a classical handshake is not permitted by the profile pq-required
 not_tested: SecP384r1MLKEM1024, X448, ffdhe2048, ffdhe3072, ffdhe4096, ffdhe6144, ffdhe8192, secp521r1
@@ -60,7 +60,7 @@ exit code: 1
 SSH, against OpenSSH 9.9:
 
 ```
-$ dk-probe ssh ssh9:2222
+$ pqtk-probe ssh ssh9:2222
 server_version: SSH-2.0-OpenSSH_9.9
 kex_algorithms: sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,mlkem768x25519-sha256,curve25519-sha256,...
 predicted_kex: mlkem768x25519-sha256 (hybrid), for the client OpenSSH 10.3
@@ -73,7 +73,7 @@ A real `ssh -vv` from OpenSSH 10.3 against that server prints `kex: algorithm: m
 
 | Task | Requirement | Test that proves it | Result |
 |---|---|---|---|
-| M2.1 Profiles, classes, aliases | MON-R14 (data) | `dk-profiles` unit tests (32). nginx logs `prime256v1` for `secp256r1`: read from a real access log. | pass |
+| M2.1 Profiles, classes, aliases | MON-R14 (data) | `pqtk-profiles` unit tests (32). nginx logs `prime256v1` for `secp256r1`: read from a real access log. | pass |
 | M2.2 Modes `pq-only`, `classical-only` | PRB-R2 | `test_probe_modes.py`: nine cells, each with `openssl s_client` as second client | pass |
 | M2.3 Preference test, `hello_retry` | PRB-R13 | `test_probe_modes.py`: `/` server passes; `:` server fails; a server with `X25519` as its only classical group fails | pass |
 | M2.4 Leaf certificate | PRB-R3 | `test_probe_cert.py`: nine certificates against `openssl x509 -text`, with ML-DSA-65 and ML-DSA-87 | pass |
@@ -82,10 +82,10 @@ A real `ssh -vv` from OpenSSH 10.3 against that server prints `kex: algorithm: m
 | M2.7 `starttls` field | PRB-R9 (design) | Unit: `smtp` and `postgres` give "not supported yet", exit 64 | pass |
 | M2.8 SSH | PRB-R4 | `test_probe_ssh.py`: prediction equals real `ssh -vv` for OpenSSH 8.8, 9.9, 10.3 | pass |
 | M2.9 Static builds | PRB-R8 | CI: e2e on x86_64 and arm64, `file` says static; macOS job with `tools/smoke.sh` | pass |
-| M2.10 pqcscan cross-check job | PRB security reqs | `tests/crosscheck`: both tools agree on six servers and on `dk-nginx` | pass |
+| M2.10 pqcscan cross-check job | PRB security reqs | `tests/crosscheck`: both tools agree on six servers and on `pqtk-nginx` | pass |
 | M2.11 `--verify-cert`, `--sni` | PRB design | `test_probe_verify.py`: self-signed fails with the flag; a valid chain and name pass | pass |
 | M2.12 `--cross-check` | PRB-R15, R16 | `test_probe_cross_check.py`; Rust tests with a fake old `openssl` | pass |
-| M2.13 Cipher policy | PRB-R17, IMG-R22 (nginx) | `test_probe_ciphers.py`; `dk-nginx` refuses AES-128 in TLS 1.3 and 1.2 | pass |
+| M2.13 Cipher policy | PRB-R17, IMG-R22 (nginx) | `test_probe_ciphers.py`; `pqtk-nginx` refuses AES-128 in TLS 1.3 and 1.2 | pass |
 | M2.14 Certificate strength | PRB-R18 | `test_probe_cert.py`: `--require-cert` for each of nine certificates | pass |
 
 ## 4. `crypto-change-review`
@@ -144,7 +144,7 @@ Not verified:
 Known limits in the output:
 
 - The text output of a refused handshake prints many empty fields. It is correct but long.
-- `dk-probe profile cnsa` prints a group list today, in the order of spec 00 section 6. See section 7.
+- `pqtk-probe profile cnsa` prints a group list today, in the order of spec 00 section 6. See section 7.
 
 ## 7. What I need from you
 

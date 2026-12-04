@@ -1,13 +1,13 @@
-# Example: dk-haproxy in front of a sample HTTP backend.
+# Example: pqtk-haproxy in front of a sample HTTP backend.
 #
 #   docker compose -f images/haproxy/compose.yaml up -d
-#   docker compose -f images/haproxy/compose.yaml logs dk-haproxy | grep self-test
+#   docker compose -f images/haproxy/compose.yaml logs pqtk-haproxy | grep self-test
 #
 # The `certs` service makes a self-signed test certificate at the first start.
 # For real use, remove it and mount your own certificate and key at /certs.
 # The image pins equal images/_shared/versions.env.
 
-name: dk-haproxy-example
+name: pqtk-haproxy-example
 
 services:
   certs:
@@ -35,17 +35,17 @@ services:
   backend:
     image: nginx:mainline@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3
 
-  dk-haproxy:
-    image: dk-haproxy:dev
+  pqtk-haproxy:
+    image: pqtk-haproxy:dev
     build:
       context: ../..
       dockerfile: images/Dockerfile
       target: haproxy
     environment:
-      DK_BACKEND: backend:80
-      DK_PROFILE: compat
+      PQTK_BACKEND: backend:80
+      PQTK_PROFILE: compat
     ports:
-      - "127.0.0.1:${DK_EXAMPLE_PORT:-8443}:8443"
+      - "127.0.0.1:${PQTK_EXAMPLE_PORT:-8443}:8443"
     volumes:
       - certs:/certs:ro
     depends_on:

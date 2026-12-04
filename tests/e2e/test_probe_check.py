@@ -1,4 +1,4 @@
-"""M2.5: `dk-probe check` for the three profiles.
+"""M2.5: `pqtk-probe check` for the three profiles.
 
 Covers PRB-R6 (`pq-required` fails when a classical-only handshake succeeds),
 PRB-R7, PRB-R14 (`cnsa` never passes on a group that the probe cannot offer),
@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from dk_harness import Container, Harness
-from dk_harness.harness import STRICT_CIPHERSUITES
+from pqtk_harness import Container, Harness
+from pqtk_harness.harness import STRICT_CIPHERSUITES
 
 PORT = 4433
 

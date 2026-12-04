@@ -1,4 +1,4 @@
-# dk-config 0.1.0, profile compat, data 2026-12-04.
+# pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For Traefik 3.8.0 with go 1.27.4.
 # Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
 entryPoints:

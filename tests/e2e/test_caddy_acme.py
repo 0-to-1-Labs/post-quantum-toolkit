@@ -1,4 +1,4 @@
-"""`dk-caddy` with `DK_ACME=on` (IMG-R27). The CA is Pebble, on the test network.
+"""`pqtk-caddy` with `PQTK_ACME=on` (IMG-R27). The CA is Pebble, on the test network.
 
 Pebble sends the HTTP-01 request to port 5002 of the domain, so the image
 listens there for the challenge. The domain is the network alias of the container.
@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from dk_harness import Container, Harness
-from dk_harness.harness import docker
-from dk_harness.images import CADDY, IMAGES, ImageSpec
-from dk_harness.versions import pinned
+from pqtk_harness import Container, Harness
+from pqtk_harness.harness import docker
+from pqtk_harness.images import CADDY, IMAGES, ImageSpec
+from pqtk_harness.versions import pinned
 
 PORT = 8443
 DOMAIN = "caddy-acme.test"
@@ -46,13 +46,13 @@ def pebble(harness: Harness, tmp_path_factory: pytest.TempPathFactory) -> Iterat
 
 def acme_env(**more: str) -> dict[str, str]:
     return {
-        "DK_BACKEND": "backend:80",
-        "DK_ACME": "on",
-        "DK_DOMAIN": DOMAIN,
-        "DK_ACME_EMAIL": f"ops@{DOMAIN}",
-        "DK_ACME_SERVER": "https://pebble:14000/dir",
-        "DK_ACME_CA_ROOT": f"/certs/{MINICA}",
-        "DK_ACME_HTTP_PORT": "5002",
+        "PQTK_BACKEND": "backend:80",
+        "PQTK_ACME": "on",
+        "PQTK_DOMAIN": DOMAIN,
+        "PQTK_ACME_EMAIL": f"ops@{DOMAIN}",
+        "PQTK_ACME_SERVER": "https://pebble:14000/dir",
+        "PQTK_ACME_CA_ROOT": f"/certs/{MINICA}",
+        "PQTK_ACME_HTTP_PORT": "5002",
         **more,
     }
 
@@ -71,7 +71,7 @@ def caddy(
 
 def test_caddy_obtains_a_certificate_and_passes_the_self_test(caddy: Container) -> None:
     stderr = caddy.stderr()
-    assert "dk-caddy: self-test PASS: Caddy" in stderr, stderr
+    assert "pqtk-caddy: self-test PASS: Caddy" in stderr, stderr
     assert "group X25519MLKEM768" in stderr
     assert f"ACME is ON: caddy obtains the certificate for {DOMAIN}" in stderr
     # The ACME key is P-384. Pebble signs with SHA-256, so the certificate is weak,
@@ -106,7 +106,7 @@ def test_a_request_passes_and_the_log_line_matches_the_schema(
 def test_with_no_ca_the_container_stops_after_the_wait(
     harness: Harness, backend: Container, build_image: Callable[[ImageSpec], str]
 ) -> None:
-    env = acme_env(DK_ACME_SERVER="https://no-such-ca.invalid/dir", DK_ACME_WAIT="8")
+    env = acme_env(PQTK_ACME_SERVER="https://no-such-ca.invalid/dir", PQTK_ACME_WAIT="8")
     container = harness.start(build_image(CADDY), "caddy-noca", env=env)
     assert container.wait(timeout=90) == 1
     stderr = container.stderr()
@@ -120,14 +120,14 @@ def test_with_no_ca_the_container_stops_after_the_wait(
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
-        ({"DK_DOMAIN": ""}, "DK_ACME=on needs DK_DOMAIN"),
-        ({"DK_ACME_EMAIL": ""}, "DK_ACME=on needs DK_ACME_EMAIL"),
-        ({"DK_DOMAIN": "a b"}, "DK_DOMAIN has a character that is not permitted"),
-        ({"DK_ACME_DIR": "/proc/none"}, "cannot write to the ACME directory /proc/none"),
-        ({"DK_ACME_CA_ROOT": "/certs/none.pem"}, "cannot read the ACME trust root"),
-        ({"DK_ACME_HTTP_PORT": "80"}, "DK_ACME_HTTP_PORT must be from 1025 to 65535"),
-        ({"DK_ACME_WAIT": "soon"}, "DK_ACME_WAIT must be a number of seconds"),
-        ({"DK_ACME": "yes"}, "DK_ACME must be one of: on off"),
+        ({"PQTK_DOMAIN": ""}, "PQTK_ACME=on needs PQTK_DOMAIN"),
+        ({"PQTK_ACME_EMAIL": ""}, "PQTK_ACME=on needs PQTK_ACME_EMAIL"),
+        ({"PQTK_DOMAIN": "a b"}, "PQTK_DOMAIN has a character that is not permitted"),
+        ({"PQTK_ACME_DIR": "/proc/none"}, "cannot write to the ACME directory /proc/none"),
+        ({"PQTK_ACME_CA_ROOT": "/certs/none.pem"}, "cannot read the ACME trust root"),
+        ({"PQTK_ACME_HTTP_PORT": "80"}, "PQTK_ACME_HTTP_PORT must be from 1025 to 65535"),
+        ({"PQTK_ACME_WAIT": "soon"}, "PQTK_ACME_WAIT must be a number of seconds"),
+        ({"PQTK_ACME": "yes"}, "PQTK_ACME must be one of: on off"),
     ],
     ids=["domain", "email", "inject", "dir", "root", "port", "wait", "value"],
 )
@@ -155,5 +155,5 @@ def test_the_other_images_refuse_acme(
     container = harness.start(build_image(spec), f"acme-{spec.id}", env=acme_env())
     assert container.wait(timeout=60) == 1
     stderr = container.stderr()
-    assert f"DK_ACME=on is not available in {spec.name}" in stderr
+    assert f"PQTK_ACME=on is not available in {spec.name}" in stderr
     assert "self-test" not in stderr

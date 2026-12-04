@@ -1,6 +1,6 @@
 # Certificates and the `weak` limit
 
-The proxy images and `dk-probe` give each server certificate a strength.
+The proxy images and `pqtk-probe` give each server certificate a strength.
 This page says what the strength means and what you can do.
 
 ## What the strength means
@@ -22,7 +22,7 @@ The thresholds are in `profiles.toml`, in the `[cert_strength]` table.
 An image prints this line when its certificate is `weak`:
 
 ```
-dk-nginx: limit: the certificate is weak (key: RSA, 2048 bits; signature: sha256WithRSAEncryption). See docs/certificates.md.
+pqtk-nginx: limit: the certificate is weak (key: RSA, 2048 bits; signature: sha256WithRSAEncryption). See docs/certificates.md.
 ```
 
 The container still starts. A `weak` certificate does not stop it, because most public certificates are `weak` today.
@@ -36,8 +36,8 @@ Know what this line does and does not say:
 ## What you can do
 
 1. **Ask your CA for a stronger certificate.** ECDSA P-384 with a SHA-384 signature gives `interim`. Many public CAs issue it on request.
-2. **Check the result.** Run `dk-probe tls <host:port>`; it prints `cert_strength`.
-3. **Make it a rule, when you are ready.** `dk-probe check <host:port> --profile <name> --require-cert interim` fails for a `weak` certificate.
+2. **Check the result.** Run `pqtk-probe tls <host:port>`; it prints `cert_strength`.
+3. **Make it a rule, when you are ready.** `pqtk-probe check <host:port> --profile <name> --require-cert interim` fails for a `weak` certificate.
 
 A public CA cannot issue an ML-DSA certificate today (see `specs/00-context.md`, section 4.6).
 `pq` is possible only with a private CA, and only for clients that support ML-DSA.

@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from dk_harness import Container, Harness
-from dk_harness.versions import pinned
+from pqtk_harness import Container, Harness
+from pqtk_harness.versions import pinned
 
 CONF = Path(__file__).parent / "stock-nginx.conf"
 

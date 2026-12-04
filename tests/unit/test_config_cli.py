@@ -1,4 +1,4 @@
-"""The `dk-config` command line, `detect`, and the matrix page.
+"""The `pqtk-config` command line, `detect`, and the matrix page.
 
 Covers GEN-R4, GEN-R5 (the parsers), GEN-R8, GEN-R16 (the ssh argument list), and plan M4.10.
 """
@@ -12,8 +12,8 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
-from dk_config import cli, data, detect, matrix
-from dk_harness.versions import REPO_ROOT
+from pqtk_config import cli, data, detect, matrix
+from pqtk_harness.versions import REPO_ROOT
 
 SCHEMA = json.loads((REPO_ROOT / "schemas" / "config-fragment-v1.schema.json").read_text())
 NGINX = ["--server", "nginx", "--server-version", "1.31.10", "--tls-lib", "openssl",
@@ -44,8 +44,8 @@ def test_generate_prints_the_fragment_on_stdout_and_the_rest_on_stderr(
     assert code == 0
     assert "ssl_ecdh_curve X25519MLKEM768:SecP256r1MLKEM768/secp384r1;" in out
     assert "warning" not in out
-    assert "dk-config: warning: classical fallback is ON (secp384r1)" in err
-    assert "dk-config: verify the result: dk-probe check <host:port> --profile compat" in err
+    assert "pqtk-config: warning: classical fallback is ON (secp384r1)" in err
+    assert "pqtk-config: verify the result: pqtk-probe check <host:port> --profile compat" in err
 
 
 def test_a_refusal_has_exit_code_1_and_names_the_minimum(
@@ -70,7 +70,7 @@ def test_json_output_matches_the_schema(capsys: pytest.CaptureFixture[str]) -> N
     document = valid(json.loads(out))
     assert document["groups"] == "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024"
     assert document["verified"] is True
-    assert document["verify_command"] == "dk-probe check <host:port> --profile pq-required"
+    assert document["verify_command"] == "pqtk-probe check <host:port> --profile pq-required"
     code, out, _ = run(capsys, "generate", *ENVOY, "--format", "json", "--full")
     assert valid(json.loads(out))["format"] == "full"
 
@@ -164,7 +164,7 @@ def test_the_matrix_page_in_docs_is_current() -> None:
     """Plan M4.10: the page builds from `support.toml`."""
     page = REPO_ROOT / "docs" / "support-matrix.html"
     expected = matrix.page(data.load())
-    assert page.is_file(), "run: uv run dk-config matrix --format html > docs/support-matrix.html"
+    assert page.is_file(), "run: uv run pqtk-config matrix --format html > docs/support-matrix.html"
     assert page.read_text() == expected
     assert "<script" not in expected
     assert "http://" not in expected and "https://" not in expected
@@ -205,8 +205,8 @@ def test_detect_reads_each_server() -> None:
         ("apache", "2.4.71", "openssl", "3.5.9"),
     ]
     assert "Confirm that mod_ssl loads the same library" in found[3].note
-    assert found[0].generate_command("dk-config") == (
-        "dk-config generate --server nginx --server-version 1.31.10 "
+    assert found[0].generate_command("pqtk-config") == (
+        "pqtk-config generate --server nginx --server-version 1.31.10 "
         "--tls-lib openssl --tls-lib-version 3.5.9 --profile compat"
     )
 

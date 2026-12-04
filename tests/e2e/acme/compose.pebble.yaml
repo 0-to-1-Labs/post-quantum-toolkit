@@ -22,7 +22,7 @@ services:
       <<: *pebble-client
     networks:
       default:
-        aliases: ["${DK_DOMAIN}"]
+        aliases: ["${PQTK_DOMAIN}"]
 
   acme-renew:
     environment:
@@ -31,4 +31,4 @@ services:
       LEGO_NO_RANDOM_SLEEP: "true"
     networks:
       default:
-        aliases: ["${DK_DOMAIN}"]
+        aliases: ["${PQTK_DOMAIN}"]

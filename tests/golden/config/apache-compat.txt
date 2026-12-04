@@ -1,4 +1,4 @@
-# dk-config 0.1.0, profile compat, data 2026-12-04.
+# pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For Apache httpd 2.4.71 with openssl 3.5.9.
 # Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
 # Put these lines in the server config, outside every <VirtualHost>.
@@ -9,4 +9,4 @@ SSLCipherSuite ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-E
 SSLHonorCipherOrder on
 WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
 WARNING: Apache httpd cannot log the negotiated group.
-VERIFY: dk-probe check <host:port> --profile compat
+VERIFY: pqtk-probe check <host:port> --profile compat

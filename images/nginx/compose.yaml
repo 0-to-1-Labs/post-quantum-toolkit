@@ -1,13 +1,13 @@
-# Example: dk-nginx in front of a sample HTTP backend.
+# Example: pqtk-nginx in front of a sample HTTP backend.
 #
 #   docker compose -f images/nginx/compose.yaml up -d
-#   docker compose -f images/nginx/compose.yaml logs dk-nginx | grep self-test
+#   docker compose -f images/nginx/compose.yaml logs pqtk-nginx | grep self-test
 #
 # The `certs` service makes a self-signed test certificate at the first start.
 # For real use, remove it and mount your own certificate and key at /certs.
 # The image pins equal images/_shared/versions.env.
 
-name: dk-nginx-example
+name: pqtk-nginx-example
 
 services:
   certs:
@@ -35,17 +35,17 @@ services:
   backend:
     image: nginx:mainline@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3
 
-  dk-nginx:
-    image: dk-nginx:dev
+  pqtk-nginx:
+    image: pqtk-nginx:dev
     build:
       context: ../..
       dockerfile: images/Dockerfile
       target: nginx
     environment:
-      DK_BACKEND: backend:80
-      DK_PROFILE: compat
+      PQTK_BACKEND: backend:80
+      PQTK_PROFILE: compat
     ports:
-      - "127.0.0.1:${DK_EXAMPLE_PORT:-8443}:8443"
+      - "127.0.0.1:${PQTK_EXAMPLE_PORT:-8443}:8443"
     volumes:
       - certs:/certs:ro
     depends_on:

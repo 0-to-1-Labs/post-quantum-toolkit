@@ -12,8 +12,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from dk_harness import Container, Harness
-from dk_harness.versions import pinned
+from pqtk_harness import Container, Harness
+from pqtk_harness.versions import pinned
 
 PORT = 2222  # the port of the linuxserver.io image
 
@@ -68,7 +68,7 @@ def test_the_client_list_in_the_data_file_is_the_real_default(
     harness: Harness, servers: dict[str, Container]
 ) -> None:
     """profiles.toml holds the default list of OpenSSH 10.3. `ssh -G` prints the real one."""
-    from dk_harness.harness import docker
+    from pqtk_harness.harness import docker
 
     out = docker("run", "--rm", "--entrypoint", "ssh", pinned(CLIENT), "-G", "x").stdout
     line = next(x for x in out.splitlines() if x.startswith("kexalgorithms "))
@@ -78,7 +78,7 @@ def test_the_client_list_in_the_data_file_is_the_real_default(
     assert real[0] == "mlkem768x25519-sha256"
     import tomllib
 
-    from dk_harness.versions import REPO_ROOT
+    from pqtk_harness.versions import REPO_ROOT
 
     data = tomllib.loads((REPO_ROOT / "profiles.toml").read_text())
     assert data["ssh"]["client_kex"] == real

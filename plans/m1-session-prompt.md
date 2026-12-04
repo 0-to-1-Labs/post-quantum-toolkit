@@ -4,7 +4,7 @@ Paste the text below into a new session in this repository.
 
 ---
 
-Build milestone M1 of the Phase 1 plan. M1 is the thinnest end-to-end path: one `dk-nginx` image, the `compat` profile, and a probe that proves the negotiated group. Stop at the M1 gate. Do not start M2.
+Build milestone M1 of the Phase 1 plan. M1 is the thinnest end-to-end path: one `pqtk-nginx` image, the `compat` profile, and a probe that proves the negotiated group. Stop at the M1 gate. Do not start M2.
 
 **Read these first, in this order:**
 
@@ -16,7 +16,7 @@ Build milestone M1 of the Phase 1 plan. M1 is the thinnest end-to-end path: one 
 **The scope is tasks M1.1 to M1.7, in that order.** Each task in the plan names its requirement IDs and the test that proves it.
 
 - Write the test before the code. For every TLS test, assert the exact negotiated group from a real handshake.
-- Use two independent clients for each group assertion: `dk-probe` and `openssl s_client` from an OpenSSL 3.5 container.
+- Use two independent clients for each group assertion: `pqtk-probe` and `openssl s_client` from an OpenSSL 3.5 container.
 - Run the `crypto-change-review` skill before you call M1.3, M1.4, M1.5, or M1.6 done.
 - If a spec is wrong or incomplete, change the spec first with the `write-spec` skill. Tell me which requirement IDs changed.
 - If a fact in the plan fails in a test, stop that task and tell me. Do not work around it.
@@ -40,10 +40,10 @@ Verify each of these again in your first test. A fact that was true on 2026-12-0
 **Out of scope for M1.** Do not build these, even if they look easy:
 
 - The `pq-only` and `classical-only` modes, the `pq-required` and `cnsa` profiles, the cipher check, certificate strength, SSH, and `--cross-check` (M2).
-- The other three images, the `DK_*` variables beyond what M1.5 needs, multi-arch builds, and signing (M3, M6).
+- The other three images, the `PQTK_*` variables beyond what M1.5 needs, multi-arch builds, and signing (M3, M6).
 - The generator, the monitor, the release workflows, and the FIPS variant.
 
-Design the M1 code so M2 can add these with no rewrite. Keep every `dk-` name behind one constant per language; the name is a placeholder.
+Design the M1 code so M2 can add these with no rewrite. Keep every `pqtk-` name behind one constant per language; the name is a placeholder.
 
 **Environment.**
 

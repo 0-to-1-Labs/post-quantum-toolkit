@@ -23,7 +23,7 @@ Most host and user keys are Ed25519 or ECDSA P-256. If 256-bit curves are weak, 
 
 - SSH implementations other than OpenSSH in version 1 (Dropbear, libssh, and network devices come later).
 - A certificate authority product. The tool works with one if present.
-- A new audit engine. Use ssh-audit and `dk-probe ssh`.
+- A new audit engine. Use ssh-audit and `pqtk-probe ssh`.
 
 ## Existing work
 
@@ -37,7 +37,7 @@ Most host and user keys are Ed25519 or ECDSA P-256. If 256-bit curves are weak, 
 
 A playbook that collects, per host: OpenSSH version, effective `KexAlgorithms`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`,
 host key types and sizes, and the key types in every `authorized_keys` file.
-It runs `dk-probe ssh` from the controller as an outside check. It writes a fleet report.
+It runs `pqtk-probe ssh` from the controller as an outside check. It writes a fleet report.
 
 ### Part 2: Key exchange hardening
 
@@ -76,7 +76,7 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 - **SSH-R3** The role writes only algorithms that the installed version supports.
 - **SSH-R4** The role tests the new config on a temporary port before it applies the config.
 - **SSH-R5** An automatic revert runs if no new login succeeds within a set time (default 5 minutes).
-- **SSH-R6** After hardening, `dk-probe ssh` shows a hybrid algorithm as the predicted negotiation.
+- **SSH-R6** After hardening, `pqtk-probe ssh` shows a hybrid algorithm as the predicted negotiation.
 - **SSH-R7** Host key rotation keeps old and new keys valid together for a configurable window.
 - **SSH-R8** The inventory lists every user key with type, size, file, owner, and last use when known.
 - **SSH-R9** The target key type is one variable, with a documented default and reason.
@@ -96,7 +96,7 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 
 - Molecule scenarios across OpenSSH 8.9, 9.6, 9.9, and 10.x containers.
 - A forced-lockout scenario proves the automatic revert.
-- Each scenario asserts the result with `dk-probe ssh` and with a real `ssh -vv` client.
+- Each scenario asserts the result with `pqtk-probe ssh` and with a real `ssh -vv` client.
 
 ## Upstream plan
 

@@ -1,6 +1,6 @@
 """M2.12: `check --cross-check` (PRB-R15, PRB-R16).
 
-The probe runs from the dk-nginx image, which holds the probe and the OpenSSL
+The probe runs from the pqtk-nginx image, which holds the probe and the OpenSSL
 3.5 CLI. The servers are `openssl s_server`.
 """
 
@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from dk_harness import Container, Harness
+from pqtk_harness import Container, Harness
 
 PORT = 4433
 

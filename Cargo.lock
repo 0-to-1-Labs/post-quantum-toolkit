@@ -206,37 +206,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dk-probe"
-version = "0.1.0"
-dependencies = [
- "clap",
- "dk-probe-core",
- "dk-profiles",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "dk-probe-core"
-version = "0.1.0"
-dependencies = [
- "dk-profiles",
- "rustls",
- "rustls-native-certs",
- "serde",
- "serde_json",
- "x509-cert",
-]
-
-[[package]]
-name = "dk-profiles"
-version = "0.1.0"
-dependencies = [
- "serde",
- "toml",
-]
-
-[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -367,6 +336,37 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "pqtk-probe"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "pqtk-probe-core",
+ "pqtk-profiles",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pqtk-probe-core"
+version = "0.1.0"
+dependencies = [
+ "pqtk-profiles",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "x509-cert",
+]
+
+[[package]]
+name = "pqtk-profiles"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml",
+]
 
 [[package]]
 name = "proc-macro2"

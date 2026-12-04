@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from jsonschema import ValidationError
 
-from dk_harness.schema import PROBE_SCHEMA, validate_probe_result
+from pqtk_harness.schema import PROBE_SCHEMA, validate_probe_result
 
 
 def tls_result() -> dict[str, Any]:

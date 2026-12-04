@@ -10,7 +10,7 @@ Read the *negotiated* value. A server's *supported* list proves nothing about wh
 
 ## TLS
 
-Use `dk-probe` when it exists (spec 11). Until then, use the commands below.
+Use `pqtk-probe` when it exists (spec 11). Until then, use the commands below.
 You need a client built on OpenSSL 3.5 or later. Check with `openssl version`. If the local OpenSSL is older, run the client in a container that has 3.5+.
 
 ### Three checks

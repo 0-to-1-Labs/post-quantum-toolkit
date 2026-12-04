@@ -1,5 +1,5 @@
 #!/bin/sh
-# dk-caddy entrypoint. The startup sequence is in dk-lib.sh.
+# pqtk-caddy entrypoint. The startup sequence is in pqtk-lib.sh.
 set -eu
 
 SERVER=caddy
@@ -12,7 +12,7 @@ RELOAD_SIGNAL=
 UNIX_PREFIX=unix/
 # Caddy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3, and no setting changes that.
 CHECK_FLAGS=--allow-aes128-tls13
-# Caddy has its own ACME client (DK_ACME=on).
+# Caddy has its own ACME client (PQTK_ACME=on).
 ACME=yes
 
 # A config file with the name *.json is native JSON. Every other file is a Caddyfile.
@@ -41,6 +41,6 @@ proxy_version() { caddy version | sed 's/^v\([0-9.]*\).*/Caddy \1/'; }
 # Caddy uses the TLS code of the Go standard library.
 tls_lib_version() { caddy build-info | sed -n 's/^go[[:space:]]*go\([0-9.]*\).*/Go \1 crypto\/tls/p' | head -n 1; }
 
-# shellcheck source=images/_shared/dk-lib.sh
-. /usr/share/dk/dk-lib.sh
-dk_main
+# shellcheck source=images/_shared/pqtk-lib.sh
+. /usr/share/pqtk/pqtk-lib.sh
+pqtk_main

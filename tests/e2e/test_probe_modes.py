@@ -12,7 +12,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from dk_harness import Container, Harness
+from pqtk_harness import Container, Harness
 
 PORT = 4433
 

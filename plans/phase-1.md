@@ -25,10 +25,10 @@ Eight findings shape this plan. Each one came from a real handshake or a source 
 | Registry | GHCR and Docker Hub | User, 2026-12-02 |
 | TLS library for nginx and HAProxy | OpenSSL, from the official images | User |
 | FIPS variant | In version 1, as the last milestone | User |
-| Names | `dk-` placeholder; one rename task before the first public release | User |
+| Names | `pqtk-` (Post Quantum Toolkit). Decided by the user on 2026-12-04; before that date the prefix was `dk-`. The rename is done. | User |
 | License | Apache-2.0 | User, 2026-12-03 |
 | FIPS group rule | `SecP256r1MLKEM768` first, if `X25519MLKEM768` is not available in FIPS mode | User, 2026-12-03 |
-| ACME for `dk-nginx` | A documented sidecar; no module | User, 2026-12-03 |
+| ACME for `pqtk-nginx` | A documented sidecar; no module | User, 2026-12-03 |
 | Probe gap for `secp521r1` and finite-field groups | `not_tested` list in every result, and an optional `--cross-check` through local `openssl` | User, 2026-12-03 |
 | Monitor extras | Certificate signature class and Zeek passive mode, both in version 1 | User, 2026-12-03 |
 | Packages | GitHub Releases and a Homebrew tap. No crates.io or PyPI until the name is final. | User, 2026-12-03 |
@@ -49,11 +49,11 @@ Eight findings shape this plan. Each one came from a real handshake or a source 
 | PRB-R13 | New: the probe tests hybrid preference with a classical-only key share. |
 | PRB-R14 | New: `check --profile cnsa` never passes a group that the probe cannot offer. |
 | IMG-R2 | Note added: proven for the four official images. |
-| IMG-R5 | Exception added for `dk-caddy` until UG-1 closes. |
+| IMG-R5 | Exception added for `pqtk-caddy` until UG-1 closes. |
 | IMG-R10 | Now names both registries. |
 | IMG-R18 | New: hybrid preference under `compat`. |
 | IMG-R19 | New: an image that cannot apply a profile exits non-zero before it listens. |
-| IMG-R20 | New: FIPS variant for `dk-nginx` and `dk-haproxy`. |
+| IMG-R20 | New: FIPS variant for `pqtk-nginx` and `pqtk-haproxy`. |
 | GEN-R13 | New: fragments keep profile tiers on OpenSSL-based servers. |
 | GEN-R14 | New: omit unsupported groups with a warning; refuse when the hybrid tier is empty. |
 | MON-R2 | Caddy deferred until UG-1 closes. |
@@ -61,18 +61,18 @@ Eight findings shape this plan. Each one came from a real handshake or a source 
 | MON-R15 | New: a line with no group counts as `unknown`, never as hybrid. |
 | PRB-R15, PRB-R16 | New (2026-12-03): `--cross-check` through local `openssl`; a `not_tested` list in every `check` result. |
 | IMG-R20 | Changed (2026-12-03): the FIPS variant can negotiate `SecP256r1MLKEM768` in place of `X25519MLKEM768`. |
-| IMG-R21 | New (2026-12-03): ACME sidecar example for `dk-nginx`. |
+| IMG-R21 | New (2026-12-03): ACME sidecar example for `pqtk-nginx`. |
 | GEN-R10 | Changed (2026-12-03): exception for `detect --ssh`. |
 | GEN-R15, GEN-R16 | New (2026-12-03): full config output for Envoy and Traefik; `detect --ssh`. |
 | MON-R16, MON-R17 | New (2026-12-03): certificate signature class; Zeek `ssl.log` input. |
 | PRB-R17, PRB-R18 | New (2026-12-03): AES-128 check; certificate key, size, and strength. |
-| PRB-R19 | New (M1, 2026-12-03): `dk-probe profile` prints the group list of a profile for a server config. |
-| IMG-R24, IMG-R25 | New (M1, 2026-12-03): stdout carries JSON log lines only; `DK_FALLBACK_GROUPS` cannot change the hybrid tier. |
+| PRB-R19 | New (M1, 2026-12-03): `pqtk-probe profile` prints the group list of a profile for a server config. |
+| IMG-R24, IMG-R25 | New (M1, 2026-12-03): stdout carries JSON log lines only; `PQTK_FALLBACK_GROUPS` cannot change the hybrid tier. |
 | IMG-R22, IMG-R23 | New (2026-12-03): cipher policy in the images; plain-word limits at startup. |
 | GEN-R17 | New (2026-12-03): cipher list in fragments, with a warning where a server has no setting. |
 | MON-R18 | New (2026-12-03): exposure report per service. |
 | GDE-R1, GDE-R7 | Changed (2026-12-03): ten guide pages; `EXPECTED` only for an `interim` certificate. Phase 3. |
-| GDE-R13, GDE-R14 | New (2026-12-03): rotation runbook; cipher and certificate strength in `dk-check`. Phase 3. |
+| GDE-R13, GDE-R14 | New (2026-12-03): rotation runbook; cipher and certificate strength in `pqtk-check`. Phase 3. |
 | VPN-R1 to VPN-R10 | New spec 12 (2026-12-03). Phase 2. No fact in it is verified. |
 
 `00-context.md` section 6 also changed: a profile is now an ordered list of tiers, a server omits a group it does not support, and each profile has a cipher list.
@@ -86,18 +86,18 @@ support.toml                  Server support matrix (spec 02 data).
 schemas/probe-result.v1.json  JSON Schema for probe output (PRB-R5).
 schemas/access-log.v1.json    JSON Schema for the image log line.
 crates/
-  dk-probe-core/              Library: handshake logic, result types, profile check.
-  dk-probe/                   CLI.
-  dk-profiles/                Library: reads profiles.toml; class and alias lookup. Probe and monitor share it.
-  dk-monitor/                 CLI and service.
+  pqtk-probe-core/              Library: handshake logic, result types, profile check.
+  pqtk-probe/                   CLI.
+  pqtk-profiles/                Library: reads profiles.toml; class and alias lookup. Probe and monitor share it.
+  pqtk-monitor/                 CLI and service.
 python/
-  dk_config/                  Generator package and CLI.
-  dk_harness/                 Test harness: start a server container, run the probe, assert the group.
+  pqtk_config/                  Generator package and CLI.
+  pqtk_harness/                 Test harness: start a server container, run the probe, assert the group.
 images/
   nginx/ haproxy/ caddy/ envoy/   One directory each: Dockerfile, entrypoint, templates, compose example, README.
   _shared/                    Entrypoint library and the versions lockfile.
 tests/
-  e2e/                        pytest suites that use dk_harness.
+  e2e/                        pytest suites that use pqtk_harness.
   fixtures/logs/              Real sample log lines per proxy.
 docs/                         User guides.
 plans/                        This plan and the roadmap.
@@ -124,25 +124,25 @@ M0.1 is done (2026-12-03). The result is in `plans/m1-report.md`.
 
 ### M1. Thin path: one image, one profile, one proof
 
-Goal: prove the core idea. `dk-nginx` under `compat`, and a probe that proves the negotiated group.
+Goal: prove the core idea. `pqtk-nginx` under `compat`, and a probe that proves the negotiated group.
 
 | Task | Covers | Test that proves it |
 |---|---|---|
 | M1.1 Create the Cargo workspace, the `uv` project, `profiles.toml` with `compat` only, the Apache-2.0 `LICENSE` file, and a CI job for lint and unit tests. | — | CI is green on an empty change. |
-| M1.2 `dk_harness`: start a container on a private network with a per-run certificate; expose `probe()` and `openssl_client()` helpers. | — | A harness self-test starts the official `nginx` image and reads `X25519MLKEM768` with `openssl s_client`. It handles both output formats (`00-context.md` 4.2.3). |
-| M1.3 `dk-probe tls <target> --json`, `default` mode only. Output: `tls_version`, `negotiated_group`, `group_class`, `cipher_suite`, `ok`, `error`. | PRB-R1, PRB-R10, PRB-R11 | e2e: against `openssl s_server -groups X25519MLKEM768/secp384r1`, assert `negotiated_group == "X25519MLKEM768"`. Against `-groups secp384r1`, assert `secp384r1` and class `classical`. A black-hole target returns exit 2 within the timeout. `#![forbid(unsafe_code)]` compiles. |
-| M1.4 `dk-probe check --profile compat`, minimal: fail when `default` mode negotiates a classical group. | PRB-R7 | e2e: exit 0 against the hybrid server, exit 1 against the classical server. |
+| M1.2 `pqtk_harness`: start a container on a private network with a per-run certificate; expose `probe()` and `openssl_client()` helpers. | — | A harness self-test starts the official `nginx` image and reads `X25519MLKEM768` with `openssl s_client`. It handles both output formats (`00-context.md` 4.2.3). |
+| M1.3 `pqtk-probe tls <target> --json`, `default` mode only. Output: `tls_version`, `negotiated_group`, `group_class`, `cipher_suite`, `ok`, `error`. | PRB-R1, PRB-R10, PRB-R11 | e2e: against `openssl s_server -groups X25519MLKEM768/secp384r1`, assert `negotiated_group == "X25519MLKEM768"`. Against `-groups secp384r1`, assert `secp384r1` and class `classical`. A black-hole target returns exit 2 within the timeout. `#![forbid(unsafe_code)]` compiles. |
+| M1.4 `pqtk-probe check --profile compat`, minimal: fail when `default` mode negotiates a classical group. | PRB-R7 | e2e: exit 0 against the hybrid server, exit 1 against the classical server. |
 | M1.5 `images/nginx`: Dockerfile on `nginx:mainline@sha256:…`, entrypoint that renders the `compat` config with the tuple separator, runs `nginx -t`, starts nginx, runs the self-test, and prints the status line. JSON access log. | IMG-R1, IMG-R2, IMG-R4, IMG-R5, IMG-R7, IMG-R9 (base digest), IMG-R18 | e2e: probe reads `X25519MLKEM768`; `openssl s_client` agrees; a request returns 200 from the sample backend; the log line has `tls_group: "X25519MLKEM768"`. `s_client -groups secp384r1:X25519MLKEM768` still gets the hybrid group. `docker inspect` shows a non-root user. |
-| M1.6 Fail-closed test: start the image with a broken group list (`DK_FALLBACK_GROUPS` that removes all hybrid groups through a test override). | IMG-R4 | The container exits non-zero and prints the reason. |
-| M1.7 Compose example: `dk-nginx` in front of a sample HTTP backend. | IMG-R14 | The M1 demo below, in CI. |
+| M1.6 Fail-closed test: start the image with a broken group list (`PQTK_FALLBACK_GROUPS` that removes all hybrid groups through a test override). | IMG-R4 | The container exits non-zero and prints the reason. |
+| M1.7 Compose example: `pqtk-nginx` in front of a sample HTTP backend. | IMG-R14 | The M1 demo below, in CI. |
 
 **Demo:**
 ```
 docker compose -f images/nginx/compose.yaml up -d
-docker compose logs dk-nginx | grep 'self-test'        # one line: versions, profile, X25519MLKEM768
-cargo run -p dk-probe -- tls localhost:8443 --json     # "negotiated_group": "X25519MLKEM768"
+docker compose logs pqtk-nginx | grep 'self-test'        # one line: versions, profile, X25519MLKEM768
+cargo run -p pqtk-probe -- tls localhost:8443 --json     # "negotiated_group": "X25519MLKEM768"
 openssl s_client -connect localhost:8443 -brief </dev/null 2>&1 | grep 'Negotiated TLS1.3 group'
-curl -k https://localhost:8443/ && docker compose logs dk-nginx | tail -1   # JSON line with tls_group
+curl -k https://localhost:8443/ && docker compose logs pqtk-nginx | tail -1   # JSON line with tls_group
 ```
 
 **Gate:** stop here for your review before the plan widens.
@@ -151,7 +151,7 @@ curl -k https://localhost:8443/ && docker compose logs dk-nginx | tail -1   # JS
 
 | Task | Covers | Test that proves it |
 |---|---|---|
-| M2.1 `dk-profiles` crate; `profiles.toml` with three profiles, tiers, classes, aliases. | PRB (class mapping), MON-R14 (data) | Unit: every group in every profile has a class. Alias lookup maps `P-384`, `SECP384R1`, `secp384r1` to one name. |
+| M2.1 `pqtk-profiles` crate; `profiles.toml` with three profiles, tiers, classes, aliases. | PRB (class mapping), MON-R14 (data) | Unit: every group in every profile has a class. Alias lookup maps `P-384`, `SECP384R1`, `secp384r1` to one name. |
 | M2.2 Modes `pq-only` and `classical-only`. | PRB-R2 | e2e matrix against three `s_server` configs (hybrid-only, classical-only, mixed): assert the exact group or the exact failure per mode. Nine cells. |
 | M2.3 Preference test: a second handshake that sends a classical key share only. Report `hello_retry`. | PRB-R13 | e2e: against `X25519MLKEM768:secp384r1` (colon) the probe reports "server does not prefer hybrid". Against the `/` form it reports hybrid after a retry. |
 | M2.4 Leaf certificate: signature algorithm, key class, own OID table that includes ML-DSA. | PRB-R3 | e2e: ECDSA P-384 certificate gives `ecdsa-with-SHA384`, `classical`. An ML-DSA-65 certificate from OpenSSL 3.5 gives `ML-DSA-65`, `pq`. |
@@ -168,34 +168,34 @@ curl -k https://localhost:8443/ && docker compose logs dk-nginx | tail -1   # JS
 
 **Demo:**
 ```
-dk-probe check localhost:8443 --profile compat --json | jq .      # exit 0
-dk-probe tls cloudflare.com:443 --mode classical-only             # shows what a classical client gets
-dk-probe ssh github.com:22
+pqtk-probe check localhost:8443 --profile compat --json | jq .      # exit 0
+pqtk-probe tls cloudflare.com:443 --mode classical-only             # shows what a classical client gets
+pqtk-probe ssh github.com:22
 ```
 
 ### M3. Images, complete
 
 | Task | Covers | Test that proves it |
 |---|---|---|
-| M3.1 Shared entrypoint: all `DK_*` variables, profile rendering from `profiles.toml`, refusal when a profile cannot apply. | IMG-R6, IMG-R19 | e2e per image: each variable changes the rendered config as specified. `DK_PROFILE=cnsa` on `dk-caddy` exits non-zero before the port opens. |
-| M3.2 `dk-nginx`: all three profiles, mainline and stable. | IMG-R2, IMG-R3 | Profile matrix (section 6). |
-| M3.3 `dk-haproxy` on `haproxy:3.3` and `haproxy:lts`. Log through `%[ssl_fc_curve]`. | IMG-R1 to R7, IMG-R18 | Profile matrix. The log value is upper case and the alias table maps it. |
-| M3.4 `dk-envoy`: explicit `ecdh_curves`; `%DOWNSTREAM_TLS_GROUP%` in the log. Verify `MLKEM1024` on Envoy first. | IMG-R1 to R7, IMG-R19 | Profile matrix for `compat` and `pq-required`. A test proves that the image never starts Envoy with an empty `ecdh_curves`. |
-| M3.5 `dk-caddy`: `curves x25519mlkem768`; log line with `tls_group: null`; README states the limit. | IMG-R1 to R4, R6, R7, IMG-R5 (exception) | Profile matrix for `compat` and `pq-required`. |
-| M3.6 Backend hop: `DK_BACKEND_TLS=on|verify` offers the hybrid groups to the backend. | Design "Backend hop" | e2e: a `dk-nginx` backend logs `X25519MLKEM768` for the proxy's connection. `verify` fails on an untrusted backend certificate. |
+| M3.1 Shared entrypoint: all `PQTK_*` variables, profile rendering from `profiles.toml`, refusal when a profile cannot apply. | IMG-R6, IMG-R19 | e2e per image: each variable changes the rendered config as specified. `PQTK_PROFILE=cnsa` on `pqtk-caddy` exits non-zero before the port opens. |
+| M3.2 `pqtk-nginx`: all three profiles, mainline and stable. | IMG-R2, IMG-R3 | Profile matrix (section 6). |
+| M3.3 `pqtk-haproxy` on `haproxy:3.3` and `haproxy:lts`. Log through `%[ssl_fc_curve]`. | IMG-R1 to R7, IMG-R18 | Profile matrix. The log value is upper case and the alias table maps it. |
+| M3.4 `pqtk-envoy`: explicit `ecdh_curves`; `%DOWNSTREAM_TLS_GROUP%` in the log. Verify `MLKEM1024` on Envoy first. | IMG-R1 to R7, IMG-R19 | Profile matrix for `compat` and `pq-required`. A test proves that the image never starts Envoy with an empty `ecdh_curves`. |
+| M3.5 `pqtk-caddy`: `curves x25519mlkem768`; log line with `tls_group: null`; README states the limit. | IMG-R1 to R4, R6, R7, IMG-R5 (exception) | Profile matrix for `compat` and `pq-required`. |
+| M3.6 Backend hop: `PQTK_BACKEND_TLS=on|verify` offers the hybrid groups to the backend. | Design "Backend hop" | e2e: a `pqtk-nginx` backend logs `X25519MLKEM768` for the proxy's connection. `verify` fails on an untrusted backend certificate. |
 | M3.7 User-mounted native config: the self-test still runs. | Design | e2e: a mounted classical-only config makes the container exit non-zero. |
 | M3.8 Multi-arch build: `linux/amd64` and `linux/arm64`. | IMG-R8 | The full profile matrix runs on both architectures (native runners, no emulation). This closes the "amd64 not tested" fact. |
 | M3.9 Reload without dropped connections, nginx and HAProxy. | IMG-R13 | e2e: a client loop of 500 requests runs during `SIGHUP`/reload; zero errors; the probe passes after it. |
-| M3.10 Stream mode for nginx and HAProxy (`DK_MODE=tcp`). | IMG-R17 | e2e: a TCP echo backend behind TLS; the probe passes; the log line carries the group. |
-| M3.11 Metrics on port 9145 (`DK_METRICS=on`). | Design | e2e: the endpoint answers; default is off. |
+| M3.10 Stream mode for nginx and HAProxy (`PQTK_MODE=tcp`). | IMG-R17 | e2e: a TCP echo backend behind TLS; the probe passes; the log line carries the group. |
+| M3.11 Metrics on port 9145 (`PQTK_METRICS=on`). | Design | e2e: the endpoint answers; default is off. |
 | M3.12 README per image with the five known limits and the session-ticket note; Compose example per image. | IMG-R14, IMG-R15 | A CI check finds each limit sentence in each README. Each Compose example passes the M1-style test. |
 | M3.13 Security checks: no secrets in layers, TLS 1.0 and 1.1 off. | IMG security reqs | An OpenSSL 1.1.1 client container offers TLS 1.0 and 1.1 and fails. (An OpenSSL 3.5 client cannot make this test.) A layer scan finds no key file. |
-| M3.16 Cipher policy in every image, from `profiles.toml`. `dk-caddy` and `dk-envoy` run the self-test with `--allow-aes128-tls13`. | IMG-R22 | Profile matrix rows "AES-128-only client". On `dk-nginx` and `dk-haproxy`: failure in TLS 1.3 and TLS 1.2. On `dk-caddy` and `dk-envoy`: failure in TLS 1.2; success in TLS 1.3, and the startup output names the limit. |
-| M3.17 Startup limit lines; `service` field in the log line (`DK_SERVICE`). | IMG-R23 | e2e: `compat` prints the fallback line; `pq-required` does not. An RSA 2048 certificate prints the weak-certificate line. The log line validates against `schemas/access-log.v1.json`. |
-| M3.15 ACME sidecar Compose example for `dk-nginx`. First choose the client (spec 01, open question 1). | IMG-R21 | e2e against a local ACME test server (Pebble) in Compose: the sidecar obtains a certificate, nginx reloads, and the probe passes with `--verify-cert` against the test root. |
+| M3.16 Cipher policy in every image, from `profiles.toml`. `pqtk-caddy` and `pqtk-envoy` run the self-test with `--allow-aes128-tls13`. | IMG-R22 | Profile matrix rows "AES-128-only client". On `pqtk-nginx` and `pqtk-haproxy`: failure in TLS 1.3 and TLS 1.2. On `pqtk-caddy` and `pqtk-envoy`: failure in TLS 1.2; success in TLS 1.3, and the startup output names the limit. |
+| M3.17 Startup limit lines; `service` field in the log line (`PQTK_SERVICE`). | IMG-R23 | e2e: `compat` prints the fallback line; `pq-required` does not. An RSA 2048 certificate prints the weak-certificate line. The log line validates against `schemas/access-log.v1.json`. |
+| M3.15 ACME sidecar Compose example for `pqtk-nginx`. First choose the client (spec 01, open question 1). | IMG-R21 | e2e against a local ACME test server (Pebble) in Compose: the sidecar obtains a certificate, nginx reloads, and the probe passes with `--verify-cert` against the test root. |
 | M3.14 Load test: handshake rate with and without hybrid groups. | Validation | A script publishes numbers to `docs/`. Not a pass/fail gate. |
 
-**Demo:** `docker compose up` for each of the four images, then `dk-probe check` under each profile, then a classical-only `openssl s_client` that fails under `pq-required`.
+**Demo:** `docker compose up` for each of the four images, then `pqtk-probe check` under each profile, then a classical-only `openssl s_client` that fails under `pq-required`.
 
 ### M4. Config generator
 
@@ -205,18 +205,18 @@ dk-probe ssh github.com:22
 | M4.2 Version-range logic; refusal with the minimum version; "not verified" for a version below the tested range. | GEN-R2 | Unit tests for ranges. `nginx` + `openssl 3.0.13` returns a refusal that names `>=3.5`. |
 | M4.3 `generate()` library API and fragment renderers per server; tier separator; omission warning; `--format full` for Envoy and Traefik; the cipher list, with a warning where a server has no TLS 1.3 setting. First test the cipher directives for Apache httpd and Traefik. | GEN-R1, GEN-R12, GEN-R13, GEN-R14, GEN-R15, GEN-R17, GEN-R9 | Golden files: 6 servers × 3 profiles, with refusals where a server cannot apply a profile. Never TLS 1.0 or 1.1 in any output (a property test). |
 | M4.4 CLI: `generate`, `matrix`, `explain`; `--format json`; warnings (fallback present, entry older than 90 days); the verify command in the output. | GEN-R4, GEN-R8 | CLI tests. A frozen-clock test for the 90-day warning. JSON validates against a schema. |
-| M4.5 **The real test.** For each matrix entry: load the fragment into the server container, run the server's config check, then `dk-probe check`. For Envoy and Traefik, also start the server from the `--format full` output alone. The probe's AES-128 check runs on every entry. | GEN-R6, GEN-R7, GEN-R13, GEN-R15, GEN-R17 | CI matrix. An entry with no passing job fails the release. Includes the classical-key-share case for nginx, HAProxy, and Apache. |
+| M4.5 **The real test.** For each matrix entry: load the fragment into the server container, run the server's config check, then `pqtk-probe check`. For Envoy and Traefik, also start the server from the `--format full` output alone. The probe's AES-128 check runs on every entry. | GEN-R6, GEN-R7, GEN-R13, GEN-R15, GEN-R17 | CI matrix. An entry with no passing job fails the release. Includes the classical-key-share case for nginx, HAProxy, and Apache. |
 | M4.6 `detect` for nginx, HAProxy, Caddy, Apache. | GEN-R5 | e2e: run `detect` inside each official image; compare with the known versions. |
 | M4.7 No network at run time. | GEN-R10 | The test suite runs with sockets disabled (`pytest-socket`), except the `detect --ssh` tests. `mypy --strict` and `ruff` pass. |
 | M4.11 `detect --ssh user@host` through the system `ssh` client. | GEN-R16 | e2e: an OpenSSH server container with nginx installed; `detect --ssh` returns the same versions as a local `detect`. A host value that starts with `-` is refused. The test confirms that the tool writes no credential and no `known_hosts` entry of its own. |
 | M4.8 Resolve the two open facts: nginx `ssl_ecdh_curve` in a non-default `server` block, and Traefik named TLS options. | GEN open questions 3, 4 | A handshake test for each; record the result in `00-context.md`. |
-| M4.9 The images render their config through `dk_config` data. | IMG/GEN shared data | One source for directives: the image templates and `support.toml` cannot disagree (a CI comparison test). |
+| M4.9 The images render their config through `pqtk_config` data. | IMG/GEN shared data | One source for directives: the image templates and `support.toml` cannot disagree (a CI comparison test). |
 | M4.10 Static matrix page in `docs/` (pre-rendered; no Pyodide). | Design "Web form" | The page builds from `support.toml` in CI. |
 
 **Demo:**
 ```
-uvx --from ./python dk-config generate --server haproxy --server-version 3.4.9 --tls-lib openssl --tls-lib-version 3.5.9 --profile pq-required
-uvx --from ./python dk-config generate --server nginx --server-version 1.24.0 --tls-lib openssl --tls-lib-version 3.0.13 --profile compat   # refuses, names the minimum
+uvx --from ./python pqtk-config generate --server haproxy --server-version 3.4.9 --tls-lib openssl --tls-lib-version 3.5.9 --profile pq-required
+uvx --from ./python pqtk-config generate --server nginx --server-version 1.24.0 --tls-lib openssl --tls-lib-version 3.0.13 --profile compat   # refuses, names the minimum
 ```
 
 ### M5. Fallback monitor
@@ -229,34 +229,34 @@ uvx --from ./python dk-config generate --server nginx --server-version 1.24.0 --
 | M5.4 SQLite store with daily roll-ups; file tail with rotation handling. | MON-R8 | e2e: write 100,000 lines across three rotations (rename and copy-truncate); the count is exact. |
 | M5.5 Prometheus endpoint on localhost; bounded labels; top-N gauge. | MON-R3, MON-R4 | Unit: one million distinct clients produce at most N series. The endpoint binds 127.0.0.1 by default. |
 | M5.6 `report` with table, JSON, CSV; readiness verdict with threshold and window. | MON-R5, MON-R6, MON-R13 | Unit with a fixed data set: verdict flips at the threshold and at the window edge. |
-| M5.7 Replay test: drive a known mix of handshakes with `dk-probe` at `dk-nginx`; assert the report. | Validation | e2e: 70 hybrid, 30 classical → the report shows 70% and 30%. |
+| M5.7 Replay test: drive a known mix of handshakes with `pqtk-probe` at `pqtk-nginx`; assert the report. | Validation | e2e: 70 hybrid, 30 classical → the report shows 70% and 30%. |
 | M5.8 Throughput benchmark. | MON-R9 | Bench: ≥ 50,000 lines per second on one core on the CI runner. A regression gate at 40,000. |
 | M5.9 Run modes: sidecar container, systemd unit file, one-shot batch. | MON-R12 | e2e: the sidecar reads a shared log volume in the Compose example. Batch mode on a file prints a report. |
-| M5.11 Certificate signature class. First verify the log field per proxy; the fallback is a static value that the image entrypoint reads from its own certificate. Add `tls_cert_sig` to the image log line and to `schemas/access-log.v1.json`. | MON-R16 | e2e: `dk-nginx` with an ECDSA certificate reports 100% `classical`; with an ML-DSA-65 certificate it reports 100% `pq`. A stock log with no field reports "not available". |
-| M5.13 `exposure` report per service: first and last classical handshake, count, share, weakest cipher; table, JSON, CSV; the data start date and the "earlier traffic is unknown" line. | MON-R18 | Unit with a fixed data set of three services. e2e: two `dk-nginx` services with different `DK_SERVICE` values, one with classical traffic; the report lists exactly that one, with the right dates. The limit line is in every output format. |
-| M5.12 Zeek passive mode. First verify the `ssl.log` group field and its names on a current Zeek release, with a real capture of a hybrid handshake against `dk-nginx`. Then write the parser (JSON and TSV). | MON-R17 | Unit tests with the captured `ssl.log` lines. e2e: Zeek in a container watches the replay test from M5.7; the Zeek-based report equals the proxy-log report. A fuzz target. |
+| M5.11 Certificate signature class. First verify the log field per proxy; the fallback is a static value that the image entrypoint reads from its own certificate. Add `tls_cert_sig` to the image log line and to `schemas/access-log.v1.json`. | MON-R16 | e2e: `pqtk-nginx` with an ECDSA certificate reports 100% `classical`; with an ML-DSA-65 certificate it reports 100% `pq`. A stock log with no field reports "not available". |
+| M5.13 `exposure` report per service: first and last classical handshake, count, share, weakest cipher; table, JSON, CSV; the data start date and the "earlier traffic is unknown" line. | MON-R18 | Unit with a fixed data set of three services. e2e: two `pqtk-nginx` services with different `PQTK_SERVICE` values, one with classical traffic; the report lists exactly that one, with the right dates. The limit line is in every output format. |
+| M5.12 Zeek passive mode. First verify the `ssl.log` group field and its names on a current Zeek release, with a real capture of a hybrid handshake against `pqtk-nginx`. Then write the parser (JSON and TSV). | MON-R17 | Unit tests with the captured `ssl.log` lines. e2e: Zeek in a container watches the replay test from M5.7; the Zeek-based report equals the proxy-log report. A fuzz target. |
 | M5.10 Vector and Fluent Bit recipes; Grafana dashboard JSON and alert rules. | MON-R11 | e2e: each recipe counts the same replay data set and matches the monitor's totals. The dashboard JSON passes a lint. |
 
 **Demo:**
 ```
 docker compose -f images/nginx/compose.monitor.yaml up -d
 ./tests/e2e/mix.sh 70 30            # 70 hybrid and 30 classical handshakes
-dk-monitor report --since 1h        # shares, top classical clients, verdict "not ready"
-curl -s localhost:9145/metrics | grep dk_tls_handshakes_total
+pqtk-monitor report --since 1h        # shares, top classical clients, verdict "not ready"
+curl -s localhost:9145/metrics | grep pqtk_tls_handshakes_total
 ```
 
 ### M6. Release, signing, and automation
 
 | Task | Covers | Test that proves it |
 |---|---|---|
-| M6.1 Release workflow for images (section 8). Tags `<proxy>-<tls-lib>-dk<n>`. No `latest`. | IMG-R10, IMG-R16 | A release to a test namespace; `cosign verify` and `cosign verify-attestation` pass for both registries; the digests match. |
-| M6.2 Release workflow for the probe and the monitor binaries, and the Python package. A Homebrew tap repository with formulas for `dk-probe` and `dk-monitor`; each formula pins the release URL and its SHA-256. | Hard rule 7 | `cosign verify-blob` passes on each binary; `gh attestation verify` passes. `brew install` from the tap on macOS arm64 gives a binary with the released checksum. |
+| M6.1 Release workflow for images (section 8). Tags `<proxy>-<tls-lib>-pqtk<n>`. No `latest`. | IMG-R10, IMG-R16 | A release to a test namespace; `cosign verify` and `cosign verify-attestation` pass for both registries; the digests match. |
+| M6.2 Release workflow for the probe and the monitor binaries, and the Python package. A Homebrew tap repository with formulas for `pqtk-probe` and `pqtk-monitor`; each formula pins the release URL and its SHA-256. | Hard rule 7 | `cosign verify-blob` passes on each binary; `gh attestation verify` passes. `brew install` from the tap on macOS arm64 gives a binary with the released checksum. |
 | M6.3 Update automation: Renovate with digest pinning for base images, crates, and Python; a scheduled job that opens a rebuild pull request on a new upstream tag. | IMG-R9, IMG-R11 | A dry run against a stale pin opens a pull request. The schedule runs every 6 hours. |
 | M6.4 Security-fix runbook and a rehearsal. | IMG-R12 | A timed drill from "upstream fix tagged" to "signed image in both registries". Record the time. |
 | M6.5 Scheduled re-test of every `support.toml` entry against current upstream releases; open an issue on a change. | GEN-R11 | A forced failure opens an issue in a test repository. |
-| M6.6 Rename task: replace `dk-` if you choose a name. | Decision | `grep` finds no old name. Skip if the name stays. |
+| M6.6 Rename task. **Done 2026-12-04:** the user chose Post Quantum Toolkit; the prefix `dk-` became `pqtk-`. | Decision | `grep` finds no old name in a tracked file. |
 
-**Demo:** `cosign verify ghcr.io/<org>/dk-nginx:<tag>` and the same for Docker Hub, then `cosign verify-blob` on a probe binary.
+**Demo:** `cosign verify ghcr.io/<org>/pqtk-nginx:<tag>` and the same for Docker Hub, then `cosign verify-blob` on a probe binary.
 
 ### M7. FIPS variant
 
@@ -266,7 +266,7 @@ This milestone starts with facts, not code. None of its facts are verified today
 |---|---|---|
 | M7.1 Verify, with the `verify-upstream-fact` skill and the NIST CMVP list: which module has a validation certificate that covers ML-KEM — the OpenSSL 3.5 FIPS provider or AWS-LC FIPS? Record the certificate numbers. **Gate: report to the user before M7.2.** | IMG open question 2 | A `P`-level entry in `00-context.md`. |
 | M7.2 Write the design into spec 01: module, build method, and the exact claim text. | IMG-R20 | Spec review. |
-| M7.3 Build `dk-nginx:…-fips` and `dk-haproxy:…-fips`. If the module is the OpenSSL FIPS provider, the base stays the official image plus provider config. If it is AWS-LC, this is a source build with verified tarballs. | IMG-R20, IMG-R9 (tarballs) | The profile matrix passes. The startup line names the module and the mode. A test proves that a non-approved group (`X25519` standalone) fails in FIPS mode. |
+| M7.3 Build `pqtk-nginx:…-fips` and `pqtk-haproxy:…-fips`. If the module is the OpenSSL FIPS provider, the base stays the official image plus provider config. If it is AWS-LC, this is a source build with verified tarballs. | IMG-R20, IMG-R9 (tarballs) | The profile matrix passes. The startup line names the module and the mode. A test proves that a non-approved group (`X25519` standalone) fails in FIPS mode. |
 | M7.4 README text: no compliance claim. | IMG-R15 | The limits check from M3.12. |
 
 Decided rule (2026-12-03): if `X25519MLKEM768` is not available in FIPS mode, the FIPS variant puts `SecP256r1MLKEM768` first. IMG-R20 permits this. M7.1 must still find out whether the case occurs.
@@ -278,7 +278,7 @@ Every image and every generator entry runs this matrix. "—" means the image mu
 
 | Check | `compat` | `pq-required` | `cnsa` |
 |---|---|---|---|
-| `dk-probe check` | pass | pass | pass (OpenSSL images), — (Caddy, Envoy) |
+| `pqtk-probe check` | pass | pass | pass (OpenSSL images), — (Caddy, Envoy) |
 | Hybrid client (`openssl s_client`, independent) | `X25519MLKEM768` | `X25519MLKEM768` | `MLKEM1024` for a client that offers it; `SecP384r1MLKEM1024` for a client with that group only |
 | Classical-only client | `secp384r1` | handshake failure | handshake failure |
 | Classical key share, hybrid offered (IMG-R18) | `X25519MLKEM768` | `X25519MLKEM768` | n/a |
@@ -297,17 +297,17 @@ Platform: GitHub Actions. Every action is pinned by commit SHA. Workflows reques
 | Workflow | Trigger | Jobs |
 |---|---|---|
 | `lint` | every push | `cargo fmt --check`, `clippy -D warnings`, `cargo deny check`, `ruff`, `mypy --strict`, `hadolint`, `shellcheck`, data-file hash check |
-| `unit` | every push | `cargo test`, `pytest` (sockets disabled for `dk_config`) |
+| `unit` | every push | `cargo test`, `pytest` (sockets disabled for `pqtk_config`) |
 | `e2e-probe` | pull request | The `s_server` matrix; SSH containers; pqcscan cross-check |
 | `e2e-images` | pull request that touches `images/`, `profiles.toml`, or the probe | Build each image; run the profile matrix on `ubuntu-24.04` and `ubuntu-24.04-arm` runners |
-| `e2e-generator` | pull request that touches `python/` or `support.toml` | One job per matrix entry: config check, then `dk-probe check` |
-| `e2e-monitor` | pull request that touches `crates/dk-monitor` | Replay test, rotation test, benchmark gate |
+| `e2e-generator` | pull request that touches `python/` or `support.toml` | One job per matrix entry: config check, then `pqtk-probe check` |
+| `e2e-monitor` | pull request that touches `crates/pqtk-monitor` | Replay test, rotation test, benchmark gate |
 | `fuzz` | nightly | SSH parser and log parsers, 10 minutes each |
 | `retest` | scheduled, every 6 hours | Upstream release detection (IMG-R11); weekly full `support.toml` re-test (GEN-R11) |
 | `release-*` | tag | Section 8 |
 
 Rules:
-- A job that asserts a negotiated group uses two independent clients: `dk-probe` and `openssl s_client` from a pinned OpenSSL 3.5 container.
+- A job that asserts a negotiated group uses two independent clients: `pqtk-probe` and `openssl s_client` from a pinned OpenSSL 3.5 container.
 - Test certificates and keys are made per run. None are in the repository.
 - A pull request cannot merge when an e2e job for a changed data entry did not run.
 
@@ -319,18 +319,18 @@ Rules:
 3. The profile matrix runs against the built digest. A failure stops the release.
 4. The workflow pushes to GHCR. It copies the same digest to Docker Hub with `crane copy`. It does not rebuild.
 5. `cosign sign` (keyless, GitHub OIDC) signs the digest in each registry. `cosign attest` adds the SPDX SBOM.
-6. The tag is `<proxy-version>-<tls-lib-version>-dk<n>`, for example `1.31.10-openssl3.5.9-dk1`. No `latest` tag (IMG-R16). The FIPS variant adds `-fips`.
+6. The tag is `<proxy-version>-<tls-lib-version>-pqtk<n>`, for example `1.31.10-openssl3.5.9-pqtk1`. No `latest` tag (IMG-R16). The FIPS variant adds `-fips`.
 7. The release notes carry the digest, the verify commands, and the test matrix result.
 
 Docker Hub needs an organization and an access token. You must create both. The token is a repository secret with push scope only.
 
-**Binaries (`dk-probe`, `dk-monitor`).** Build the three targets on native runners. Publish to GitHub Releases with `SHA256SUMS`, a cosign keyless signature per file, and a GitHub build attestation. `Cargo.lock` is committed. `cargo deny` gates the release.
+**Binaries (`pqtk-probe`, `pqtk-monitor`).** Build the three targets on native runners. Publish to GitHub Releases with `SHA256SUMS`, a cosign keyless signature per file, and a GitHub build attestation. `Cargo.lock` is committed. `cargo deny` gates the release.
 
 **Homebrew.** A tap repository holds one formula per binary. The release workflow opens a pull request on the tap with the new URL and checksum. A tap can be renamed later; that is why it comes before crates.io.
 
-**Python (`dk-config`).** Build with `uv build` from `uv.lock`. Publish to GitHub Releases with the same signatures.
+**Python (`pqtk-config`).** Build with `uv build` from `uv.lock`. Publish to GitHub Releases with the same signatures.
 
-**Not in Phase 1:** crates.io and PyPI. A published name there is permanent, and the name is still a placeholder.
+**Not in Phase 1:** crates.io and PyPI. A published name there is permanent, and the user must confirm each published name first.
 
 **License.** Apache-2.0. Every release artifact carries the `LICENSE` file. `cargo deny` checks that each dependency license is compatible.
 
@@ -362,7 +362,7 @@ Every Phase 1 requirement appears once. "Deferred" has a reason.
 | IMG-R2 | M1.5, M3.2–M3.5 | IMG-R12 | M6.4 |
 | IMG-R3 | M3.2–M3.5 | IMG-R13 | M3.9 |
 | IMG-R4 | M1.5, M1.6 | IMG-R14 | M1.7, M3.12 |
-| IMG-R5 | M1.5, M3.3, M3.4; `dk-caddy` **deferred** until UG-1 closes | IMG-R15 | M3.12 |
+| IMG-R5 | M1.5, M3.3, M3.4; `pqtk-caddy` **deferred** until UG-1 closes | IMG-R15 | M3.12 |
 | IMG-R6 | M3.1 | IMG-R16 | M6.1 |
 | IMG-R7 | M1.5, M3.3–M3.5 | IMG-R17 | M3.10 |
 | IMG-R8 | M3.8 | IMG-R18 | M1.5, M3.3; n/a for Caddy and Envoy by design (tested in the matrix anyway) |
@@ -421,14 +421,14 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 | Caddy and Traefik cannot log the group. | The monitor is blind for them; users can assume coverage. | README limits; MON-R15; UG-1 and UG-3 patches. |
 | Two registries can drift. | A tag has different digests in each. | Copy by digest; never rebuild; M6.1 compares digests. |
 | The self-test proves the local listener only. | A load balancer in front can still end TLS classically. | The README says so. The demo shows a probe from outside. |
-| `dk-` rename late in the phase. | Image names, binary names, metric names, and environment variables all change. | Keep every name behind one constant per language from M1.1. M6.6 does the rename before the first public release. |
+| `pqtk-` rename late in the phase. | Image names, binary names, metric names, and environment variables all change. | Keep every name behind one constant per language from M1.1. M6.6 does the rename before the first public release. |
 | The NSA advisory text is not read. | The `cnsa` profile and the fallback choice rest on press quotes. | Ask the user to download the PDF (section 11, item 1). No Phase 1 default depends on a quote that is in doubt. |
 
 ## 11. Facts still not verified
 
 1. The NSA advisory text: **done 2026-12-03 (M0.1)**. The Internet-Draft `draft-becker-cnsa2-tls-profile` that the advisory cites is read also (`00-context.md` section 6.1). It accepts `MLKEM1024` only. **Decided 2026-12-04:** `MLKEM1024` first, then `SecP384r1MLKEM1024`, in two tiers.
 2. Every FIPS fact: module validation status for ML-KEM, group availability in FIPS mode, AWS-LC support in nginx and HAProxy. (M7.1)
-3. `linux/amd64` behavior of all images. **Done for `dk-nginx` and the probe (T, 2026-12-04):** the full e2e suite passes on an x86_64 CI runner. The other images: the same CI job runs their profile matrix (M3.8); see `plans/m3-report.md` for the run.
+3. `linux/amd64` behavior of all images. **Done for `pqtk-nginx` and the probe (T, 2026-12-04):** the full e2e suite passes on an x86_64 CI runner. The other images: the same CI job runs their profile matrix (M3.8); see `plans/m3-report.md` for the run.
 4. The minimum version of each proxy and TLS library that supports a hybrid group. Only the current releases are tested. (M4.2 handles this honestly; M6.5 can extend the range.)
 5. nginx `ssl_ecdh_curve` in a non-default `server` block on a shared listen socket. **Done (T, 2026-12-04, M4.8):** it has no effect there (UG-10).
 6. Traefik named TLS options on a router with no host rule. **Done (T, 2026-12-04, M4.8):** Traefik uses the default option and logs an error.

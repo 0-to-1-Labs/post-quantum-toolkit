@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from dk_harness.versions import REPO_ROOT, load_versions
+from pqtk_harness.versions import REPO_ROOT, load_versions
 
 ARG_DEFAULT = re.compile(r"^ARG (\w+_IMAGE)=(\S+)$", re.MULTILINE)
 

@@ -10,11 +10,11 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from dk_harness import names, parse_s_client
-from dk_harness.harness import compose, docker
-from dk_harness.images import IMAGES, ImageSpec
-from dk_harness.schema import validate_access_log
-from dk_harness.versions import REPO_ROOT, pinned
+from pqtk_harness import names, parse_s_client
+from pqtk_harness.harness import compose, docker
+from pqtk_harness.images import IMAGES, ImageSpec
+from pqtk_harness.schema import validate_access_log
+from pqtk_harness.versions import REPO_ROOT, pinned
 
 
 def free_port() -> int:
@@ -48,7 +48,7 @@ def example(
     spec: ImageSpec = request.param
     build_image(spec)
     active = Example(spec, f"{names.PREFIX}t-{uuid.uuid4().hex[:8]}", free_port())
-    os.environ["DK_EXAMPLE_PORT"] = str(active.port)
+    os.environ["PQTK_EXAMPLE_PORT"] = str(active.port)
     try:
         active.compose("up", "-d", "--no-build")
         deadline = time.monotonic() + 60
@@ -57,7 +57,7 @@ def example(
         yield active
     finally:
         active.compose("down", "-v", "--remove-orphans", check=False)
-        os.environ.pop("DK_EXAMPLE_PORT", None)
+        os.environ.pop("PQTK_EXAMPLE_PORT", None)
 
 
 def test_the_self_test_line(example: Example) -> None:

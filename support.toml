@@ -10,7 +10,7 @@
 #   groups         canonical name = the server's spelling. A group with no entry is not
 #                  supported. No table: every group, canonical spelling.
 #   log_variable   how the server logs the negotiated group; absent when it cannot
-#   detect         true when `dk-config detect` knows the server
+#   detect         true when `pqtk-config detect` knows the server
 #
 # Confidence: "tested" = a real handshake in this project's tests.
 #             "primary" = read in a primary source.
@@ -100,7 +100,7 @@ source = "specs/00-context.md, sections 4.2, 4.2.4, and 4.2.5"
 verified = "2026-12-04"
 confidence = "tested"
 
-# Text for `dk-config explain`. Source: specs/00-context.md section 3.
+# Text for `pqtk-config explain`. Source: specs/00-context.md section 3.
 [explain]
 X25519MLKEM768 = "TLS 1.3 hybrid group: X25519 with ML-KEM-768 (RFC 10024). IANA codepoint 0x11EC. The default of browsers and of OpenSSL 3.5."
 SecP256r1MLKEM768 = "TLS 1.3 hybrid group: NIST P-256 with ML-KEM-768 (RFC 10024). For an environment that requires a NIST curve."

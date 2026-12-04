@@ -37,15 +37,15 @@ The role assesses the host and then applies one of three methods. The user can f
 | Method | What it does | When to use |
 |---|---|---|
 | A. Sidecar container | Runs the spec 01 image on the host with Docker or Podman. Moves the public port to it. The old server becomes the backend. | Default. A container runtime exists or can be installed. |
-| B. Static binary | Installs an nginx binary that statically links OpenSSL 3.5 under `/opt/dk/`. Runs it as a systemd unit beside the system package. | No container runtime allowed. |
+| B. Static binary | Installs an nginx binary that statically links OpenSSL 3.5 under `/opt/pqtk/`. Runs it as a systemd unit beside the system package. | No container runtime allowed. |
 | C. Vendor or backport package | Enables a trusted repository that carries a PQ-capable build. | The organization already trusts that repository. |
 
 ### Flow
 
-1. **Assess.** Collect distro, OpenSSL version, proxy and version, listening ports, and certificate paths. Run `dk-probe` on each TLS port. Write a report.
+1. **Assess.** Collect distro, OpenSSL version, proxy and version, listening ports, and certificate paths. Run `pqtk-probe` on each TLS port. Write a report.
 2. **Plan.** Print the method and every change the role will make. Stop here in `--check` mode.
-3. **Apply.** Install the new front end on a temporary port. Run `dk-probe check`. Only then move the public port.
-4. **Verify.** Run `dk-probe check` on the public port. Send a test request.
+3. **Apply.** Install the new front end on a temporary port. Run `pqtk-probe check`. Only then move the public port.
+4. **Verify.** Run `pqtk-probe check` on the public port. Send a test request.
 5. **Roll back** on any failure: restore the saved config and restart the original service.
 
 ### Certificates
@@ -84,7 +84,7 @@ The pipeline publishes the binary with a checksum, a signature, and provenance. 
 
 - Molecule scenarios per distro and per method, each with: assess, apply, verify, idempotence, rollback.
 - A forced-failure scenario proves the automatic rollback.
-- Each scenario asserts the negotiated group with `dk-probe`.
+- Each scenario asserts the negotiated group with `pqtk-probe`.
 
 ## Upstream plan
 

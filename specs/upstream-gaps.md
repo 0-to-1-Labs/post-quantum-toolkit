@@ -6,7 +6,7 @@ Search the upstream tracker for a duplicate before you report. That search is no
 
 ## UG-1 Caddy: no log field or placeholder for the negotiated group
 
-- **Project:** caddyserver/caddy. **Status:** found. **Blocks:** IMG-R5 for `dk-caddy`, MON-R2 for Caddy.
+- **Project:** caddyserver/caddy. **Status:** found. **Blocks:** IMG-R5 for `pqtk-caddy`, MON-R2 for Caddy.
 - **Evidence (2026-12-02):** Caddy 2.11.9. The access log `tls` object holds `resumed`, `version`, `cipher_suite`, `proto`, `server_name`, and `ech`.
   `{http.request.tls.curve}` and similar names do not expand. Source: `modules/caddyhttp/marshalers.go` and `modules/caddyhttp/replacer.go` at tag `v2.11.9`.
 - **Patch outline:** Go `tls.ConnectionState` has a `CurveID` field (reported for Go 1.25 and later; confirm in the Go source).
@@ -15,7 +15,7 @@ Search the upstream tracker for a duplicate before you report. That search is no
 
 ## UG-2 Caddy: `curves` rejects `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`
 
-- **Project:** caddyserver/caddy. **Status:** found. **Blocks:** the full `compat` and `pq-required` lists, and `cnsa`, on `dk-caddy`.
+- **Project:** caddyserver/caddy. **Status:** found. **Blocks:** the full `compat` and `pq-required` lists, and `cnsa`, on `pqtk-caddy`.
 - **Evidence (2026-12-02):** Caddy 2.11.9 on Go 1.27.3 fails `caddy validate` with "Wrong curve name or curve not supported" for `secp256r1mlkem768` and `secp384r1mlkem1024`.
   `SupportedCurves` in `modules/caddytls/values.go` at `v2.11.9` lists `x25519mlkem768`, `x25519`, `secp256r1`, `secp384r1`, `secp521r1`.
   Traefik 3.8.0 on Go 1.27.4 negotiates both groups, so the Go runtime has them.
@@ -49,7 +49,7 @@ Search the upstream tracker for a duplicate before you report. That search is no
 
 ## UG-6 Envoy: `ecdh_curves` rejects `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`; documentation of defaults
 
-- **Project:** envoyproxy/envoy. **Status:** found. **Blocks:** the full profile lists and `cnsa` on `dk-envoy`.
+- **Project:** envoyproxy/envoy. **Status:** found. **Blocks:** the full profile lists and `cnsa` on `pqtk-envoy`.
 - **Evidence (2026-12-02):** Envoy 1.39.6 fails config validation for both names. It accepts `X25519MLKEM768`, `MLKEM1024`, and `P-521`.
   The cause can be BoringSSL, which Envoy does not control. Check BoringSSL group support before you report.
 - **Second point:** the default list has no hybrid group (`X25519`, `P-256` per `common.proto` at `v1.39.6`; a test confirms a classical result).
@@ -75,7 +75,7 @@ Search the upstream tracker for a duplicate before you report. That search is no
 
 ## UG-9 Caddy (Go) and Envoy (BoringSSL): TLS 1.3 cipher suites are not configurable
 
-- **Projects:** Go `crypto/tls`, BoringSSL. **Status:** found; a patch is not expected to be accepted. **Blocks:** the full cipher policy (IMG-R22) on `dk-caddy` and `dk-envoy`.
+- **Projects:** Go `crypto/tls`, BoringSSL. **Status:** found; a patch is not expected to be accepted. **Blocks:** the full cipher policy (IMG-R22) on `pqtk-caddy` and `pqtk-envoy`.
 - **Evidence (2026-12-03):** Caddy 2.11.9 with `ciphers` and Envoy 1.39.6 with `cipher_suites`, both limited to AES-256-GCM and ChaCha20-Poly1305.
   An OpenSSL 3.5.9 client that offers only `TLS_AES_128_GCM_SHA256` completes a TLS 1.3 handshake with both. Caddy also selects AES-128 for a default OpenSSL client.
 - **Next step:** read the upstream position of each library first; both are reported to fix the list on purpose. Do not send a patch.

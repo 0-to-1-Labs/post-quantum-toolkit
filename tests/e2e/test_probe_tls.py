@@ -12,7 +12,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from dk_harness import Container, Harness
+from pqtk_harness import Container, Harness
 
 PORT = 4433
 
@@ -27,7 +27,7 @@ def classical_server(harness: Harness, probe_image: str) -> Iterator[Container]:
     yield harness.openssl_server("classical", "secp384r1", PORT)
 
 
-# -- M1.3: dk-probe tls ---------------------------------------------------
+# -- M1.3: pqtk-probe tls ---------------------------------------------------
 
 
 def test_tls_reports_the_hybrid_group(harness: Harness, hybrid_server: Container) -> None:
@@ -115,7 +115,7 @@ def test_usage_errors_give_exit_64(harness: Harness, probe_image: str, args: lis
     assert run.stderr.strip()
 
 
-# -- M1.4: dk-probe check --profile compat --------------------------------
+# -- M1.4: pqtk-probe check --profile compat --------------------------------
 
 
 def test_check_compat_passes_on_a_hybrid_server(harness: Harness, hybrid_server: Container) -> None:

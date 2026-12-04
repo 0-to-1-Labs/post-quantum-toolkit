@@ -45,18 +45,18 @@ A recipe with no passing test in CI is marked "untested".
 
 ### Part 2: Sidecar chart
 
-A Helm chart, `dk-sidecar`, in two modes:
+A Helm chart, `pqtk-sidecar`, in two modes:
 
 - **Injected sidecar:** adds the spec 01 container to a pod. It terminates TLS and forwards to `127.0.0.1`.
 - **Standalone deployment:** runs the spec 01 image as a `Deployment` and `Service` in front of an existing `Service`.
 
-Values map to the `DK_*` variables. Certificates come from a `Secret`, which cert-manager can manage.
+Values map to the `PQTK_*` variables. Certificates come from a `Secret`, which cert-manager can manage.
 
 ### Part 3: Cluster audit
 
 A `Job` (and a CLI wrapper) that:
 1. Lists `Ingress`, `Gateway`, and `Service` objects of type `LoadBalancer` with TLS ports.
-2. Runs `dk-probe check` against each endpoint from inside the cluster.
+2. Runs `pqtk-probe check` against each endpoint from inside the cluster.
 3. Writes a report as JSON and as a table.
 
 The audit needs read-only access to the listed resource kinds.
@@ -90,7 +90,7 @@ These are examples. A policy cannot see the negotiated group, so the audit stays
 ## Validation
 
 - `kind` clusters in CI, one job per controller and version.
-- A test client pod runs `dk-probe` in all three modes.
+- A test client pod runs `pqtk-probe` in all three modes.
 - The audit runs against a cluster with a known mix of PQ and classical listeners and must match the expected report.
 
 ## Upstream plan

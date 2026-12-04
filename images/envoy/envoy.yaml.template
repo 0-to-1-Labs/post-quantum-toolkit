@@ -1,4 +1,4 @@
-# Rendered by dk-entrypoint from the profile "${DK_PROFILE}". Do not edit the rendered file.
+# Rendered by pqtk-entrypoint from the profile "${PQTK_PROFILE}". Do not edit the rendered file.
 # A line `@tag ...` and a block `@begin tag` to `@end tag` stay only when the feature is on.
 # Envoy offers no hybrid group without an explicit `ecdh_curves` list, so the list is always here.
 @begin metrics
@@ -8,8 +8,8 @@ admin:
 @end metrics
 static_resources:
   listeners:
-    - name: dk_tls
-      address: { socket_address: { address: 0.0.0.0, port_value: ${DK_LISTEN} } }
+    - name: pqtk_tls
+      address: { socket_address: { address: 0.0.0.0, port_value: ${PQTK_LISTEN} } }
       filter_chains:
         - transport_socket:
             name: envoy.transport_sockets.tls
@@ -22,17 +22,17 @@ static_resources:
 @tls13only                   tls_minimum_protocol_version: TLSv1_3
                   tls_maximum_protocol_version: TLSv1_3
                   # The group list comes from profiles.toml, in BoringSSL spelling.
-                  ecdh_curves: [${DK_GROUPS_COMMA}]
+                  ecdh_curves: [${PQTK_GROUPS_COMMA}]
                   # TLS 1.2 only. Envoy has no setting for the TLS 1.3 cipher suites.
-@tls12                   cipher_suites: [${DK_CIPHERS_COMMA}]
+@tls12                   cipher_suites: [${PQTK_CIPHERS_COMMA}]
                 tls_certificates:
-                  - certificate_chain: { filename: ${DK_CERT} }
-                    private_key: { filename: ${DK_KEY} }
+                  - certificate_chain: { filename: ${PQTK_CERT} }
+                    private_key: { filename: ${PQTK_KEY} }
           filters:
             - name: envoy.filters.network.http_connection_manager
               typed_config:
                 "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
-                stat_prefix: dk_tls
+                stat_prefix: pqtk_tls
                 # One JSON object per request. `tls_group` is the negotiated group, in
                 # BoringSSL spelling. The line has no query string and no header value.
                 access_log:
@@ -42,7 +42,7 @@ static_resources:
                       log_format:
                         json_format:
                           time: "%START_TIME(%Y-%m-%dT%H:%M:%SZ)%"
-                          service: "${DK_SERVICE}"
+                          service: "${PQTK_SERVICE}"
                           client_addr: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
                           tls_version: "%DOWNSTREAM_TLS_VERSION%"
                           tls_group: "%DOWNSTREAM_TLS_GROUP%"
@@ -56,7 +56,7 @@ static_resources:
                       domains: ["*"]
                       routes:
                         - match: { prefix: / }
-                          route: { cluster: dk_backend }
+                          route: { cluster: pqtk_backend }
                 http_filters:
                   - name: envoy.filters.http.router
                     typed_config:
@@ -64,63 +64,63 @@ static_resources:
 @begin metrics
     # Prometheus text format: /metrics goes to the admin path /stats/prometheus.
     # No other admin path is reachable from the network. Plain HTTP.
-    - name: dk_metrics
+    - name: pqtk_metrics
       address: { socket_address: { address: 0.0.0.0, port_value: ${METRICS_PORT} } }
       filter_chains:
         - filters:
             - name: envoy.filters.network.http_connection_manager
               typed_config:
                 "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
-                stat_prefix: dk_metrics
+                stat_prefix: pqtk_metrics
                 route_config:
                   virtual_hosts:
                     - name: metrics
                       domains: ["*"]
                       routes:
                         - match: { path: /metrics }
-                          route: { cluster: dk_admin, prefix_rewrite: /stats/prometheus }
+                          route: { cluster: pqtk_admin, prefix_rewrite: /stats/prometheus }
                 http_filters:
                   - name: envoy.filters.http.router
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
 @end metrics
   clusters:
-    - name: dk_backend
+    - name: pqtk_backend
 @bhost       type: STRICT_DNS
 @bunix       type: STATIC
       connect_timeout: 5s
       load_assignment:
-        cluster_name: dk_backend
+        cluster_name: pqtk_backend
         endpoints:
           - lb_endpoints:
-@bhost               - endpoint: { address: { socket_address: { address: ${DK_BACKEND_HOST}, port_value: ${DK_BACKEND_PORT} } } }
-@bunix               - endpoint: { address: { pipe: { path: ${DK_BACKEND_UNIX} } } }
+@bhost               - endpoint: { address: { socket_address: { address: ${PQTK_BACKEND_HOST}, port_value: ${PQTK_BACKEND_PORT} } } }
+@bunix               - endpoint: { address: { pipe: { path: ${PQTK_BACKEND_UNIX} } } }
 @begin btls
       # The backend hop: TLS 1.3 and the first tier of the profile only.
       transport_socket:
         name: envoy.transport_sockets.tls
         typed_config:
           "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
-          sni: ${DK_BACKEND_HOST}
+          sni: ${PQTK_BACKEND_HOST}
           common_tls_context:
             tls_params:
               tls_minimum_protocol_version: TLSv1_3
               tls_maximum_protocol_version: TLSv1_3
-              ecdh_curves: [${DK_BACKEND_GROUPS_COMMA}]
+              ecdh_curves: [${PQTK_BACKEND_GROUPS_COMMA}]
 @begin bverify
             validation_context:
-              trusted_ca: { filename: ${DK_BACKEND_CA} }
+              trusted_ca: { filename: ${PQTK_BACKEND_CA} }
               match_typed_subject_alt_names:
                 - san_type: DNS
-                  matcher: { exact: ${DK_BACKEND_HOST} }
+                  matcher: { exact: ${PQTK_BACKEND_HOST} }
 @end bverify
 @end btls
 @begin metrics
-    - name: dk_admin
+    - name: pqtk_admin
       type: STATIC
       connect_timeout: 1s
       load_assignment:
-        cluster_name: dk_admin
+        cluster_name: pqtk_admin
         endpoints:
           - lb_endpoints:
               - endpoint: { address: { pipe: { path: ${RUN_DIR}/admin.sock } } }

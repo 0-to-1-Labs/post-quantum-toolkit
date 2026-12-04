@@ -1,5 +1,5 @@
 #!/bin/sh
-# dk-nginx entrypoint. The startup sequence is in dk-lib.sh.
+# pqtk-nginx entrypoint. The startup sequence is in pqtk-lib.sh.
 set -eu
 
 SERVER=nginx
@@ -24,6 +24,6 @@ tls_lib_version() {
     printf '%s' "$lib"
 }
 
-# shellcheck source=images/_shared/dk-lib.sh
-. /usr/share/dk/dk-lib.sh
-dk_main
+# shellcheck source=images/_shared/pqtk-lib.sh
+. /usr/share/pqtk/pqtk-lib.sh
+pqtk_main

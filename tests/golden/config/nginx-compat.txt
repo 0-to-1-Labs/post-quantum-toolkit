@@ -1,4 +1,4 @@
-# dk-config 0.1.0, profile compat, data 2026-12-04.
+# pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For nginx 1.31.10 with openssl 3.5.9.
 # Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
 # Put these lines in the `http` block. nginx ignores `ssl_ecdh_curve` in a
@@ -9,7 +9,7 @@ ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA25
 ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
 ssl_prefer_server_ciphers on;
 # The negotiated group of each connection: use this format in `access_log`.
-log_format dk_tls '$remote_addr [$time_iso8601] $ssl_protocol $ssl_curve $ssl_cipher '
+log_format pqtk_tls '$remote_addr [$time_iso8601] $ssl_protocol $ssl_curve $ssl_cipher '
                   '"$request_method $uri" $status';
 WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
-VERIFY: dk-probe check <host:port> --profile compat
+VERIFY: pqtk-probe check <host:port> --profile compat

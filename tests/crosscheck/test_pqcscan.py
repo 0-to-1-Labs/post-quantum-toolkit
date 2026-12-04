@@ -16,10 +16,10 @@ from typing import Any
 
 import pytest
 
-from dk_harness import Container, Harness
-from dk_harness.images import IMAGES, ImageSpec
-from dk_harness.profiles import canonical_group
-from dk_harness.versions import pinned
+from pqtk_harness import Container, Harness
+from pqtk_harness.images import IMAGES, ImageSpec
+from pqtk_harness.profiles import canonical_group
+from pqtk_harness.versions import pinned
 
 PORT = 4433
 
@@ -106,7 +106,7 @@ def test_both_tools_agree_on_each_proxy_image(
     spec: ImageSpec,
 ) -> None:
     host = f"proxy-{spec.id}"
-    proxy = harness.start(build_image(spec), host, env={"DK_BACKEND": "backend:80"})
+    proxy = harness.start(build_image(spec), host, env={"PQTK_BACKEND": "backend:80"})
     proxy.wait_for_stderr("self-test PASS")
     result = harness.probe("tls", f"{host}:8443", "--json").json
     assert result["negotiated_group"] == "X25519MLKEM768"

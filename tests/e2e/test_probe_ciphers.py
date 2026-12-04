@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from dk_harness import Container, Harness
-from dk_harness.harness import STRICT_CIPHERS, STRICT_CIPHERSUITES
+from pqtk_harness import Container, Harness
+from pqtk_harness.harness import STRICT_CIPHERS, STRICT_CIPHERSUITES
 
 PORT = 4433
 GROUPS = "X25519MLKEM768/secp384r1"

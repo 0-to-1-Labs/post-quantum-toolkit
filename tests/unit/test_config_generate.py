@@ -13,12 +13,12 @@ from pathlib import Path
 
 import pytest
 
-import dk_config
-from dk_config import Refusal, data, generate, versions
-from dk_harness.versions import REPO_ROOT
+import pqtk_config
+from pqtk_config import Refusal, data, generate, versions
+from pqtk_harness.versions import REPO_ROOT
 
 GOLDEN = REPO_ROOT / "tests" / "golden" / "config"
-UPDATE = os.environ.get("DK_UPDATE_GOLDEN") == "1"
+UPDATE = os.environ.get("PQTK_UPDATE_GOLDEN") == "1"
 SUPPORT_TEXT = (REPO_ROOT / "support.toml").read_text()
 PROFILES_TEXT = (REPO_ROOT / "profiles.toml").read_text()
 TODAY = datetime.date(2026, 12, 4)
@@ -37,7 +37,7 @@ CELLS = [(*server, profile) for server in TESTED for profile in PROFILES]
 FULL = [server for server in TESTED if server[0] in ("envoy", "traefik")]
 
 
-def make(server: tuple[str, str, str, str], profile: str, **more: object) -> dk_config.Fragment:
+def make(server: tuple[str, str, str, str], profile: str, **more: object) -> pqtk_config.Fragment:
     return generate(*server, profile, today=TODAY, **more)  # type: ignore[arg-type]
 
 
@@ -45,7 +45,7 @@ def golden(name: str, text: str) -> None:
     path = GOLDEN / name
     if UPDATE:
         path.write_text(text)
-    assert path.is_file(), f"no golden file {path}; run with DK_UPDATE_GOLDEN=1 and review it"
+    assert path.is_file(), f"no golden file {path}; run with PQTK_UPDATE_GOLDEN=1 and review it"
     assert text == path.read_text()
 
 

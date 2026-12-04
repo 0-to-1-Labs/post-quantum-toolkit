@@ -40,7 +40,7 @@ jobs:
       - name: mypy
         run: uv run mypy
       - name: shellcheck
-        run: shellcheck -x images/*/entrypoint.sh images/_shared/dk-lib.sh images/nginx/acme/acme.sh tools/*.sh
+        run: shellcheck -x images/*/entrypoint.sh images/_shared/pqtk-lib.sh images/nginx/acme/acme.sh tools/*.sh
       - name: hadolint
         run: >
           docker run --rm -i
@@ -86,12 +86,12 @@ jobs:
           uv run pytest tests/e2e
       - name: the probe binary is static
         run: |
-          id=$(docker create dk-probe:dev)
-          docker cp "$id:/dk-probe" ./dk-probe
+          id=$(docker create pqtk-probe:dev)
+          docker cp "$id:/pqtk-probe" ./pqtk-probe
           docker rm "$id"
-          file ./dk-probe | tee file.txt
+          file ./pqtk-probe | tee file.txt
           grep -E "statically linked|static-pie linked" file.txt
-          ./dk-probe --version
+          ./pqtk-probe --version
 
   # pqcscan lists the supported groups with other code. Each group that the
   # probe negotiates must be in that list (plan M2.10).
@@ -118,14 +118,14 @@ jobs:
       - name: cargo test
         run: cargo test --all --locked
       - name: cargo build
-        run: cargo build --release --locked -p dk-probe
+        run: cargo build --release --locked -p pqtk-probe
       - name: the binary links system libraries only
         run: |
-          file target/release/dk-probe | grep arm64
-          otool -L target/release/dk-probe | tee libs.txt
+          file target/release/pqtk-probe | grep arm64
+          otool -L target/release/pqtk-probe | tee libs.txt
           if tail -n +2 libs.txt | grep -v -E "^[[:space:]]*(/usr/lib/|/System/Library/)"; then
             echo "the probe links a library that is not part of macOS" >&2
             exit 1
           fi
       - name: smoke test
-        run: tools/smoke.sh target/release/dk-probe "$(brew --prefix openssl@3)/bin/openssl"
+        run: tools/smoke.sh target/release/pqtk-probe "$(brew --prefix openssl@3)/bin/openssl"

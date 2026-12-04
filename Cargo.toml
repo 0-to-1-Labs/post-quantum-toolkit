@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/dk-profiles", "crates/dk-probe-core", "crates/dk-probe"]
+members = ["crates/pqtk-profiles", "crates/pqtk-probe-core", "crates/pqtk-probe"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,8 +10,8 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-dk-profiles = { path = "crates/dk-profiles" }
-dk-probe-core = { path = "crates/dk-probe-core" }
+pqtk-profiles = { path = "crates/pqtk-profiles" }
+pqtk-probe-core = { path = "crates/pqtk-probe-core" }
 clap = { version = "4", features = ["derive"] }
 rustls = { version = "0.23.47", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }

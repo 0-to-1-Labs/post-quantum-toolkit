@@ -15,8 +15,8 @@ Date: 2026-12-04. Branch: `m1-thin-path`. All M4 tasks (M4.1 to M4.11) are built
 ## 2. Demo, run by me
 
 ```
-$ uv run dk-config generate --server haproxy --server-version 3.4.9 --tls-lib openssl --tls-lib-version 3.5.9 --profile pq-required
-# dk-config 0.1.0, profile pq-required, data 2026-12-04.
+$ uv run pqtk-config generate --server haproxy --server-version 3.4.9 --tls-lib openssl --tls-lib-version 3.5.9 --profile pq-required
+# pqtk-config 0.1.0, profile pq-required, data 2026-12-04.
 # For HAProxy 3.4.9 with openssl 3.5.9.
 # Put these lines in the `global` section.
     ssl-default-bind-options ssl-min-ver TLSv1.3
@@ -24,14 +24,14 @@ $ uv run dk-config generate --server haproxy --server-version 3.4.9 --tls-lib op
     ssl-default-bind-ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
 # The negotiated group of each connection: add this to the `log-format` of the frontend.
 #     %[ssl_fc_curve]
-dk-config: verify the result: dk-probe check <host:port> --profile pq-required
+pqtk-config: verify the result: pqtk-probe check <host:port> --profile pq-required
 
-$ uv run dk-config generate --server nginx --server-version 1.24.0 --tls-lib openssl --tls-lib-version 3.0.13 --profile compat
-dk-config: refused: openssl 3.0.13 has no hybrid group. nginx needs openssl >=3.5.0 for post-quantum key exchange. Upgrade openssl first.
+$ uv run pqtk-config generate --server nginx --server-version 1.24.0 --tls-lib openssl --tls-lib-version 3.0.13 --profile compat
+pqtk-config: refused: openssl 3.0.13 has no hybrid group. nginx needs openssl >=3.5.0 for post-quantum key exchange. Upgrade openssl first.
 exit code: 1
 
-$ uv run dk-config generate --server caddy --server-version 2.11.9 --tls-lib go --tls-lib-version 1.27.3 --profile cnsa
-dk-config: refused: Caddy cannot limit the TLS 1.3 cipher suites, and the profile cnsa permits no AES-128 suite
+$ uv run pqtk-config generate --server caddy --server-version 2.11.9 --tls-lib go --tls-lib-version 1.27.3 --profile cnsa
+pqtk-config: refused: Caddy cannot limit the TLS 1.3 cipher suites, and the profile cnsa permits no AES-128 suite
 exit code: 1
 ```
 
@@ -45,11 +45,11 @@ The tool also runs from the built wheel, outside the repository; the wheel carri
 | M4.2 Version ranges, refusal, "not verified" | GEN-R2 | Unit: 12 range cases. nginx with OpenSSL 3.0.13 is refused and the message names `>=3.5.0`. OpenSSL 3.5.2 gives the fragment with "not verified". | pass |
 | M4.3 `generate()`, renderers, tiers, omission, full format, ciphers | GEN-R1, R9, R12, R13, R14, R15, R17 | Golden files: 6 servers x 3 profiles, and 2 full configs (`tests/golden/config/`). | pass |
 | M4.4 Command line | GEN-R4, GEN-R8 | CLI tests: exit codes 0, 1, and 64; JSON against `schemas/config-fragment-v1.schema.json`; the 90-day warning with a fixed date. | pass |
-| M4.5 The real test | GEN-R6, R7, R13, R15, R17 | `test_config_real.py`: 8 official images x 3 profiles. Each config passes the server's own check and `dk-probe check`. Envoy and Traefik start from the full output alone. | pass |
+| M4.5 The real test | GEN-R6, R7, R13, R15, R17 | `test_config_real.py`: 8 official images x 3 profiles. Each config passes the server's own check and `pqtk-probe check`. Envoy and Traefik start from the full output alone. | pass |
 | M4.6 `detect` | GEN-R5 | `test_config_detect.py`: the version commands run in six official images; the result equals the known versions. | pass |
 | M4.7 No network | GEN-R10 | Every unit test runs with sockets disabled (`pytest-socket`). | pass |
 | M4.8 Two open facts | Open questions 1, 2 | Handshake tests by hand; see section 5. | done |
-| M4.9 One source for the lists | GEN-R18 (new) | The generator output equals `dk-probe profile --server` for four servers and three profiles. The rendered config of `dk-nginx` holds the lines of the fragment. | pass |
+| M4.9 One source for the lists | GEN-R18 (new) | The generator output equals `pqtk-probe profile --server` for four servers and three profiles. The rendered config of `pqtk-nginx` holds the lines of the fragment. | pass |
 | M4.10 Matrix page | Design | `docs/support-matrix.html`; a unit test fails when the page differs from the data. | pass |
 | M4.11 `detect --ssh` | GEN-R16 | A real OpenSSH server with nginx: the result equals a local run. A host that starts with `-` is refused. The user's `known_hosts` file does not change. | pass |
 
@@ -80,7 +80,7 @@ Spec changes:
 
 | ID | Change |
 |---|---|
-| **GEN-R18** (new) | The lists of a fragment equal the lists of `dk-probe profile --server`. |
+| **GEN-R18** (new) | The lists of a fragment equal the lists of `pqtk-probe profile --server`. |
 | GEN-R16 | `--ssh-config FILE`. |
 | GEN-R17 | Names the Apache and Traefik directives; `cnsa` is refused where TLS 1.3 ciphers have no setting. |
 | Spec 02, data model | `groups` is a table from the canonical name to the server's spelling. A `requires` entry can have `minimum`. Three cases for a version. Exit codes. |
@@ -88,8 +88,8 @@ Spec changes:
 
 Differences from the plan:
 
-- **The command is `uv run dk-config`.** The plan had `uvx --from ./python`. The repository has one Python project, with two packages.
-- **The images do not import `dk_config`.** They render through `dk-probe profile`, as before. Tests prove that the two give the same lists (GEN-R18). One program in the image is better than a Python runtime in each image.
+- **The command is `uv run pqtk-config`.** The plan had `uvx --from ./python`. The repository has one Python project, with two packages.
+- **The images do not import `pqtk_config`.** They render through `pqtk-probe profile`, as before. Tests prove that the two give the same lists (GEN-R18). One program in the image is better than a Python runtime in each image.
 - **`detect` in the image tests** runs each version command in a new container. The official images have no Python.
 - **A version below the tested range gives the fragment with a warning**, not a refusal. Only a library below a known minimum is refused.
 - **GEN-R11** (a scheduled job that tests the matrix again) is not in the M4 task list. It is not built.
@@ -111,4 +111,11 @@ Other files appeared in the repository while I worked: `README.md`, `docs/README
 
 ## 8. CI
 
-See the end of this file after the push.
+Run 47287499143 on commit `c6e2dae` passed all six jobs: `lint`, `unit`, `e2e` on arm64, `e2e` on x86_64, `macos`, and `crosscheck`.
+
+## 9. The rename (2026-12-04)
+
+The project is now Post Quantum Toolkit. After the run above, every name changed in the tracked files: `dk-` to `pqtk-`, `DK_` to `PQTK_`, the Python packages to `pqtk_harness` and `pqtk_config`, the crates to `pqtk-probe`, `pqtk-probe-core`, and `pqtk-profiles`, and the image paths to `/usr/share/pqtk`, `/etc/pqtk`, and `/tmp/pqtk`.
+This report was written before the rename; its commands now show the new names. The local suite passes with the new names: 858 Python tests and 114 Rust tests.
+
+Not changed: the repository name `0-to-1-Labs/dark-knight`, which is in the `$id` of the three JSON schemas, and the documentation files of the other session, which are not committed.

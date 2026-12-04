@@ -12,7 +12,7 @@
     "client_addr": { "type": "string", "minLength": 1 },
     "tls_version": { "type": "string", "minLength": 1 },
     "tls_group": {
-      "description": "The negotiated group. null: the proxy cannot report it (dk-caddy).",
+      "description": "The negotiated group. null: the proxy cannot report it (pqtk-caddy).",
       "type": ["string", "null"]
     },
     "tls_cipher": { "type": "string", "minLength": 1 },

@@ -44,12 +44,12 @@ Contribute the small fixes upstream. See `upstream-gaps.md`, UG-4. Use the tlsre
 ### Inputs
 
 ```
-dk-config generate --server nginx --server-version 1.29.3 \
+pqtk-config generate --server nginx --server-version 1.29.3 \
   --tls-lib openssl --tls-lib-version 3.5.4 --profile compat [--format fragment|json|full]
-dk-config detect            # read versions from the local host
-dk-config detect --ssh user@host [--ssh-config FILE]   # read versions from a remote host
-dk-config explain <group>   # describe a group or algorithm
-dk-config matrix            # print the support matrix
+pqtk-config detect            # read versions from the local host
+pqtk-config detect --ssh user@host [--ssh-config FILE]   # read versions from a remote host
+pqtk-config explain <group>   # describe a group or algorithm
+pqtk-config matrix            # print the support matrix
 ```
 
 ### Data model
@@ -85,7 +85,7 @@ Three cases for a version (2026-12-04):
 `minimum` is a field of a `requires` entry. It needs its own source. Known minimums (P, read 2026-12-04): OpenSSL 3.5.0 (the `NEWS.md` of the 3.5 branch: "The default TLS supported groups list has been changed to include and prefer hybrid PQC KEM groups"); Go 1.24 (`go.dev/doc/go1.24`: "The new post-quantum X25519MLKEM768 key exchange mechanism is now supported"). BoringSSL has no known minimum here.
 More fields per entry: `tls13_ciphers` (false when no setting changes the TLS 1.3 suites), `cipher_names` (`openssl` or `iana`), and `detect` (true when `detect` knows the server).
 
-Exit codes of `dk-config`: 0 for output, 1 for a refusal, 64 for a usage error.
+Exit codes of `pqtk-config`: 0 for output, 1 for a refusal, 64 for a usage error.
 
 Tested values on 2026-12-02, for the first data file:
 
@@ -112,7 +112,7 @@ Later: Postfix, Dovecot, PostgreSQL, MySQL, Node.js, Java (JSSE), Go, Python, .N
 
 - The config fragment, with a comment that names the profile, the tool version, and the data date.
 - A list of warnings: unsupported version, classical fallback present, entry older than 90 days.
-- The exact command to verify the result (`dk-probe check ...`).
+- The exact command to verify the result (`pqtk-probe check ...`).
 
 ### Web form
 
@@ -127,7 +127,7 @@ The page is a local file in `docs/`. Hosting is the user's decision.
 - **GEN-R4** The tool warns when a matrix entry is older than 90 days.
 - **GEN-R5** `detect` reads the server and TLS library versions from the local host for nginx, HAProxy, Caddy, and Apache.
 - **GEN-R6** Generated fragments pass the server's own config check in CI, in a container of the stated version.
-- **GEN-R7** Generated fragments, when loaded, pass `dk-probe check` for the profile in CI.
+- **GEN-R7** Generated fragments, when loaded, pass `pqtk-probe check` for the profile in CI.
 - **GEN-R8** `--format json` gives structured output for other tools.
 - **GEN-R9** The fragment includes a logging directive for the negotiated group, where the server supports one.
 - **GEN-R10** The tool is a pure Python package with no network access at run time. Exception: `detect --ssh` starts the system `ssh` client for the host the user names.
@@ -138,7 +138,7 @@ The page is a local file in `docs/`. Hosting is the user's decision.
 - **GEN-R15** For Envoy and Traefik, the default output is the YAML object that holds the setting, and `--format full` gives a complete minimal config that the server loads unchanged. `docs/` holds one full example per server.
 - **GEN-R16** `detect --ssh` reads the server and TLS library versions from a remote host. It runs read-only version commands through the system `ssh` client, with the user's own SSH configuration. It stores no credential. `--ssh-config FILE` names another SSH configuration file (the `-F` option of `ssh`).
 - **GEN-R17** The fragment sets the profile's cipher list for TLS 1.3 and TLS 1.2 where the server has a setting. Where it has none (TLS 1.3 on Caddy, Traefik, Envoy), the tool prints a warning that names the limit, and it refuses a profile with `aes128_waiver = false` (`cnsa`). Tested directives: nginx `ssl_conf_command Ciphersuites` and `ssl_ciphers`; HAProxy `ciphersuites` and `ciphers`; Apache httpd `SSLCipherSuite`; Caddy `ciphers`; Traefik `cipherSuites`; Envoy `cipher_suites`.
-- **GEN-R18** The group list and the cipher lists of a fragment equal the lists that `dk-probe profile --server` prints for the same server and profile. A CI test compares them for the four servers that have an image.
+- **GEN-R18** The group list and the cipher lists of a fragment equal the lists that `pqtk-probe profile --server` prints for the same server and profile. A CI test compares them for the four servers that have an image.
 
 ## Security requirements
 

@@ -2,7 +2,7 @@
 
 For each server and profile: put the generated config into the official image
 of the server, run the server's own config check, start the server, and run
-`dk-probe check`. Covers GEN-R6, GEN-R7, GEN-R13, GEN-R15, GEN-R17, and GEN-R18.
+`pqtk-probe check`. Covers GEN-R6, GEN-R7, GEN-R13, GEN-R15, GEN-R17, and GEN-R18.
 The servers are the official images, not the project images.
 """
 
@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from dk_config import Fragment, Refusal, data, generate
-from dk_harness import Container, Harness, names
-from dk_harness.harness import docker
-from dk_harness.images import ImageSpec
-from dk_harness.versions import pinned
+from pqtk_config import Fragment, Refusal, data, generate
+from pqtk_harness import Container, Harness, names
+from pqtk_harness.harness import docker
+from pqtk_harness.images import ImageSpec
+from pqtk_harness.versions import pinned
 
 PORT = 8443
 HYBRID = "X25519MLKEM768"
@@ -54,7 +54,7 @@ NGINX_SERVER = """server {
     listen 8443 ssl;
     ssl_certificate /certs/tls.crt;
     ssl_certificate_key /certs/tls.key;
-    access_log /dev/stdout dk_tls;
+    access_log /dev/stdout pqtk_tls;
     location / { return 200 "ok\\n"; }
 }
 """
@@ -113,15 +113,15 @@ def start(harness: Harness, target: Target, fragment: Fragment, tmp: Path, host:
         )
         check = ["haproxy", "-c", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
     elif target.server == "apache":
-        config = write("dk.conf", APACHE_BEFORE + text + APACHE_VHOST)
+        config = write("pqtk.conf", APACHE_BEFORE + text + APACHE_VHOST)
         container = harness.start(
             image,
             host,
-            files={"/usr/local/apache2/conf/dk.conf": config},
+            files={"/usr/local/apache2/conf/pqtk.conf": config},
             command=[
                 "sh",
                 "-c",
-                "echo 'Include conf/dk.conf' >> conf/httpd.conf && exec httpd-foreground",
+                "echo 'Include conf/pqtk.conf' >> conf/httpd.conf && exec httpd-foreground",
             ],
         )
         check = ["httpd", "-t"]
@@ -242,7 +242,7 @@ def test_the_nginx_log_format_of_the_fragment_records_the_group(
 
 @pytest.mark.parametrize("server", ["nginx", "haproxy", "caddy", "envoy"])
 def test_the_lists_equal_the_output_of_the_probe(harness: Harness, server: str) -> None:
-    """GEN-R18: the generator and `dk-probe profile --server` print the same lists."""
+    """GEN-R18: the generator and `pqtk-probe profile --server` print the same lists."""
     target = next(t for t in TARGETS if t.server == server)
     for profile in PROFILES:
         probe = {
@@ -265,12 +265,14 @@ def test_the_lists_equal_the_output_of_the_probe(harness: Harness, server: str) 
 def test_the_images_and_the_generator_give_the_same_group_list(
     harness: Harness, backend: Container, build_image: Callable[[ImageSpec], str]
 ) -> None:
-    """Plan M4.9, on a real image: the rendered config of `dk-nginx` holds the
+    """Plan M4.9, on a real image: the rendered config of `pqtk-nginx` holds the
     group line of the fragment, character for character."""
-    from dk_harness.images import NGINX
+    from pqtk_harness.images import NGINX
 
-    container = harness.start_proxy(build_image(NGINX), "same-nginx", {"DK_BACKEND": "backend:80"})
-    rendered = container.exec("cat", "/tmp/dk/nginx.conf").stdout  # noqa: S108
+    container = harness.start_proxy(
+        build_image(NGINX), "same-nginx", {"PQTK_BACKEND": "backend:80"}
+    )
+    rendered = container.exec("cat", "/tmp/pqtk/nginx.conf").stdout  # noqa: S108
     target = TARGETS[0]
     fragment = generate(target.server, target.version, target.lib, target.lib_version, "compat")
     for line in fragment.text.splitlines():

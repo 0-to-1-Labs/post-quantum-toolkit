@@ -1,15 +1,15 @@
 """Unit tests for the s_client parser. The samples are real output (OpenSSL 3.5.9, 2026-12-03)."""
 
-from dk_harness.openssl import parse_s_client
+from pqtk_harness.openssl import parse_s_client
 
 HYBRID = """\
 Connecting to 172.18.0.2
-depth=0 CN=dk-test
+depth=0 CN=pqtk-test
 verify error:num=18:self-signed certificate
 CONNECTION ESTABLISHED
 Protocol version: TLSv1.3
 Ciphersuite: TLS_AES_256_GCM_SHA384
-Peer certificate: CN=dk-test
+Peer certificate: CN=pqtk-test
 Hash used: SHA384
 Signature type: ecdsa_secp384r1_sha384
 Verification error: self-signed certificate

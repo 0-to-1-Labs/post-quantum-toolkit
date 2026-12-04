@@ -1,5 +1,5 @@
 #!/bin/sh
-# dk-envoy entrypoint. The startup sequence is in dk-lib.sh.
+# pqtk-envoy entrypoint. The startup sequence is in pqtk-lib.sh.
 set -eu
 
 SERVER=envoy
@@ -29,6 +29,6 @@ proxy_version() { envoy --version | sed -n 's|.*version: [0-9a-f]*/\([0-9.]*\)/.
 # Envoy prints the library name and no version.
 tls_lib_version() { envoy --version | sed -n 's|.*/\([A-Za-z]*SSL\)[^/]*$|\1|p'; }
 
-# shellcheck source=images/_shared/dk-lib.sh
-. /usr/share/dk/dk-lib.sh
-dk_main
+# shellcheck source=images/_shared/pqtk-lib.sh
+. /usr/share/pqtk/pqtk-lib.sh
+pqtk_main

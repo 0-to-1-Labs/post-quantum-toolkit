@@ -1,8 +1,8 @@
-"""The ACME sidecar example of dk-nginx (IMG-R21, plan M3.15).
+"""The ACME sidecar example of pqtk-nginx (IMG-R21, plan M3.15).
 
 The CA is Pebble, in the same Compose project. The test proves three things:
-the sidecar obtains a certificate, dk-nginx starts with it and passes a check
-with chain validation, and a renewal reloads dk-nginx with the new certificate.
+the sidecar obtains a certificate, pqtk-nginx starts with it and passes a check
+with chain validation, and a renewal reloads pqtk-nginx with the new certificate.
 """
 
 from __future__ import annotations
@@ -15,15 +15,15 @@ from collections.abc import Iterator
 
 import pytest
 
-from dk_harness import names
-from dk_harness.harness import compose, docker
-from dk_harness.schema import validate_probe_result
-from dk_harness.versions import REPO_ROOT, pinned
+from pqtk_harness import names
+from pqtk_harness.harness import compose, docker
+from pqtk_harness.schema import validate_probe_result
+from pqtk_harness.versions import REPO_ROOT, pinned
 
 EXAMPLE = REPO_ROOT / "images" / "nginx" / "compose.acme.yaml"
 OVERRIDE = REPO_ROOT / "tests" / "e2e" / "acme" / "compose.pebble.yaml"
-DOMAIN = "dk-example.test"
-SERVICE = "dk-nginx"
+DOMAIN = "pqtk-example.test"
+SERVICE = "pqtk-nginx"
 
 
 def free_port() -> int:
@@ -71,12 +71,12 @@ class Acme:
 def acme(nginx_image: str) -> Iterator[Acme]:
     active = Acme(f"{names.PREFIX}t-{uuid.uuid4().hex[:8]}")
     settings = {
-        "DK_DOMAIN": DOMAIN,
-        "DK_ACME_EMAIL": f"ops@{DOMAIN}",
-        "DK_ACME_SERVER": "https://pebble:14000/dir",
-        "DK_ACME_INTERVAL": "5",
-        "DK_ACME_HTTP_PORT": str(free_port()),
-        "DK_EXAMPLE_PORT": str(free_port()),
+        "PQTK_DOMAIN": DOMAIN,
+        "PQTK_ACME_EMAIL": f"ops@{DOMAIN}",
+        "PQTK_ACME_SERVER": "https://pebble:14000/dir",
+        "PQTK_ACME_INTERVAL": "5",
+        "PQTK_ACME_HTTP_PORT": str(free_port()),
+        "PQTK_EXAMPLE_PORT": str(free_port()),
     }
     os.environ.update(settings)
     try:
@@ -96,7 +96,7 @@ def acme(nginx_image: str) -> Iterator[Acme]:
             os.environ.pop(key, None)
 
 
-def test_the_sidecar_obtains_a_certificate_and_dk_nginx_starts(acme: Acme) -> None:
+def test_the_sidecar_obtains_a_certificate_and_pqtk_nginx_starts(acme: Acme) -> None:
     init = acme.logs("acme-init")
     assert f"acme: installed a new certificate for {DOMAIN}" in init
     lines = [line for line in acme.logs().splitlines() if "self-test PASS:" in line]
@@ -141,14 +141,14 @@ def test_the_certificate_has_a_p384_key(acme: Acme) -> None:
     assert f"DNS:{DOMAIN}" in text
 
 
-def test_a_renewal_reloads_dk_nginx_with_the_new_certificate(acme: Acme) -> None:
+def test_a_renewal_reloads_pqtk_nginx_with_the_new_certificate(acme: Acme) -> None:
     before = acme.fingerprint()
     assert "Fingerprint=" in before
     acme.wait_for("sent SIGHUP to the proxy", service="acme-renew")
     acme.wait_for("self-test PASS after the reload")
     deadline = time.monotonic() + 30
     while acme.fingerprint() == before:
-        assert time.monotonic() < deadline, "dk-nginx still serves the old certificate"
+        assert time.monotonic() < deadline, "pqtk-nginx still serves the old certificate"
         time.sleep(0.5)
     assert "self-test FAILED" not in acme.logs()
     state = acme.compose("ps", "--format", "{{.Service}} {{.State}}")

@@ -1,18 +1,18 @@
-# Rendered by dk-entrypoint from the profile "${DK_PROFILE}". Do not edit the rendered file.
+# Rendered by pqtk-entrypoint from the profile "${PQTK_PROFILE}". Do not edit the rendered file.
 # A line `@tag ...` and a block `@begin tag` to `@end tag` stay only when the feature is on.
 {
-	# No admin endpoint and no HTTP/3 in this image. Automatic certificates only with DK_ACME=on.
+	# No admin endpoint and no HTTP/3 in this image. Automatic certificates only with PQTK_ACME=on.
 	admin off
 @noacme 	auto_https off
 @begin acme
-	# DK_ACME=on: Caddy obtains and renews the certificate. No HTTP redirects.
+	# PQTK_ACME=on: Caddy obtains and renews the certificate. No HTTP redirects.
 	auto_https disable_redirects
-	http_port ${DK_ACME_HTTP_PORT}
-	https_port ${DK_LISTEN}
-	email ${DK_ACME_EMAIL}
-	acme_ca ${DK_ACME_SERVER}
-@acmeroot 	acme_ca_root ${DK_ACME_CA_ROOT}
-	storage file_system ${DK_ACME_DIR}
+	http_port ${PQTK_ACME_HTTP_PORT}
+	https_port ${PQTK_LISTEN}
+	email ${PQTK_ACME_EMAIL}
+	acme_ca ${PQTK_ACME_SERVER}
+@acmeroot 	acme_ca_root ${PQTK_ACME_CA_ROOT}
+	storage file_system ${PQTK_ACME_DIR}
 @end acme
 	servers {
 		protocols h1 h2
@@ -26,23 +26,23 @@
 @metrics 	metrics
 }
 
-@noacme :${DK_LISTEN} {
-@noacme 	tls ${DK_CERT} ${DK_KEY} {
-@acme ${DK_DOMAIN}:${DK_LISTEN} {
+@noacme :${PQTK_LISTEN} {
+@noacme 	tls ${PQTK_CERT} ${PQTK_KEY} {
+@acme ${PQTK_DOMAIN}:${PQTK_LISTEN} {
 @acme 	tls {
 @acme 		key_type p384
 		# TLS 1.0 and 1.1 are off in every profile.
 @tls12 		protocols tls1.2 tls1.3
 @tls13only 		protocols tls1.3
 		# The group list comes from profiles.toml, in Caddy spelling.
-		curves ${DK_GROUPS_SPACE}
+		curves ${PQTK_GROUPS_SPACE}
 		# TLS 1.2 only. Caddy has no setting for the TLS 1.3 cipher suites.
-@tls12 		ciphers ${DK_CIPHERS_SPACE}
+@tls12 		ciphers ${PQTK_CIPHERS_SPACE}
 	}
 
 	# One JSON object per request. The filter removes Caddy's own fields: they
 	# hold the query string and the headers.
-	log dk {
+	log pqtk {
 		output stdout
 		format filter {
 			wrap json {
@@ -62,7 +62,7 @@
 			}
 		}
 	}
-	log_append service ${DK_SERVICE}
+	log_append service ${PQTK_SERVICE}
 	log_append client_addr {http.request.remote.host}
 	log_append tls_version {http.request.tls.version}
 	# Caddy has no placeholder for the negotiated group (upstream gap UG-1).
@@ -72,15 +72,15 @@
 	log_append method {http.request.method}
 	log_append path {http.request.uri.path}
 
-@bplain 	reverse_proxy ${DK_BACKEND_ADDR}
+@bplain 	reverse_proxy ${PQTK_BACKEND_ADDR}
 @begin btls
 	# The backend hop: the first tier of the profile only.
-	reverse_proxy https://${DK_BACKEND} {
+	reverse_proxy https://${PQTK_BACKEND} {
 		transport http {
-			tls_server_name ${DK_BACKEND_HOST}
-			tls_curves ${DK_BACKEND_GROUPS_SPACE}
+			tls_server_name ${PQTK_BACKEND_HOST}
+			tls_curves ${PQTK_BACKEND_GROUPS_SPACE}
 @bnoverify 			tls_insecure_skip_verify
-@bverify 			tls_trust_pool file ${DK_BACKEND_CA}
+@bverify 			tls_trust_pool file ${PQTK_BACKEND_CA}
 		}
 	}
 @end btls

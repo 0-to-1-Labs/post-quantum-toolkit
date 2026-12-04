@@ -13,10 +13,10 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from dk_harness import Container, Harness
-from dk_harness.harness import docker
-from dk_harness.images import ImageSpec
-from dk_harness.versions import pinned
+from pqtk_harness import Container, Harness
+from pqtk_harness.harness import docker
+from pqtk_harness.images import ImageSpec
+from pqtk_harness.versions import pinned
 
 TEMPLATE = {
     "nginx": "nginx.conf.template",
@@ -66,12 +66,12 @@ def test_the_image_adds_a_known_set_of_files_and_no_key(
     """IMG-R1 and "no secrets in image layers"."""
     files = added_files(image, pinned(spec.base_pin), tmp_path)
     assert set(files) == {
-        "usr/local/bin/dk-probe",
-        "usr/local/bin/dk-entrypoint",
-        "usr/share/dk/LICENSE",
-        "usr/share/dk/profiles.toml",
-        "usr/share/dk/dk-lib.sh",
-        f"etc/dk/{TEMPLATE[spec.proxy]}",
+        "usr/local/bin/pqtk-probe",
+        "usr/local/bin/pqtk-entrypoint",
+        "usr/share/pqtk/LICENSE",
+        "usr/share/pqtk/profiles.toml",
+        "usr/share/pqtk/pqtk-lib.sh",
+        f"etc/pqtk/{TEMPLATE[spec.proxy]}",
     }
     for name, content in files.items():
         for marker in KEY_MARKERS:
@@ -86,7 +86,7 @@ def test_the_image_runs_with_no_capability_and_a_read_only_root(
     container = harness.start(
         image,
         host,
-        env={"DK_BACKEND": "backend:80"},
+        env={"PQTK_BACKEND": "backend:80"},
         docker_args=[
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges",

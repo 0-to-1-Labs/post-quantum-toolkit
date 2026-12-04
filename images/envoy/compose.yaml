@@ -1,13 +1,13 @@
-# Example: dk-envoy in front of a sample HTTP backend.
+# Example: pqtk-envoy in front of a sample HTTP backend.
 #
 #   docker compose -f images/envoy/compose.yaml up -d
-#   docker compose -f images/envoy/compose.yaml logs dk-envoy | grep self-test
+#   docker compose -f images/envoy/compose.yaml logs pqtk-envoy | grep self-test
 #
 # The `certs` service makes a self-signed test certificate at the first start.
 # For real use, remove it and mount your own certificate and key at /certs.
 # The image pins equal images/_shared/versions.env.
 
-name: dk-envoy-example
+name: pqtk-envoy-example
 
 services:
   certs:
@@ -35,17 +35,17 @@ services:
   backend:
     image: nginx:mainline@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3
 
-  dk-envoy:
-    image: dk-envoy:dev
+  pqtk-envoy:
+    image: pqtk-envoy:dev
     build:
       context: ../..
       dockerfile: images/Dockerfile
       target: envoy
     environment:
-      DK_BACKEND: backend:80
-      DK_PROFILE: compat
+      PQTK_BACKEND: backend:80
+      PQTK_PROFILE: compat
     ports:
-      - "127.0.0.1:${DK_EXAMPLE_PORT:-8443}:8443"
+      - "127.0.0.1:${PQTK_EXAMPLE_PORT:-8443}:8443"
     volumes:
       - certs:/certs:ro
     depends_on:

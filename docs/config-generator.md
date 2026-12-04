@@ -1,15 +1,15 @@
-# The config generator: `dk-config`
+# The config generator: `pqtk-config`
 
-`dk-config` prints the TLS settings for a server that you run yourself.
+`pqtk-config` prints the TLS settings for a server that you run yourself.
 You give it the server, the versions, and a profile. It prints a config fragment, the warnings, and the command that proves the result.
 
-The `dk-` name is a placeholder. The tool is not released yet; run it from this repository.
+The tool is not released yet; run it from this repository.
 
 ## Quick start
 
 ```
-uv run dk-config detect
-uv run dk-config generate --server nginx --server-version 1.31.10 \
+uv run pqtk-config detect
+uv run pqtk-config generate --server nginx --server-version 1.31.10 \
   --tls-lib openssl --tls-lib-version 3.5.9 --profile compat
 ```
 
@@ -19,7 +19,7 @@ uv run dk-config generate --server nginx --server-version 1.31.10 \
 The fragment goes to stdout. Warnings and the verify command go to stderr. So this works:
 
 ```
-uv run dk-config generate ... > /etc/nginx/conf.d/00-tls.conf
+uv run pqtk-config generate ... > /etc/nginx/conf.d/00-tls.conf
 ```
 
 Each fragment starts with a comment that says where to put it.
@@ -54,7 +54,7 @@ The tested range starts at the lowest version that this project tested. It is no
 A fragment that looks right is not proof. After you load it, run the verify command from the output:
 
 ```
-dk-probe check your-host:443 --profile compat
+pqtk-probe check your-host:443 --profile compat
 ```
 
 The check makes real handshakes. It fails when the server negotiates a classical group with a modern client, when it prefers a classical key share over a hybrid group, or when it accepts AES-128.

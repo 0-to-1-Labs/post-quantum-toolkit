@@ -53,12 +53,12 @@ Aggregate by class, by client network (configurable prefix length), and by user 
 
 ### Outputs
 
-- **Prometheus metrics:** `dk_tls_handshakes_total{class,group,tls_version}` and `dk_tls_classical_clients` (a bounded top-N gauge).
-- **Report:** `dk-monitor report --since 7d` prints a table and JSON:
+- **Prometheus metrics:** `pqtk_tls_handshakes_total{class,group,tls_version}` and `pqtk_tls_classical_clients` (a bounded top-N gauge).
+- **Report:** `pqtk-monitor report --since 7d` prints a table and JSON:
   total connections, share per class, the top classical clients, and a daily trend.
 - **Readiness verdict:** "ready for pq-required" when classical share stays under a threshold (default 0.1%) for a window (default 14 days).
 - **Dashboards:** a Grafana dashboard JSON and example alert rules.
-- **Exposure report:** `dk-monitor exposure [--since DATE]` lists, per service: the first and last date with a classical handshake, the count and share of classical handshakes, and the weakest cipher seen.
+- **Exposure report:** `pqtk-monitor exposure [--since DATE]` lists, per service: the first and last date with a classical handshake, the count and share of classical handshakes, and the weakest cipher seen.
   A team uses it to decide which credentials to rotate: a secret that a service received or sent over a classical connection can be in a recorded session.
   The report states its own limit on every run: it knows nothing about traffic before the monitor started. For that period, treat every service as exposed.
 
@@ -88,7 +88,7 @@ A local embedded store (SQLite) with daily roll-ups. Raw lines are not kept.
 - **MON-R12** The monitor runs as a sidecar container, a systemd service, or a one-shot batch command.
 - **MON-R13** The report exports CSV and JSON for audit evidence.
 - **MON-R14** The monitor maps each proxy spelling of a group to one canonical name before it counts. `P-384`, `SECP384R1`, and `secp384r1` count as one group.
-- **MON-R15** A line with a TLS version and no group (for example, from `dk-caddy`) counts as class `unknown`, with a separate reason label. It never counts as hybrid.
+- **MON-R15** A line with a TLS version and no group (for example, from `pqtk-caddy`) counts as class `unknown`, with a separate reason label. It never counts as hybrid.
 - **MON-R16** The monitor counts connections per certificate signature class when the input carries the field. The report shows the share per class. An input with no such field shows "not available", never zero.
 - **MON-R17** The monitor parses Zeek `ssl.log` and produces the same metrics and report as for proxy logs.
 - **MON-R18** `exposure` reports, per service, the first and last classical handshake, the classical count and share, and the weakest cipher suite seen. It exports table, JSON, and CSV. It prints the date the monitor's data starts and says that earlier traffic is unknown.
@@ -102,7 +102,7 @@ A local embedded store (SQLite) with daily roll-ups. Raw lines are not kept.
 ## Validation
 
 - Unit tests per parser with real sample lines from each proxy.
-- A replay test: generate a known mix of handshakes with `dk-probe` against a spec 01 image, then assert the report matches.
+- A replay test: generate a known mix of handshakes with `pqtk-probe` against a spec 01 image, then assert the report matches.
 - A fuzz target per parser.
 - A throughput benchmark for MON-R9.
 

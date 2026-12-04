@@ -14,10 +14,10 @@ The host has no Rust toolchain, so `cargo run` ran in the pinned `rust` containe
 
 ```
 $ docker-compose -f images/nginx/compose.yaml up -d
-$ docker-compose -f images/nginx/compose.yaml logs dk-nginx | grep 'self-test'
-dk-nginx-1  | dk-nginx: self-test PASS: nginx/1.31.10, OpenSSL 3.5.9, profile compat, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
+$ docker-compose -f images/nginx/compose.yaml logs pqtk-nginx | grep 'self-test'
+pqtk-nginx-1  | pqtk-nginx: self-test PASS: nginx/1.31.10, OpenSSL 3.5.9, profile compat, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
 
-$ cargo run -q -p dk-probe -- tls localhost:8443 --json
+$ cargo run -q -p pqtk-probe -- tls localhost:8443 --json
 {
   "schema": 1,
   "target": "localhost:8443",
@@ -52,14 +52,14 @@ Its request got HTTP 200, and the access log recorded the truth:
 This is the classical fallback of `compat`, and the log shows it. The startup output also says so:
 
 ```
-dk-nginx: limit: classical fallback is ON (secp384r1): old clients connect with no PQ protection
+pqtk-nginx: limit: classical fallback is ON (secp384r1): old clients connect with no PQ protection
 ```
 
 More checks from the same run:
 
 | Check | Result |
 |---|---|
-| `dk-probe check localhost:8443 --profile compat` | `PASS`, exit 0 |
+| `pqtk-probe check localhost:8443 --profile compat` | `PASS`, exit 0 |
 | `openssl s_client -groups secp384r1:X25519MLKEM768` (classical key share first, IMG-R18) | `Negotiated TLS1.3 group: X25519MLKEM768` |
 | `openssl s_client -groups secp384r1` (classical-only client) | `Peer Temp Key: ECDH, secp384r1, 384 bits` |
 | `docker inspect` user | `101:101` |
@@ -70,22 +70,22 @@ The test replaces the config template in the container with one that has `ssl_ec
 nginx accepts the config and starts. The self-test makes a real handshake, sees a classical group, stops nginx, and exits.
 
 ```
-dk-nginx: self-test FAILED (probe exit code 1). This container cannot prove PQ key exchange. It stops now.
-dk-nginx:   FAIL: 127.0.0.1:8443 against the profile compat
-dk-nginx:   target: 127.0.0.1:8443
-dk-nginx:   mode: default
-dk-nginx:   ok: true
-dk-nginx:   tls_version: 1.3
-dk-nginx:   negotiated_group: secp384r1
-dk-nginx:   group_class: classical
-dk-nginx:   cipher_suite: TLS_AES_256_GCM_SHA384
-dk-nginx:   failure: the default handshake negotiated the classical group secp384r1; the compat profile needs a hybrid group for a client that offers one
+pqtk-nginx: self-test FAILED (probe exit code 1). This container cannot prove PQ key exchange. It stops now.
+pqtk-nginx:   FAIL: 127.0.0.1:8443 against the profile compat
+pqtk-nginx:   target: 127.0.0.1:8443
+pqtk-nginx:   mode: default
+pqtk-nginx:   ok: true
+pqtk-nginx:   tls_version: 1.3
+pqtk-nginx:   negotiated_group: secp384r1
+pqtk-nginx:   group_class: classical
+pqtk-nginx:   cipher_suite: TLS_AES_256_GCM_SHA384
+pqtk-nginx:   failure: the default handshake negotiated the classical group secp384r1; the compat profile needs a hybrid group for a client that offers one
 container exit code: 1
 ```
 
 Eleven more tests show a non-zero exit with a printed reason before the port opens: a group list that nginx rejects,
-no `DK_BACKEND`, a fallback list with a hybrid group, an unknown group, two config-injection values, a profile that M1 does not have,
-a port below 1025, a key file that is not readable, and a bad `DK_SELFTEST` value.
+no `PQTK_BACKEND`, a fallback list with a hybrid group, an unknown group, two config-injection values, a profile that M1 does not have,
+a port below 1025, a key file that is not readable, and a bad `PQTK_SELFTEST` value.
 
 ## 3. Requirements
 
@@ -93,10 +93,10 @@ a port below 1025, a key file that is not readable, and a bad `DK_SELFTEST` valu
 |---|---|---|
 | PRB-R1 | `tests/e2e/test_probe_tls.py`: `test_tls_reports_the_hybrid_group`, `test_tls_reports_the_classical_group` (against `openssl s_server`; `s_client` agrees) | pass |
 | PRB-R7 | `test_check_compat_passes_on_a_hybrid_server` (exit 0), `test_check_compat_fails_on_a_classical_server` (exit 1); unit tests in `check.rs` | pass |
-| PRB-R10 | `crates/dk-probe/tests/cli.rs`: `a_black_hole_target_gives_exit_2_within_the_timeout` (a listener that never answers; 2 s limit); e2e: unreachable, refused, and unknown-host targets give exit 2 | pass |
+| PRB-R10 | `crates/pqtk-probe/tests/cli.rs`: `a_black_hole_target_gives_exit_2_within_the_timeout` (a listener that never answers; 2 s limit); e2e: unreachable, refused, and unknown-host targets give exit 2 | pass |
 | PRB-R11 | `unsafe_code = "forbid"` as a workspace lint in `Cargo.toml`; the build and `clippy` pass | pass |
 | PRB-R12 | The harness calls the CLI with `--json` (`Harness.probe`) | pass |
-| PRB-R19 (new) | `test_profile_prints_the_openssl_group_list`, `test_profile_fallback_override_cannot_remove_the_hybrid_tier`; unit tests in `dk-profiles` | pass |
+| PRB-R19 (new) | `test_profile_prints_the_openssl_group_list`, `test_profile_fallback_override_cannot_remove_the_hybrid_tier`; unit tests in `pqtk-profiles` | pass |
 | IMG-R1 | `test_the_nginx_binary_is_the_official_one`: SHA-256 of `nginx`, `libssl`, and `libcrypto` equals the official image | pass |
 | IMG-R2 (`compat`) | `test_probe_and_openssl_read_the_hybrid_group` | pass |
 | IMG-R4 | `test_the_self_test_prints_one_status_line`, `test_a_group_list_with_no_hybrid_group_stops_the_container`, `test_selftest_off_says_that_there_is_no_proof` | pass |
@@ -133,15 +133,15 @@ I worked through the checklist for M1.3, M1.4, M1.5, and M1.6. No item is an ope
 
 | ID | Change | File |
 |---|---|---|
-| PRB-R19 | New. `dk-probe profile <name>` prints the group list of a profile in OpenSSL syntax. The image needs it so that no group list exists outside `profiles.toml`. | `specs/11-shared-probe.md` |
+| PRB-R19 | New. `pqtk-probe profile <name>` prints the group list of a profile in OpenSSL syntax. The image needs it so that no group list exists outside `profiles.toml`. | `specs/11-shared-probe.md` |
 | IMG-R24 | New. Stdout carries JSON access log lines only; status and errors go to stderr. | `specs/01-pq-proxy-images.md` |
-| IMG-R25 | New. `DK_FALLBACK_GROUPS` changes the fallback tier only; the image refuses a group that is not a known classical group. | `specs/01-pq-proxy-images.md` |
+| IMG-R25 | New. `PQTK_FALLBACK_GROUPS` changes the fallback tier only; the image refuses a group that is not a known classical group. | `specs/01-pq-proxy-images.md` |
 
 Design text with no requirement change:
 
 - Spec 11: the `--timeout SECONDS` flag (PRB-R10); the group order inside a mode; the JSON shape of a `check` result; the probe still checks the handshake signature when chain validation is off.
 - Spec 11: the `interim` certificate text now cites the advisory, not press quotes.
-- Spec 01: startup step 1 names `dk-probe profile` and the character check on variables; the log can carry `time`, `method`, `path`, and `status`, and never a query string.
+- Spec 01: startup step 1 names `pqtk-probe profile` and the character check on variables; the log can carry `time`, `method`, `path`, and `status`, and never a query string.
 - Plan: section 3 lists the three new IDs; M0.1 is marked done.
 
 ### M0.1: the NSA advisory
@@ -192,16 +192,16 @@ Specs that it touches:
 
 ### Differences from the plan
 
-1. **M1.6 uses a replaced template, not a variable.** The plan says "`DK_FALLBACK_GROUPS` that removes all hybrid groups through a test override". I did not add a variable that can remove the hybrid groups: it would be a switch in the production image that turns PQ off. The test copies a broken template into the container. `DK_FALLBACK_GROUPS` exists, and it cannot touch the hybrid tier.
-2. **The `dk-profiles` crate exists now.** The plan has it in M2.1. The probe needs the class table for `group_class`, so I made the crate with `compat` only. M2.1 adds data and the alias table; it needs no rewrite.
-3. **A new subcommand, `dk-probe profile`** (PRB-R19). The entrypoint is a shell script and cannot read TOML.
+1. **M1.6 uses a replaced template, not a variable.** The plan says "`PQTK_FALLBACK_GROUPS` that removes all hybrid groups through a test override". I did not add a variable that can remove the hybrid groups: it would be a switch in the production image that turns PQ off. The test copies a broken template into the container. `PQTK_FALLBACK_GROUPS` exists, and it cannot touch the hybrid tier.
+2. **The `pqtk-profiles` crate exists now.** The plan has it in M2.1. The probe needs the class table for `group_class`, so I made the crate with `compat` only. M2.1 adds data and the alias table; it needs no rewrite.
+3. **A new subcommand, `pqtk-probe profile`** (PRB-R19). The entrypoint is a shell script and cannot read TOML.
 4. **The probe image is a target in `images/nginx/Dockerfile`** (`--target probe`). The tests need the probe on the Docker network. M3 must move this stage to a shared place.
-5. **Two items came early, because they were one line each:** the `compat` limit line at startup (part of IMG-R23) and the `service` field in the log (host name only; no `DK_SERVICE`).
+5. **Two items came early, because they were one line each:** the `compat` limit line at startup (part of IMG-R23) and the `service` field in the log (host name only; no `PQTK_SERVICE`).
 6. **The probe JSON is the M1 subset.** It has no certificate field, no `accepts_aes128`, and no `hello_retry`. `check` has no `not_tested` list.
 7. **The image has no IPv6 listener and no cipher policy.** The README says so.
 8. **`docker compose` does not work on this host.** The Compose plugin is installed by Homebrew but the Docker CLI does not find it. The harness accepts both forms.
 9. **The demo `curl` on macOS gets the classical fallback** (section 1). The plan's demo assumed a hybrid group there.
-10. **The name constant is partial.** Rust and Python each have one `names` module. Cargo package names, the `DK_*` variable names, and the names in the shell script and the nginx template stay as text. M6.6 needs a `grep` for those.
+10. **The name constant is partial.** Rust and Python each have one `names` module. Cargo package names, the `PQTK_*` variable names, and the names in the shell script and the nginx template stay as text. M6.6 needs a `grep` for those.
 11. **Developer tooling that the plan does not name:** `tools/cargo.sh` runs `cargo` in the pinned container. For `cargo deny`, I downloaded the release binary 0.22.3 inside that container and checked its SHA-256 file.
 12. **No top-level `README.md`.** The plan does not ask for one in M1.
 13. **Git:** you chose "commit all, then branch". The commit `25aa291` is on `specs-and-phase-1-plan`. `m1-thin-path` starts there.

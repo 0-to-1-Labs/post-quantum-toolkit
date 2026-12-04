@@ -1,7 +1,7 @@
 [project]
-name = "dk-tools"
+name = "pqtk-tools"
 version = "0.1.0"
-description = "The config generator (dk-config) and the test harness of the project."
+description = "The config generator (pqtk-config) and the test harness of the project."
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = ["jsonschema>=4.23"]
@@ -10,19 +10,19 @@ dependencies = ["jsonschema>=4.23"]
 dev = ["pytest>=8", "pytest-socket>=0.7", "ruff>=0.8", "mypy>=1.13", "types-jsonschema>=4.23"]
 
 [project.scripts]
-dk-config = "dk_config.cli:main"
+pqtk-config = "pqtk_config.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["python/dk_harness", "python/dk_config"]
+packages = ["python/pqtk_harness", "python/pqtk_config"]
 
 # The generator reads two data files. The wheel carries a copy of each.
 [tool.hatch.build.targets.wheel.force-include]
-"support.toml" = "dk_config/_data/support.toml"
-"profiles.toml" = "dk_config/_data/profiles.toml"
+"support.toml" = "pqtk_config/_data/support.toml"
+"profiles.toml" = "pqtk_config/_data/profiles.toml"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

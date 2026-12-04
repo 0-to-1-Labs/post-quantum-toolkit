@@ -1,5 +1,5 @@
 #!/bin/sh
-# dk-haproxy entrypoint. The startup sequence is in dk-lib.sh.
+# pqtk-haproxy entrypoint. The startup sequence is in pqtk-lib.sh.
 set -eu
 
 SERVER=haproxy
@@ -21,6 +21,6 @@ proxy_version() { haproxy -v | sed -n 's/^HAProxy version \([^ ]*\).*/HAProxy \1
 
 tls_lib_version() { haproxy -vv | sed -n 's/^Running on SSL library version : \([A-Za-z-]* [^ ]*\).*/\1/p'; }
 
-# shellcheck source=images/_shared/dk-lib.sh
-. /usr/share/dk/dk-lib.sh
-dk_main
+# shellcheck source=images/_shared/pqtk-lib.sh
+. /usr/share/pqtk/pqtk-lib.sh
+pqtk_main

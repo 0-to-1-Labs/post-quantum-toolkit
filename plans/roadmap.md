@@ -36,7 +36,7 @@ Facts to verify before the Phase 2 plan: `00-context.md` section 10, items 8, 9,
 
 1. **Spec 10, CI gate.** Needs the generator rules data and the probe. First task: decide between a new tool and rule packs for Checkov or Trivy. The cipher policy from `profiles.toml` is one more rule.
 2. **Spec 09, guide and checker.** Needs the probe. Needs the spec 05 matrix for honest advice about old clients.
-   It now has ten pages. Page 9 is the credential rotation runbook; it uses `dk-monitor exposure` from Phase 1.
+   It now has ten pages. Page 9 is the credential rotation runbook; it uses `pqtk-monitor exposure` from Phase 1.
 3. **Spec 08, Parts 2 to 4: reference CA, dual-chain transition, Kubernetes.** Scope follows the Part 1 result from Phase 2.
 
 Facts to verify before the Phase 3 plan: `00-context.md` section 4.6 and section 10, items 7, 10, and 12.

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from dk_harness.images import IMAGES, ImageSpec
-from dk_harness.versions import REPO_ROOT
+from pqtk_harness.images import IMAGES, ImageSpec
+from pqtk_harness.versions import REPO_ROOT
 
 # One phrase per known limit of specs/00-context.md section 7.
 KNOWN_LIMITS = [

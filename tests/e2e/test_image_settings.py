@@ -11,14 +11,14 @@ from pathlib import Path
 
 import pytest
 
-from dk_harness import Container, Harness
-from dk_harness.harness import docker
-from dk_harness.images import ImageSpec
-from dk_harness.versions import REPO_ROOT
+from pqtk_harness import Container, Harness
+from pqtk_harness.harness import docker
+from pqtk_harness.images import ImageSpec
+from pqtk_harness.versions import REPO_ROOT
 
 PORT = 8443
 HYBRID = "X25519MLKEM768"
-BACKEND = {"DK_BACKEND": "backend:80"}
+BACKEND = {"PQTK_BACKEND": "backend:80"}
 
 # The rendered config file of each image, and the template line that holds the group list.
 CONF_NAME = {
@@ -28,10 +28,10 @@ CONF_NAME = {
     "envoy": "envoy.yaml",
 }
 GROUPS_LINE = {
-    "nginx": ("ssl_ecdh_curve ${DK_GROUPS};", "ssl_ecdh_curve {};"),
-    "haproxy": ("ssl-default-bind-curves ${DK_GROUPS}", "ssl-default-bind-curves {}"),
-    "caddy": ("curves ${DK_GROUPS_SPACE}", "curves {}"),
-    "envoy": ("ecdh_curves: [${DK_GROUPS_COMMA}]", "ecdh_curves: [{}]"),
+    "nginx": ("ssl_ecdh_curve ${PQTK_GROUPS};", "ssl_ecdh_curve {};"),
+    "haproxy": ("ssl-default-bind-curves ${PQTK_GROUPS}", "ssl-default-bind-curves {}"),
+    "caddy": ("curves ${PQTK_GROUPS_SPACE}", "curves {}"),
+    "envoy": ("ecdh_curves: [${PQTK_GROUPS_COMMA}]", "ecdh_curves: [{}]"),
 }
 # The spelling of secp384r1 in each config.
 P384 = {"nginx": "secp384r1", "haproxy": "secp384r1", "caddy": "secp384r1", "envoy": "P-384"}
@@ -43,12 +43,12 @@ def template_path(spec: ImageSpec) -> Path:
 
 
 def template_in_image(spec: ImageSpec) -> str:
-    return f"/etc/dk/{CONF_NAME[spec.proxy]}.template"
+    return f"/etc/pqtk/{CONF_NAME[spec.proxy]}.template"
 
 
 def start_proxy(harness: Harness, image: str, alias: str, env: dict[str, str]) -> Container:
     """Start an image and wait for the end of its startup sequence."""
-    return harness.start_proxy(image, alias, env, port=int(env.get("DK_LISTEN", PORT)))
+    return harness.start_proxy(image, alias, env, port=int(env.get("PQTK_LISTEN", PORT)))
 
 
 def broken_template(spec: ImageSpec, tmp_path: Path, old: str, new: str) -> Path:
@@ -73,7 +73,7 @@ def test_fallback_groups_replaces_the_fallback_tier_only(
     harness: Harness, spec: ImageSpec, image: str, backend: Container
 ) -> None:
     host = f"fb521-{spec.id}"
-    container = start_proxy(harness, image, host, {**BACKEND, "DK_FALLBACK_GROUPS": "secp521r1"})
+    container = start_proxy(harness, image, host, {**BACKEND, "PQTK_FALLBACK_GROUPS": "secp521r1"})
     assert harness.openssl_client(host, PORT).negotiated_group == HYBRID
     assert harness.probe("tls", f"{host}:{PORT}", "--json").json["negotiated_group"] == HYBRID
     classical = harness.openssl_client(host, PORT, groups="secp521r1:secp384r1")
@@ -86,7 +86,7 @@ def test_an_empty_fallback_list_refuses_classical_clients(
     harness: Harness, spec: ImageSpec, image: str, backend: Container
 ) -> None:
     host = f"nofb-{spec.id}"
-    container = start_proxy(harness, image, host, {**BACKEND, "DK_FALLBACK_GROUPS": ""})
+    container = start_proxy(harness, image, host, {**BACKEND, "PQTK_FALLBACK_GROUPS": ""})
     assert harness.openssl_client(host, PORT).negotiated_group == HYBRID
     assert not harness.openssl_client(host, PORT, groups="secp384r1:X25519:secp256r1").ok
     assert "classical fallback is ON" not in container.stderr()
@@ -100,10 +100,10 @@ def test_the_listen_port_and_the_default_service_name(
     harness: Harness, spec: ImageSpec, image: str, backend: Container
 ) -> None:
     host = f"port-{spec.id}"
-    container = start_proxy(harness, image, host, {**BACKEND, "DK_LISTEN": "9443"})
+    container = start_proxy(harness, image, host, {**BACKEND, "PQTK_LISTEN": "9443"})
     assert harness.openssl_client(host, 9443).negotiated_group == HYBRID
     assert harness.curl(f"https://{host}:9443/port-test").status == 404
-    # With no DK_SERVICE, the `service` field is the container host name.
+    # With no PQTK_SERVICE, the `service` field is the container host name.
     hostname = container.exec("cat", "/proc/sys/kernel/hostname").stdout.strip()
     assert container.log_line_for("/port-test")["service"] == hostname
 
@@ -112,7 +112,7 @@ def test_selftest_off_says_that_there_is_no_proof(
     harness: Harness, spec: ImageSpec, image: str, backend: Container
 ) -> None:
     host = f"noselftest-{spec.id}"
-    container = start_proxy(harness, image, host, {**BACKEND, "DK_SELFTEST": "off"})
+    container = start_proxy(harness, image, host, {**BACKEND, "PQTK_SELFTEST": "off"})
     stderr = container.stderr()
     assert "self-test is OFF" in stderr
     assert "no proof of PQ key exchange" in stderr
@@ -136,7 +136,7 @@ def test_a_weak_certificate_is_named_at_startup(
 ) -> None:
     """IMG-R23: an RSA 2048 certificate is a limit line, not a failure."""
     harness.make_cert("rsa2048", "-newkey", "rsa:2048")
-    env = {**BACKEND, "DK_CERT": "/certs/rsa2048.crt", "DK_KEY": "/certs/rsa2048.key"}
+    env = {**BACKEND, "PQTK_CERT": "/certs/rsa2048.crt", "PQTK_KEY": "/certs/rsa2048.key"}
     container = start_proxy(harness, image, f"weak-{spec.id}", env)
     stderr = container.stderr()
     assert "self-test PASS" in stderr
@@ -150,59 +150,59 @@ def test_a_weak_certificate_is_named_at_startup(
 # -- A bad setting stops the container before it listens ----------------------
 
 BAD_SETTINGS = [
-    ("nobackend", {}, "DK_BACKEND is not set"),
+    ("nobackend", {}, "PQTK_BACKEND is not set"),
     (
         "fbhybrid",
-        {**BACKEND, "DK_FALLBACK_GROUPS": "X25519MLKEM768"},
+        {**BACKEND, "PQTK_FALLBACK_GROUPS": "X25519MLKEM768"},
         "the fallback list takes classical groups only",
     ),
-    ("fbbogus", {**BACKEND, "DK_FALLBACK_GROUPS": "bogus"}, "unknown group: bogus"),
+    ("fbbogus", {**BACKEND, "PQTK_FALLBACK_GROUPS": "bogus"}, "unknown group: bogus"),
     (
         "fbinject",
-        {**BACKEND, "DK_FALLBACK_GROUPS": "secp384r1; ssl_protocols TLSv1"},
+        {**BACKEND, "PQTK_FALLBACK_GROUPS": "secp384r1; ssl_protocols TLSv1"},
         "unknown group",
     ),
     (
         "inject",
-        {"DK_BACKEND": "backend:80; } server { listen 9999"},
-        "DK_BACKEND has a character that is not permitted",
+        {"PQTK_BACKEND": "backend:80; } server { listen 9999"},
+        "PQTK_BACKEND has a character that is not permitted",
     ),
     (
         "certinject",
-        {**BACKEND, "DK_CERT": "/certs/tls.crt; x"},
-        "DK_CERT has a character that is not permitted",
+        {**BACKEND, "PQTK_CERT": "/certs/tls.crt; x"},
+        "PQTK_CERT has a character that is not permitted",
     ),
     (
         "keyinject",
-        {**BACKEND, "DK_KEY": "/certs/tls.key\nx"},
-        "DK_KEY has a character that is not permitted",
+        {**BACKEND, "PQTK_KEY": "/certs/tls.key\nx"},
+        "PQTK_KEY has a character that is not permitted",
     ),
     (
         "cainject",
-        {**BACKEND, "DK_BACKEND_TLS": "verify", "DK_BACKEND_CA": "/certs/tls.crt }"},
-        "DK_BACKEND_CA has a character that is not permitted",
+        {**BACKEND, "PQTK_BACKEND_TLS": "verify", "PQTK_BACKEND_CA": "/certs/tls.crt }"},
+        "PQTK_BACKEND_CA has a character that is not permitted",
     ),
-    ("noport", {"DK_BACKEND": "backend"}, "DK_BACKEND must be host:port"),
-    ("path", {"DK_BACKEND": "backend/x:80"}, "DK_BACKEND must be host:port"),
-    ("profile", {**BACKEND, "DK_PROFILE": "strict"}, "unknown profile: strict"),
-    ("lowport", {**BACKEND, "DK_LISTEN": "443"}, "DK_LISTEN must be from"),
-    ("nokey", {**BACKEND, "DK_KEY": "/certs/none.key"}, "cannot read the key"),
-    ("selftest", {**BACKEND, "DK_SELFTEST": "no"}, "DK_SELFTEST must be one of: on off"),
-    ("btls", {**BACKEND, "DK_BACKEND_TLS": "yes"}, "DK_BACKEND_TLS must be one of"),
+    ("noport", {"PQTK_BACKEND": "backend"}, "PQTK_BACKEND must be host:port"),
+    ("path", {"PQTK_BACKEND": "backend/x:80"}, "PQTK_BACKEND must be host:port"),
+    ("profile", {**BACKEND, "PQTK_PROFILE": "strict"}, "unknown profile: strict"),
+    ("lowport", {**BACKEND, "PQTK_LISTEN": "443"}, "PQTK_LISTEN must be from"),
+    ("nokey", {**BACKEND, "PQTK_KEY": "/certs/none.key"}, "cannot read the key"),
+    ("selftest", {**BACKEND, "PQTK_SELFTEST": "no"}, "PQTK_SELFTEST must be one of: on off"),
+    ("btls", {**BACKEND, "PQTK_BACKEND_TLS": "yes"}, "PQTK_BACKEND_TLS must be one of"),
     (
         "noca",
-        {**BACKEND, "DK_BACKEND_TLS": "verify", "DK_BACKEND_CA": "/certs/none.pem"},
+        {**BACKEND, "PQTK_BACKEND_TLS": "verify", "PQTK_BACKEND_CA": "/certs/none.pem"},
         "cannot read the trust roots file",
     ),
-    ("mode", {**BACKEND, "DK_MODE": "udp"}, "DK_MODE must be one of: http tcp"),
-    ("metrics", {**BACKEND, "DK_METRICS": "1"}, "DK_METRICS must be one of: on off"),
+    ("mode", {**BACKEND, "PQTK_MODE": "udp"}, "PQTK_MODE must be one of: http tcp"),
+    ("metrics", {**BACKEND, "PQTK_METRICS": "1"}, "PQTK_METRICS must be one of: on off"),
     (
         "clash",
-        {**BACKEND, "DK_METRICS": "on", "DK_LISTEN": "9145"},
-        "DK_LISTEN cannot be 9145 when DK_METRICS is on",
+        {**BACKEND, "PQTK_METRICS": "on", "PQTK_LISTEN": "9145"},
+        "PQTK_LISTEN cannot be 9145 when PQTK_METRICS is on",
     ),
-    ("service", {**BACKEND, "DK_SERVICE": 'a"b'}, "DK_SERVICE has a character"),
-    ("noconfig", {"DK_CONFIG": "/etc/none.conf"}, "cannot read the config file"),
+    ("service", {**BACKEND, "PQTK_SERVICE": 'a"b'}, "PQTK_SERVICE has a character"),
+    ("noconfig", {"PQTK_CONFIG": "/etc/none.conf"}, "cannot read the config file"),
 ]
 
 
@@ -228,13 +228,13 @@ def test_a_bad_setting_stops_the_container_before_it_listens(
 def test_tcp_mode_is_refused_where_the_proxy_has_none(
     harness: Harness, spec: ImageSpec, image: str, backend: Container
 ) -> None:
-    """IMG-R17: `dk-caddy` and `dk-envoy` refuse `DK_MODE=tcp` before they listen."""
+    """IMG-R17: `pqtk-caddy` and `pqtk-envoy` refuse `PQTK_MODE=tcp` before they listen."""
     if "tcp" in spec.modes:
         pytest.skip("this image has a stream mode; see test_image_features.py")
-    container = harness.start(image, f"tcp-{spec.id}", env={**BACKEND, "DK_MODE": "tcp"})
+    container = harness.start(image, f"tcp-{spec.id}", env={**BACKEND, "PQTK_MODE": "tcp"})
     assert container.wait(timeout=60) == 1
     stderr = container.stderr()
-    assert f"DK_MODE=tcp is not available in {spec.name}. It supports: http." in stderr
+    assert f"PQTK_MODE=tcp is not available in {spec.name}. It supports: http." in stderr
     assert "self-test" not in stderr
 
 
@@ -244,7 +244,7 @@ def test_a_fallback_group_that_the_proxy_does_not_support_is_refused(
     """IMG-R25. Caddy and Envoy have no X448."""
     if spec.proxy not in ("caddy", "envoy"):
         pytest.skip("the OpenSSL images support every group in the table")
-    env = {**BACKEND, "DK_FALLBACK_GROUPS": "X448"}
+    env = {**BACKEND, "PQTK_FALLBACK_GROUPS": "X448"}
     container = harness.start(image, f"x448-{spec.id}", env=env)
     assert container.wait(timeout=60) == 1
     assert f"the server {spec.proxy} does not support the group X448" in container.stderr()
@@ -302,7 +302,7 @@ def test_a_config_with_no_cipher_setting_stops_the_container(
     if not spec.limits_tls13_ciphers:
         pytest.skip("this proxy has no TLS 1.3 cipher setting; its limit is stated")
     text = template_path(spec).read_text()
-    lines = [line for line in text.splitlines(keepends=True) if "${DK_CIPHER" in line]
+    lines = [line for line in text.splitlines(keepends=True) if "${PQTK_CIPHER" in line]
     assert len(lines) >= 2, lines
     for line in lines:
         text = text.replace(line, "")
@@ -321,7 +321,7 @@ def test_envoy_with_no_group_list_stops_the_container(
     """Envoy offers no hybrid group without `ecdh_curves`. The image never serves in that state."""
     if spec.proxy != "envoy":
         pytest.skip("only Envoy has a classical default")
-    old = "                  ecdh_curves: [${DK_GROUPS_COMMA}]\n"
+    old = "                  ecdh_curves: [${PQTK_GROUPS_COMMA}]\n"
     path = broken_template(spec, tmp_path, old, "")
     container = harness.start(
         image, f"nocurves-{spec.id}", env=BACKEND, files={template_in_image(spec): path}

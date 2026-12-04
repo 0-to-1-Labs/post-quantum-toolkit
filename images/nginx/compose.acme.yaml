@@ -1,39 +1,39 @@
-# Example: dk-nginx with an ACME client as a sidecar (IMG-R21).
+# Example: pqtk-nginx with an ACME client as a sidecar (IMG-R21).
 # The sidecar is lego. It gets a certificate with the HTTP-01 challenge and
-# renews it. After each new certificate it sends SIGHUP to dk-nginx, and
-# dk-nginx runs its self-test again.
+# renews it. After each new certificate it sends SIGHUP to pqtk-nginx, and
+# pqtk-nginx runs its self-test again.
 #
-#   DK_DOMAIN=www.example.com DK_ACME_EMAIL=you@example.com \
+#   PQTK_DOMAIN=www.example.com PQTK_ACME_EMAIL=you@example.com \
 #     docker compose -f images/nginx/compose.acme.yaml up -d
 #
 # Before you start:
-#   - DNS for DK_DOMAIN must point to this host.
+#   - DNS for PQTK_DOMAIN must point to this host.
 #   - The CA must reach port 80 of this host from the internet.
 #   - The default CA is Let's Encrypt. Read its terms; the sidecar accepts them for you.
-#   - For a first test, set DK_ACME_SERVER=letsencrypt-staging. The production CA has rate limits.
+#   - For a first test, set PQTK_ACME_SERVER=letsencrypt-staging. The production CA has rate limits.
 #
 # How it works:
 #   - `acme-init` gets the first certificate, copies it to the `certs` volume, and exits.
-#   - `dk-nginx` starts after that.
-#   - `acme-renew` shares the PID namespace of `dk-nginx`. That lets it send
-#     SIGHUP to dk-nginx with no Docker socket.
+#   - `pqtk-nginx` starts after that.
+#   - `acme-renew` shares the PID namespace of `pqtk-nginx`. That lets it send
+#     SIGHUP to pqtk-nginx with no Docker socket.
 # The `acme` volume holds the ACME account key and the certificate key. Back it up; keep it private.
 # The image pins equal images/_shared/versions.env.
 
-name: dk-nginx-acme-example
+name: pqtk-nginx-acme-example
 
 x-acme: &acme
   image: goacme/lego:v5.8.2@sha256:35bc1a435059c2404229a97485668e74c1152dd0233fbe896bfc18c3961e6392
   environment: &acme-env
-    DK_DOMAIN: ${DK_DOMAIN:?Set DK_DOMAIN to the DNS name of the certificate}
-    DK_ACME_EMAIL: ${DK_ACME_EMAIL:?Set DK_ACME_EMAIL to your contact address}
-    DK_ACME_SERVER: ${DK_ACME_SERVER:-letsencrypt}
+    PQTK_DOMAIN: ${PQTK_DOMAIN:?Set PQTK_DOMAIN to the DNS name of the certificate}
+    PQTK_ACME_EMAIL: ${PQTK_ACME_EMAIL:?Set PQTK_ACME_EMAIL to your contact address}
+    PQTK_ACME_SERVER: ${PQTK_ACME_SERVER:-letsencrypt}
   volumes:
     - acme:/acme
     - certs:/certs
     - ./acme/acme.sh:/acme.sh:ro
   ports:
-    - "${DK_ACME_HTTP_PORT:-80}:80"
+    - "${PQTK_ACME_HTTP_PORT:-80}:80"
 
 services:
   acme-init:
@@ -44,17 +44,17 @@ services:
   backend:
     image: nginx:mainline@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3
 
-  dk-nginx:
-    image: dk-nginx:dev
+  pqtk-nginx:
+    image: pqtk-nginx:dev
     build:
       context: ../..
       dockerfile: images/Dockerfile
       target: nginx
     environment:
-      DK_BACKEND: backend:80
-      DK_PROFILE: compat
+      PQTK_BACKEND: backend:80
+      PQTK_PROFILE: compat
     ports:
-      - "${DK_EXAMPLE_PORT:-443}:8443"
+      - "${PQTK_EXAMPLE_PORT:-443}:8443"
     volumes:
       - certs:/certs:ro
     depends_on:
@@ -68,13 +68,13 @@ services:
     entrypoint: ["/bin/sh", "/acme.sh", "renew"]
     environment:
       <<: *acme-env
-      DK_ACME_RELOAD: "on"
+      PQTK_ACME_RELOAD: "on"
       # Seconds between two renewal checks. lego renews when the certificate is due.
-      DK_ACME_INTERVAL: ${DK_ACME_INTERVAL:-43200}
-    pid: "service:dk-nginx"
+      PQTK_ACME_INTERVAL: ${PQTK_ACME_INTERVAL:-43200}
+    pid: "service:pqtk-nginx"
     restart: unless-stopped
     depends_on:
-      dk-nginx:
+      pqtk-nginx:
         condition: service_started
 
 volumes:

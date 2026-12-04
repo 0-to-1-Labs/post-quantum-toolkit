@@ -1,4 +1,4 @@
-# Rendered by dk-entrypoint from the profile "${DK_PROFILE}". Do not edit the rendered file.
+# Rendered by pqtk-entrypoint from the profile "${PQTK_PROFILE}". Do not edit the rendered file.
 # One TLS `server` block only: nginx behavior for `ssl_ecdh_curve` in a second block is not verified.
 # A line `@tag ...` and a block `@begin tag` to `@end tag` stay only when the feature is on.
 
@@ -22,21 +22,21 @@ http {
 @begin http
     # One JSON object per request. `tls_group` is the negotiated group, in nginx spelling.
     # The line has no query string and no header value.
-    log_format dk_json escape=json
-        '{"time":"$time_iso8601","service":"${DK_SERVICE}","client_addr":"$remote_addr",'
+    log_format pqtk_json escape=json
+        '{"time":"$time_iso8601","service":"${PQTK_SERVICE}","client_addr":"$remote_addr",'
         '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
         '"method":"$request_method","path":"$uri","status":$status}';
 
-    upstream dk_backend {
-        server ${DK_BACKEND_ADDR};
+    upstream pqtk_backend {
+        server ${PQTK_BACKEND_ADDR};
     }
 
     server {
-        listen ${DK_LISTEN} ssl;
-        access_log /dev/stdout dk_json;
+        listen ${PQTK_LISTEN} ssl;
+        access_log /dev/stdout pqtk_json;
 
-        ssl_certificate ${DK_CERT};
-        ssl_certificate_key ${DK_KEY};
+        ssl_certificate ${PQTK_CERT};
+        ssl_certificate_key ${PQTK_KEY};
 
         # TLS 1.0 and 1.1 are off in every profile.
 @tls12         ssl_protocols TLSv1.2 TLSv1.3;
@@ -45,27 +45,27 @@ http {
         # The group list comes from profiles.toml. The "/" separates the tiers.
         # With ":" only, a client that sends a classical key share gets a
         # classical handshake.
-        ssl_ecdh_curve ${DK_GROUPS};
+        ssl_ecdh_curve ${PQTK_GROUPS};
         # The cipher suites come from the profile also. TLS 1.3 needs
         # `Ciphersuites`; `ssl_ciphers` covers TLS 1.2 only.
-        ssl_conf_command Ciphersuites ${DK_CIPHERSUITES};
-@tls12         ssl_ciphers ${DK_CIPHERS};
+        ssl_conf_command Ciphersuites ${PQTK_CIPHERSUITES};
+@tls12         ssl_ciphers ${PQTK_CIPHERS};
         ssl_prefer_server_ciphers on;
 
         location / {
-@bplain             proxy_pass http://dk_backend;
+@bplain             proxy_pass http://pqtk_backend;
 @begin btls
             # The backend hop: TLS 1.3 and the first tier of the profile only.
-            proxy_pass https://dk_backend;
+            proxy_pass https://pqtk_backend;
             proxy_ssl_protocols TLSv1.3;
-            proxy_ssl_conf_command Groups ${DK_BACKEND_GROUPS};
+            proxy_ssl_conf_command Groups ${PQTK_BACKEND_GROUPS};
             proxy_ssl_server_name on;
-            proxy_ssl_name ${DK_BACKEND_HOST};
+            proxy_ssl_name ${PQTK_BACKEND_HOST};
 @end btls
 @begin bverify
             proxy_ssl_verify on;
             proxy_ssl_verify_depth 4;
-            proxy_ssl_trusted_certificate ${DK_BACKEND_CA};
+            proxy_ssl_trusted_certificate ${PQTK_BACKEND_CA};
 @end bverify
             proxy_http_version 1.1;
             proxy_set_header Connection "";
@@ -82,7 +82,7 @@ http {
         listen ${METRICS_PORT};
         location = /metrics {
             default_type text/plain;
-            return 200 '# TYPE dk_nginx_connections_active gauge\ndk_nginx_connections_active $connections_active\n# TYPE dk_nginx_connections_reading gauge\ndk_nginx_connections_reading $connections_reading\n# TYPE dk_nginx_connections_writing gauge\ndk_nginx_connections_writing $connections_writing\n# TYPE dk_nginx_connections_waiting gauge\ndk_nginx_connections_waiting $connections_waiting\n';
+            return 200 '# TYPE pqtk_nginx_connections_active gauge\npqtk_nginx_connections_active $connections_active\n# TYPE pqtk_nginx_connections_reading gauge\npqtk_nginx_connections_reading $connections_reading\n# TYPE pqtk_nginx_connections_writing gauge\npqtk_nginx_connections_writing $connections_writing\n# TYPE pqtk_nginx_connections_waiting gauge\npqtk_nginx_connections_waiting $connections_waiting\n';
         }
         location / {
             return 404;
@@ -94,39 +94,39 @@ http {
 
 # Stream mode: nginx ends TLS and passes the byte stream to the backend.
 stream {
-    log_format dk_json escape=json
-        '{"time":"$time_iso8601","service":"${DK_SERVICE}","client_addr":"$remote_addr",'
+    log_format pqtk_json escape=json
+        '{"time":"$time_iso8601","service":"${PQTK_SERVICE}","client_addr":"$remote_addr",'
         '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher"}';
 
-    upstream dk_backend {
-        server ${DK_BACKEND_ADDR};
+    upstream pqtk_backend {
+        server ${PQTK_BACKEND_ADDR};
     }
 
     server {
-        listen ${DK_LISTEN} ssl;
-        access_log /dev/stdout dk_json;
+        listen ${PQTK_LISTEN} ssl;
+        access_log /dev/stdout pqtk_json;
 
-        ssl_certificate ${DK_CERT};
-        ssl_certificate_key ${DK_KEY};
+        ssl_certificate ${PQTK_CERT};
+        ssl_certificate_key ${PQTK_KEY};
 @tls12         ssl_protocols TLSv1.2 TLSv1.3;
 @tls13only         ssl_protocols TLSv1.3;
-        ssl_ecdh_curve ${DK_GROUPS};
-        ssl_conf_command Ciphersuites ${DK_CIPHERSUITES};
-@tls12         ssl_ciphers ${DK_CIPHERS};
+        ssl_ecdh_curve ${PQTK_GROUPS};
+        ssl_conf_command Ciphersuites ${PQTK_CIPHERSUITES};
+@tls12         ssl_ciphers ${PQTK_CIPHERS};
         ssl_prefer_server_ciphers on;
 
-        proxy_pass dk_backend;
+        proxy_pass pqtk_backend;
 @begin btls
         proxy_ssl on;
         proxy_ssl_protocols TLSv1.3;
-        proxy_ssl_conf_command Groups ${DK_BACKEND_GROUPS};
+        proxy_ssl_conf_command Groups ${PQTK_BACKEND_GROUPS};
         proxy_ssl_server_name on;
-        proxy_ssl_name ${DK_BACKEND_HOST};
+        proxy_ssl_name ${PQTK_BACKEND_HOST};
 @end btls
 @begin bverify
         proxy_ssl_verify on;
         proxy_ssl_verify_depth 4;
-        proxy_ssl_trusted_certificate ${DK_BACKEND_CA};
+        proxy_ssl_trusted_certificate ${PQTK_BACKEND_CA};
 @end bverify
     }
 }

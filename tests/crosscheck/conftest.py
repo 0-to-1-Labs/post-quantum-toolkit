@@ -7,10 +7,10 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from dk_harness import Harness, names
-from dk_harness.harness import docker
-from dk_harness.images import ImageSpec
-from dk_harness.versions import REPO_ROOT
+from pqtk_harness import Harness, names
+from pqtk_harness.harness import docker
+from pqtk_harness.images import ImageSpec
+from pqtk_harness.versions import REPO_ROOT
 
 SKIP_BUILD = names.ENV_PREFIX + "SKIP_BUILD"
 

@@ -1,12 +1,12 @@
 #!/bin/sh
-# The ACME sidecar of the dk-nginx example (compose.acme.yaml). It runs in the
+# The ACME sidecar of the pqtk-nginx example (compose.acme.yaml). It runs in the
 # official lego image.
 #   acme.sh init     Get the first certificate, then exit.
 #   acme.sh renew    Check for a renewal at each interval. After a new
-#                    certificate: copy it, then send SIGHUP to dk-nginx.
+#                    certificate: copy it, then send SIGHUP to pqtk-nginx.
 #   acme.sh deploy   The lego deploy hook. Do not call it by hand.
-# The `renew` container shares the PID namespace of dk-nginx, where the
-# entrypoint of dk-nginx is process 1.
+# The `renew` container shares the PID namespace of pqtk-nginx, where the
+# entrypoint of pqtk-nginx is process 1.
 set -eu
 
 ACME_DIR=/acme
@@ -14,10 +14,10 @@ CERT_DIR=/certs
 # The uid of every proxy image.
 PROXY_UID=101
 
-: "${DK_DOMAIN:?Set DK_DOMAIN to the DNS name of the certificate.}"
-: "${DK_ACME_EMAIL:?Set DK_ACME_EMAIL to the contact address for the CA.}"
-DK_ACME_SERVER=${DK_ACME_SERVER:-letsencrypt}
-DK_ACME_INTERVAL=${DK_ACME_INTERVAL:-43200}
+: "${PQTK_DOMAIN:?Set PQTK_DOMAIN to the DNS name of the certificate.}"
+: "${PQTK_ACME_EMAIL:?Set PQTK_ACME_EMAIL to the contact address for the CA.}"
+PQTK_ACME_SERVER=${PQTK_ACME_SERVER:-letsencrypt}
+PQTK_ACME_INTERVAL=${PQTK_ACME_INTERVAL:-43200}
 
 log() { printf 'acme: %s\n' "$*" >&2; }
 
@@ -26,7 +26,7 @@ log() { printf 'acme: %s\n' "$*" >&2; }
 # LEGO_* variables of the container.
 lego_run() {
     /lego --log.format text run --accept-tos --path "$ACME_DIR" \
-        --domains "$DK_DOMAIN" --email "$DK_ACME_EMAIL" --server "$DK_ACME_SERVER" \
+        --domains "$PQTK_DOMAIN" --email "$PQTK_ACME_EMAIL" --server "$PQTK_ACME_SERVER" \
         --key-type EC384 --http --deploy-hook "/bin/sh /acme.sh deploy"
 }
 
@@ -43,8 +43,8 @@ deploy() {
     chmod 0400 "$CERT_DIR/tls.key.new"
     mv -f "$CERT_DIR/tls.crt.new" "$CERT_DIR/tls.crt"
     mv -f "$CERT_DIR/tls.key.new" "$CERT_DIR/tls.key"
-    log "installed a new certificate for $DK_DOMAIN"
-    if [ "${DK_ACME_RELOAD:-off}" = on ]; then
+    log "installed a new certificate for $PQTK_DOMAIN"
+    if [ "${PQTK_ACME_RELOAD:-off}" = on ]; then
         kill -HUP 1
         log "sent SIGHUP to the proxy"
     fi
@@ -60,8 +60,8 @@ case ${1:-} in
         ;;
     renew)
         while :; do
-            sleep "$DK_ACME_INTERVAL"
-            lego_run || log "ERROR: the renewal check failed. The old certificate stays. Next try in $DK_ACME_INTERVAL s."
+            sleep "$PQTK_ACME_INTERVAL"
+            lego_run || log "ERROR: the renewal check failed. The old certificate stays. Next try in $PQTK_ACME_INTERVAL s."
         done
         ;;
     deploy)

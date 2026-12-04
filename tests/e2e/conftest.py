@@ -7,10 +7,10 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from dk_harness import Container, Harness, images, names
-from dk_harness.harness import docker
-from dk_harness.images import ImageSpec
-from dk_harness.versions import REPO_ROOT, pinned
+from pqtk_harness import Container, Harness, images, names
+from pqtk_harness.harness import docker
+from pqtk_harness.images import ImageSpec
+from pqtk_harness.versions import REPO_ROOT, pinned
 
 SKIP_BUILD = names.ENV_PREFIX + "SKIP_BUILD"
 
@@ -46,7 +46,7 @@ def probe_image() -> str:
 
 @pytest.fixture(scope="session")
 def nginx_image(build_image: Callable[[ImageSpec], str]) -> str:
-    """Build the dk-nginx image."""
+    """Build the pqtk-nginx image."""
     return build_image(images.NGINX)
 
 

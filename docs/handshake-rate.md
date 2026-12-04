@@ -12,10 +12,10 @@ The last column is the hybrid rate divided by the `X25519` rate.
 
 | Image | `X25519MLKEM768` | `X25519` | `secp384r1` | Hybrid / `X25519` |
 |---|---|---|---|---|
-| `dk-nginx` | 1218 | 1473 | 906 | 0.83 |
-| `dk-haproxy` | 1263 | 1409 | 882 | 0.90 |
-| `dk-caddy` | 1264 | 1415 | 852 | 0.89 |
-| `dk-envoy` | 1189 | 1282 | 722 | 0.93 |
+| `pqtk-nginx` | 1218 | 1473 | 906 | 0.83 |
+| `pqtk-haproxy` | 1263 | 1409 | 882 | 0.90 |
+| `pqtk-caddy` | 1264 | 1415 | 852 | 0.89 |
+| `pqtk-envoy` | 1189 | 1282 | 722 | 0.93 |
 
 ## How to read it
 
@@ -24,7 +24,7 @@ The last column is the hybrid rate divided by the `X25519` rate.
 - **The certificate is ECDSA P-384 in each run.** The signature is a large part of each handshake, so it hides part of the difference between the groups.
 - **Each handshake is a full handshake.** Real clients resume sessions, and a resumed session does no key exchange with the certificate.
 - **The numbers change from run to run.** A difference of a few percent means nothing. Run the script on your own hardware before you plan capacity.
-- The proxies ran under `compat` with `DK_FALLBACK_GROUPS=secp384r1:X25519`, for this measurement only. The default fallback list has no `X25519`.
+- The proxies ran under `compat` with `PQTK_FALLBACK_GROUPS=secp384r1:X25519`, for this measurement only. The default fallback list has no `X25519`.
 
 What the table does show: a hybrid handshake costs more than an `X25519` handshake, and the same order of magnitude.
 `secp384r1`, the default classical fallback, is itself slower than `X25519`.
@@ -32,6 +32,6 @@ What the table does show: a hybrid handshake costs more than an `X25519` handsha
 ## How to repeat it
 
 ```
-docker build -f images/Dockerfile --target nginx -t dk-nginx:dev .    # and haproxy, caddy, envoy
+docker build -f images/Dockerfile --target nginx -t pqtk-nginx:dev .    # and haproxy, caddy, envoy
 uv run python tools/loadtest.py --seconds 10
 ```

@@ -2,7 +2,7 @@
 
 import pytest
 
-from dk_harness.profiles import canonical_group
+from pqtk_harness.profiles import canonical_group
 
 
 @pytest.mark.parametrize(

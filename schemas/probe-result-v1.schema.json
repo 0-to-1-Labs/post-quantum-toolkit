@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "probe-result-v1.schema.json",
   "title": "Probe result, version 1",
-  "description": "The JSON output of `dk-probe tls --json`, `dk-probe check --json`, and `dk-probe ssh --json`. Exit codes: 0 pass, 1 policy failure, 2 connection or protocol error, 64 usage error.",
+  "description": "The JSON output of `pqtk-probe tls --json`, `pqtk-probe check --json`, and `pqtk-probe ssh --json`. Exit codes: 0 pass, 1 policy failure, 2 connection or protocol error, 64 usage error.",
   "oneOf": [
     {
       "$ref": "#/$defs/tls"

@@ -1,7 +1,7 @@
 # The proxy images and the probe image. Each proxy image is a thin layer on
 # the official image: the probe, profiles.toml, the entrypoint, and a template.
 # Build context: the repository root.
-#   docker build -f images/Dockerfile --target nginx -t dk-nginx:dev .
+#   docker build -f images/Dockerfile --target nginx -t pqtk-nginx:dev .
 # Targets: `probe` (the static probe binary alone), `nginx`, `haproxy`,
 # `caddy`, and `envoy`.
 # The other release line of a proxy takes a build argument, for example:
@@ -22,72 +22,72 @@ COPY Cargo.toml Cargo.lock profiles.toml ./
 COPY crates ./crates
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p dk-probe \
-    && cp target/release/dk-probe /dk-probe \
-    && /dk-probe --version \
-    && /dk-probe profile compat \
+    cargo build --release --locked -p pqtk-probe \
+    && cp target/release/pqtk-probe /pqtk-probe \
+    && /pqtk-probe --version \
+    && /pqtk-probe profile compat \
     && mkdir /acme
 
 # -- The probe alone, for tests and for other images. -----------------------
 FROM scratch AS probe
-COPY --from=probe-build /dk-probe /dk-probe
+COPY --from=probe-build /pqtk-probe /pqtk-probe
 COPY LICENSE /LICENSE
 USER 65534:65534
-ENTRYPOINT ["/dk-probe"]
+ENTRYPOINT ["/pqtk-probe"]
 
 # Every proxy image gets the same three additions: the probe, the shared
 # files (license, profiles.toml, the entrypoint library), and its own
 # template and entrypoint.
 
-# -- dk-nginx ---------------------------------------------------------------
+# -- pqtk-nginx ---------------------------------------------------------------
 FROM ${NGINX_IMAGE} AS nginx
-COPY --from=probe-build /dk-probe /usr/local/bin/dk-probe
-COPY LICENSE profiles.toml images/_shared/dk-lib.sh /usr/share/dk/
-COPY images/nginx/nginx.conf.template /etc/dk/nginx.conf.template
-COPY --chmod=0755 images/nginx/entrypoint.sh /usr/local/bin/dk-entrypoint
+COPY --from=probe-build /pqtk-probe /usr/local/bin/pqtk-probe
+COPY LICENSE profiles.toml images/_shared/pqtk-lib.sh /usr/share/pqtk/
+COPY images/nginx/nginx.conf.template /etc/pqtk/nginx.conf.template
+COPY --chmod=0755 images/nginx/entrypoint.sh /usr/local/bin/pqtk-entrypoint
 # Every image runs as uid 101 and binds a port above 1024.
 USER 101:101
 EXPOSE 8443
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["/usr/local/bin/dk-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/pqtk-entrypoint"]
 
-# -- dk-haproxy -------------------------------------------------------------
+# -- pqtk-haproxy -------------------------------------------------------------
 FROM ${HAPROXY_IMAGE} AS haproxy
-COPY --from=probe-build /dk-probe /usr/local/bin/dk-probe
-COPY LICENSE profiles.toml images/_shared/dk-lib.sh /usr/share/dk/
-COPY images/haproxy/haproxy.cfg.template /etc/dk/haproxy.cfg.template
-COPY --chmod=0755 images/haproxy/entrypoint.sh /usr/local/bin/dk-entrypoint
+COPY --from=probe-build /pqtk-probe /usr/local/bin/pqtk-probe
+COPY LICENSE profiles.toml images/_shared/pqtk-lib.sh /usr/share/pqtk/
+COPY images/haproxy/haproxy.cfg.template /etc/pqtk/haproxy.cfg.template
+COPY --chmod=0755 images/haproxy/entrypoint.sh /usr/local/bin/pqtk-entrypoint
 USER 101:101
 EXPOSE 8443
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["/usr/local/bin/dk-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/pqtk-entrypoint"]
 CMD []
 
-# -- dk-caddy ---------------------------------------------------------------
+# -- pqtk-caddy ---------------------------------------------------------------
 FROM ${CADDY_IMAGE} AS caddy
-COPY --from=probe-build /dk-probe /usr/local/bin/dk-probe
-COPY LICENSE profiles.toml images/_shared/dk-lib.sh /usr/share/dk/
-COPY images/caddy/Caddyfile.template /etc/dk/Caddyfile.template
-COPY --chmod=0755 images/caddy/entrypoint.sh /usr/local/bin/dk-entrypoint
+COPY --from=probe-build /pqtk-probe /usr/local/bin/pqtk-probe
+COPY LICENSE profiles.toml images/_shared/pqtk-lib.sh /usr/share/pqtk/
+COPY images/caddy/Caddyfile.template /etc/pqtk/Caddyfile.template
+COPY --chmod=0755 images/caddy/entrypoint.sh /usr/local/bin/pqtk-entrypoint
 # Caddy keeps its state under these directories. The image user can write to /tmp only.
-ENV XDG_CONFIG_HOME=/tmp/dk/config \
-    XDG_DATA_HOME=/tmp/dk/data
-# The ACME directory (DK_ACME=on). A named volume mounted here gets this owner.
+ENV XDG_CONFIG_HOME=/tmp/pqtk/config \
+    XDG_DATA_HOME=/tmp/pqtk/data
+# The ACME directory (PQTK_ACME=on). A named volume mounted here gets this owner.
 COPY --chown=101:101 --from=probe-build /acme /acme
 USER 101:101
 EXPOSE 8443
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["/usr/local/bin/dk-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/pqtk-entrypoint"]
 CMD []
 
-# -- dk-envoy ---------------------------------------------------------------
+# -- pqtk-envoy ---------------------------------------------------------------
 FROM ${ENVOY_IMAGE} AS envoy
-COPY --from=probe-build /dk-probe /usr/local/bin/dk-probe
-COPY LICENSE profiles.toml images/_shared/dk-lib.sh /usr/share/dk/
-COPY images/envoy/envoy.yaml.template /etc/dk/envoy.yaml.template
-COPY --chmod=0755 images/envoy/entrypoint.sh /usr/local/bin/dk-entrypoint
+COPY --from=probe-build /pqtk-probe /usr/local/bin/pqtk-probe
+COPY LICENSE profiles.toml images/_shared/pqtk-lib.sh /usr/share/pqtk/
+COPY images/envoy/envoy.yaml.template /etc/pqtk/envoy.yaml.template
+COPY --chmod=0755 images/envoy/entrypoint.sh /usr/local/bin/pqtk-entrypoint
 USER 101:101
 EXPOSE 8443
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["/usr/local/bin/dk-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/pqtk-entrypoint"]
 CMD []

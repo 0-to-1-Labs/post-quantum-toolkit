@@ -241,7 +241,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R5** `--json` output matches a published JSON Schema. The schema has a version field.
 - **PRB-R6** `check --profile pq-required` fails when a `classical-only` handshake succeeds.
 - **PRB-R7** `check --profile compat` fails when a `default` handshake negotiates a classical group.
-- **PRB-R8** The binary is static and runs on Linux x86_64, Linux arm64, and macOS arm64.
+- **PRB-R8** The binary is static and runs on Linux x86_64, Linux arm64, and macOS arm64. On macOS, "static" means that it links only libraries that are part of macOS; macOS has no fully static binaries.
 - **PRB-R9** The probe supports STARTTLS for SMTP and PostgreSQL in a later version. Design the target type to allow it.
 - **PRB-R10** A timeout applies to every network step. Default: 10 seconds.
 - **PRB-R11** The library has no `unsafe` code of its own.

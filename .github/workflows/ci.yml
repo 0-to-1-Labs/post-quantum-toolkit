@@ -40,7 +40,7 @@ jobs:
       - name: mypy
         run: uv run mypy
       - name: shellcheck
-        run: shellcheck images/nginx/entrypoint.sh tools/cargo.sh
+        run: shellcheck images/nginx/entrypoint.sh tools/cargo.sh tools/smoke.sh
       - name: hadolint
         run: >
           docker run --rm -i
@@ -61,9 +61,14 @@ jobs:
           uv sync --locked
           uv run pytest tests/unit
 
-  # The M1 demo and the handshake tests. arm64 only: the amd64 image is not tested yet (plan M3.8).
+  # The handshake tests, on both Linux architectures (PRB-R8). Each runner
+  # builds the static musl probe and the image for its own architecture.
   e2e:
-    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,3 +78,34 @@ jobs:
         run: |
           uv sync --locked
           uv run pytest tests/e2e
+      - name: the probe binary is static
+        run: |
+          id=$(docker create dk-probe:dev)
+          docker cp "$id:/dk-probe" ./dk-probe
+          docker rm "$id"
+          file ./dk-probe | tee file.txt
+          grep -E "statically linked|static-pie linked" file.txt
+          ./dk-probe --version
+
+  # The macOS arm64 build (PRB-R8). macOS has no Docker on the runner, so the
+  # proof is a smoke test against a local `openssl s_server`.
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: cargo test
+        run: cargo test --all --locked
+      - name: cargo build
+        run: cargo build --release --locked -p dk-probe
+      - name: the binary links system libraries only
+        run: |
+          file target/release/dk-probe | grep arm64
+          otool -L target/release/dk-probe | tee libs.txt
+          if tail -n +2 libs.txt | grep -v -E "^[[:space:]]*(/usr/lib/|/System/Library/)"; then
+            echo "the probe links a library that is not part of macOS" >&2
+            exit 1
+          fi
+      - name: smoke test
+        run: tools/smoke.sh target/release/dk-probe "$(brew --prefix openssl@3)/bin/openssl"

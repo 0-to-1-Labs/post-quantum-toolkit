@@ -2,7 +2,7 @@
 # Source of the profile definitions: specs/00-context.md section 6.
 
 schema = 1
-data_date = "2026-12-03"
+data_date = "2026-12-04"
 
 # Group classes. Every group that a tool can name or negotiate needs a class.
 # Names are the canonical names (IANA TLS Supported Groups registry spelling, as OpenSSL 3.5 prints them).
@@ -48,8 +48,9 @@ TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 = { tls = "1.2", openssl = "ECDHE-RS
 #   cipher_names:  the spelling of a TLS 1.2 suite: "openssl" or "iana".
 #   groups:        canonical name = the server's spelling. A group with no
 #                  entry is not supported. No table: every group, canonical spelling.
-# Source: tests on the official images (specs/00-context.md sections 4.2 and
-# 4.2.4): nginx 1.31.10, HAProxy 3.3.19 and 3.4.9, Caddy 2.11.9, Envoy 1.39.6.
+# Source: tests on the official images, 2026-12-02 to 2026-12-04
+# (specs/00-context.md sections 4.2, 4.2.4, and 4.2.5): nginx 1.31.10,
+# HAProxy 3.3.19 and 3.4.9, Caddy 2.11.9, Envoy 1.39.6.
 [servers.nginx]
 tiers = true
 cipher_names = "openssl"

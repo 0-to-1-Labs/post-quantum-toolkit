@@ -230,7 +230,7 @@ def test_tcp_mode_is_refused_where_the_proxy_has_none(
 ) -> None:
     """IMG-R17: `dk-caddy` and `dk-envoy` refuse `DK_MODE=tcp` before they listen."""
     if "tcp" in spec.modes:
-        pytest.skip("this image has a stream mode; see test_image_stream.py")
+        pytest.skip("this image has a stream mode; see test_image_features.py")
     container = harness.start(image, f"tcp-{spec.id}", env={**BACKEND, "DK_MODE": "tcp"})
     assert container.wait(timeout=60) == 1
     stderr = container.stderr()

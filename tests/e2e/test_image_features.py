@@ -297,6 +297,27 @@ def test_stream_mode_carries_a_request_and_its_response(
     assert "Welcome to nginx" in response.body
 
 
+def test_stream_mode_with_the_backend_hop(
+    harness: Harness, spec: ImageSpec, image: str, tls_backend: Container
+) -> None:
+    """`DK_MODE=tcp` with `DK_BACKEND_TLS`: TLS to the client and TLS to the backend."""
+    if "tcp" not in spec.modes:
+        pytest.skip("this image refuses DK_MODE=tcp")
+    host = f"tcphop-{spec.id}"
+    env = {
+        "DK_BACKEND": "tlsbackend:8443",
+        "DK_BACKEND_TLS": "verify",
+        "DK_BACKEND_CA": "/certs/tlsb-ca.crt",
+        "DK_MODE": "tcp",
+    }
+    harness.start_proxy(image, host, env)
+    path = f"/tcphop-{spec.id}"
+    assert harness.curl(f"https://{host}:{PORT}{path}").status == 404
+    entry = tls_backend.log_line_for(path)
+    assert entry["tls_group"] == HYBRID
+    assert entry["tls_version"] == "TLSv1.3"
+
+
 # -- Metrics ------------------------------------------------------------------
 
 

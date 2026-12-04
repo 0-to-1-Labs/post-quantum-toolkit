@@ -1,0 +1,47 @@
+# systemd unit for the fallback monitor (specs/06-fallback-monitor.md, MON-R12).
+# It follows one access log file and serves metrics on 127.0.0.1:9145.
+#
+# Install:
+#   install -m 0755 pqtk-monitor /usr/local/bin/pqtk-monitor
+#   install -m 0644 pqtk-monitor.service /etc/systemd/system/pqtk-monitor.service
+#   systemctl daemon-reload && systemctl enable --now pqtk-monitor
+#
+# Change the --input path to your access log. The service user must be able to
+# read that file: add it to the log group of your proxy (SupplementaryGroups).
+# The store is in /var/lib/pqtk-monitor (StateDirectory).
+#
+# This file is not tested on a systemd host yet.
+
+[Unit]
+Description=Post Quantum Toolkit: TLS fallback monitor
+Documentation=https://github.com/0-to-1-Labs/dark-knight
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/pqtk-monitor run --input /var/log/nginx/access.json --db /var/lib/pqtk-monitor/monitor.db --listen 127.0.0.1:9145
+Restart=on-failure
+RestartSec=5
+
+DynamicUser=yes
+StateDirectory=pqtk-monitor
+SupplementaryGroups=adm
+
+# The monitor reads one log file, writes one store, and opens one port.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

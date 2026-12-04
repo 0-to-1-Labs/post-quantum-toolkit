@@ -1,0 +1,103 @@
+# Fluent Bit recipe: count TLS connections per key exchange class from the
+# access log of a proxy image. For a team that runs Fluent Bit and wants no new binary.
+# It gives the same counter as pqtk-monitor:
+#   pqtk_tls_handshakes_total{class, group, tls_version}
+# It has no store, no report, and no readiness verdict; use pqtk-monitor for those.
+# Tested with Fluent Bit 5.2.1.
+#
+#   fluent-bit --config recipes/fluent-bit/fluent-bit.yaml
+#
+# The log file is /logs/access.log. The metrics are on 127.0.0.1:2021.
+
+service:
+  flush: 1
+  log_level: warn
+
+parsers:
+  - name: pqtk_json
+    format: json
+
+pipeline:
+  inputs:
+    - name: tail
+      # Change this path to your access log file.
+      path: /logs/access.log
+      read_from_head: true
+      parser: pqtk_json
+      tag: pqtk.access
+
+  filters:
+    - name: lua
+      match: pqtk.access
+      call: classify
+      code: |
+        -- The group table: each spelling of a proxy, in lower case, with the
+        -- canonical name and the class. It equals profiles.toml; a test checks that.
+        local groups = {
+          ["x25519mlkem768"] = {"X25519MLKEM768", "hybrid"},
+          ["secp256r1mlkem768"] = {"SecP256r1MLKEM768", "hybrid"},
+          ["secp384r1mlkem1024"] = {"SecP384r1MLKEM1024", "hybrid"},
+          ["mlkem768"] = {"MLKEM768", "pq"},
+          ["mlkem1024"] = {"MLKEM1024", "pq"},
+          ["x25519"] = {"X25519", "classical"},
+          ["secp256r1"] = {"secp256r1", "classical"},
+          ["p-256"] = {"secp256r1", "classical"},
+          ["prime256v1"] = {"secp256r1", "classical"},
+          ["secp384r1"] = {"secp384r1", "classical"},
+          ["p-384"] = {"secp384r1", "classical"},
+          ["secp521r1"] = {"secp521r1", "classical"},
+          ["p-521"] = {"secp521r1", "classical"},
+          ["x448"] = {"X448", "classical"},
+          ["ffdhe2048"] = {"ffdhe2048", "classical"},
+          ["ffdhe3072"] = {"ffdhe3072", "classical"},
+          ["ffdhe4096"] = {"ffdhe4096", "classical"},
+          ["ffdhe6144"] = {"ffdhe6144", "classical"},
+          ["ffdhe8192"] = {"ffdhe8192", "classical"},
+        }
+        local versions = { ["1.3"] = true, ["1.2"] = true, ["1.1"] = true, ["1.0"] = true }
+        function classify(tag, timestamp, record)
+          if type(record["tls_version"]) ~= "string" then
+            return -1, timestamp, record  -- not an access log line: drop it
+          end
+          -- A line with no group, or with a name that the table does not have,
+          -- is "unknown". It never counts as hybrid.
+          local found = nil
+          if type(record["tls_group"]) == "string" then
+            found = groups[string.lower(record["tls_group"])]
+          end
+          local out = {}
+          if found then
+            out["group"] = found[1]
+            out["class"] = found[2]
+          else
+            out["group"] = "unknown"
+            out["class"] = "unknown"
+          end
+          local version = string.gsub(string.lower(record["tls_version"]), "^tlsv?", "")
+          if versions[version] then
+            out["tls_version"] = version
+          else
+            out["tls_version"] = "other"
+          end
+          return 1, timestamp, out
+        end
+
+    - name: log_to_metrics
+      match: pqtk.access
+      tag: pqtk.metrics
+      metric_mode: counter
+      metric_namespace: pqtk
+      metric_subsystem: tls
+      metric_name: handshakes_total
+      metric_description: TLS connections by key exchange class, group, and TLS version.
+      label_field:
+        - class
+        - group
+        - tls_version
+
+  outputs:
+    - name: prometheus_exporter
+      match: pqtk.metrics
+      # No TLS and no login: keep it on localhost, or on a private network.
+      host: 127.0.0.1
+      port: 2021

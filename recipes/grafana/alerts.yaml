@@ -1,0 +1,50 @@
+# Prometheus alert rules for the fallback monitor. Load the file with `rule_files`.
+# The metric comes from pqtk-monitor, or from the Vector or Fluent Bit recipe.
+groups:
+  - name: pqtk-tls
+    rules:
+      # A group name that the monitor does not know, or a proxy that cannot log the group.
+      - alert: PqtkUnknownKeyExchange
+        expr: sum(rate(pqtk_tls_handshakes_total{class="unknown"}[15m])) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: TLS connections with no proof of the key exchange group
+          description: >-
+            Some connections have no known key exchange group. They are not proof of
+            post-quantum key exchange. Read the monitor report for the reason.
+
+      # After the move to pq-required, every classical connection is a config error.
+      - alert: PqtkClassicalKeyExchange
+        expr: sum(rate(pqtk_tls_handshakes_total{class="classical"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: TLS connections with a classical key exchange group
+          description: >-
+            {{ $value | humanize }} connections per second use a classical group. Under the
+            compat profile this is the fallback for old clients; use the monitor report to
+            find them. Under pq-required it must not occur.
+
+      # The classical share goes up: a client update, or a proxy that lost its group list.
+      - alert: PqtkClassicalShareHigh
+        expr: >-
+          sum(rate(pqtk_tls_handshakes_total{class="classical"}[1h]))
+          / sum(rate(pqtk_tls_handshakes_total[1h])) > 0.05
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5% of the TLS connections use a classical group
+          description: The classical share of the last hour is {{ $value | humanizePercentage }}.
+
+      - alert: PqtkMonitorMalformedLines
+        expr: rate(pqtk_monitor_lines_total{result="malformed"}[15m]) > 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: The monitor reads log lines that it cannot parse
+          description: Check the log format of the proxy against schemas/access-log.v1.json.

@@ -1,0 +1,85 @@
+# Vector recipe: count TLS connections per key exchange class from the access
+# log of a proxy image. For a team that runs Vector and wants no new binary.
+# It gives the same counter as pqtk-monitor:
+#   pqtk_tls_handshakes_total{class, group, tls_version}
+# It has no store, no report, and no readiness verdict; use pqtk-monitor for those.
+# Tested with Vector 0.63.0.
+#
+#   vector --config recipes/vector/vector.yaml
+#
+# The log file is /logs/access.log. The metrics are on 127.0.0.1:9598.
+
+sources:
+  access_log:
+    type: file
+    include:
+      # Change this path to your access log file.
+      - /logs/access.log
+    read_from: beginning
+
+transforms:
+  classify:
+    type: remap
+    inputs: [access_log]
+    drop_on_error: true
+    drop_on_abort: true
+    source: |
+      line, err = parse_json(.message)
+      if err != null || !is_object(line) || !is_string(line.tls_version) {
+        abort
+      }
+      # The group table: each spelling of a proxy, in lower case, with the
+      # canonical name and the class. It equals profiles.toml; a test checks that.
+      groups = {
+        "x25519mlkem768": ["X25519MLKEM768", "hybrid"],
+        "secp256r1mlkem768": ["SecP256r1MLKEM768", "hybrid"],
+        "secp384r1mlkem1024": ["SecP384r1MLKEM1024", "hybrid"],
+        "mlkem768": ["MLKEM768", "pq"],
+        "mlkem1024": ["MLKEM1024", "pq"],
+        "x25519": ["X25519", "classical"],
+        "secp256r1": ["secp256r1", "classical"],
+        "p-256": ["secp256r1", "classical"],
+        "prime256v1": ["secp256r1", "classical"],
+        "secp384r1": ["secp384r1", "classical"],
+        "p-384": ["secp384r1", "classical"],
+        "secp521r1": ["secp521r1", "classical"],
+        "p-521": ["secp521r1", "classical"],
+        "x448": ["X448", "classical"],
+        "ffdhe2048": ["ffdhe2048", "classical"],
+        "ffdhe3072": ["ffdhe3072", "classical"],
+        "ffdhe4096": ["ffdhe4096", "classical"],
+        "ffdhe6144": ["ffdhe6144", "classical"],
+        "ffdhe8192": ["ffdhe8192", "classical"]
+      }
+      # A line with no group, or with a name that the table does not have, is
+      # "unknown". It never counts as hybrid.
+      found = get(groups, [downcase(string(line.tls_group) ?? "")]) ?? null
+      if is_array(found) {
+        .group = found[0]
+        .class = found[1]
+      } else {
+        .group = "unknown"
+        .class = "unknown"
+      }
+      version = replace(downcase(string!(line.tls_version)), r'^tlsv?', "")
+      .tls_version = if includes(["1.3", "1.2", "1.1", "1.0"], version) { version } else { "other" }
+
+  count:
+    type: log_to_metric
+    inputs: [classify]
+    metrics:
+      - type: counter
+        field: class
+        name: tls_handshakes_total
+        namespace: pqtk
+        tags:
+          class: "{{ class }}"
+          group: "{{ group }}"
+          tls_version: "{{ tls_version }}"
+
+sinks:
+  prometheus:
+    type: prometheus_exporter
+    inputs: [count]
+    # No TLS and no login: keep it on localhost, or on a private network.
+    address: "127.0.0.1:9598"

@@ -60,6 +60,9 @@ jobs:
           persist-credentials: false
       - name: cargo test
         run: cargo test --all --locked
+      # MON-R9 asks for 50,000 lines per second. The gate is 40,000.
+      - name: monitor throughput gate
+        run: cargo test --release --locked -p pqtk-monitor --test throughput -- --ignored --nocapture
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: pytest (unit)
         run: |

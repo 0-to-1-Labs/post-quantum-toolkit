@@ -42,7 +42,8 @@ This also matches NSA action 6: detect weak cryptography in live traffic.
 3. **Zeek passive mode (version 1, user decision 2026-12-03):** read Zeek `ssl.log` (JSON and TSV) from a file or standard input.
    It serves teams that cannot change proxy logs, and proxies that cannot log the group (Caddy, Traefik, Apache httpd).
    The monitor reads Zeek's log. It captures no packets and decrypts nothing.
-   Not verified: which `ssl.log` field holds the negotiated group in TLS 1.3, and how Zeek names hybrid groups. Verify before the parser is written.
+   Verified (T, 2026-12-04, Zeek 9.0.2, a live capture next to `pqtk-nginx`): the field `curve` holds the negotiated group, also in TLS 1.3 and for hybrid groups (`X25519MLKEM768`, `SecP256r1MLKEM768`; classical `secp384r1`). `version` is `TLSv13` or `TLSv12`. A refused handshake has `established: false` and no version; the monitor does not count it.
+   Zeek's log has no signature algorithm of the server certificate, so that share is "not available" for Zeek input. The service name is the server name of the client, or the server address and port.
 
 ### Processing
 
@@ -151,5 +152,5 @@ Answered by the user on 2026-12-03: Zeek passive mode and certificate signature 
 `00-context.md` section 10, items 3 and 4, are done.
 
 - TLS 1.2 session resumption: the logged group is not tested.
-- Zeek: the `ssl.log` field and the name format for the negotiated group, per Zeek version.
-- The log field for the server certificate signature algorithm in nginx, HAProxy, and Envoy. A static value from the image entrypoint is the fallback: the image knows its own certificate.
+- Zeek: done for Zeek 9.0.2 (T, 2026-12-04). Other Zeek versions are not tested.
+- The log field for the server certificate signature algorithm: none found in nginx, HAProxy, Envoy, or Caddy (2026-12-04, from the variable lists of each proxy; not a full source read). The images use the fallback: the entrypoint reads the certificate file with `pqtk-probe cert` (spec 01).

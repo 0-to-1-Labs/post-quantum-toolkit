@@ -1,107 +1,103 @@
-# The classical-fallback monitor: `pqtk-monitor`
+# The fallback monitor: `pqtk-monitor`
 
-Under the `compat` profile, a server accepts classical handshakes from old clients.
-`pqtk-monitor` counts those handshakes, finds the clients behind them, and tells you when `pq-required` is safe.
+Under the `compat` profile, a proxy still accepts classical handshakes from old clients.
+`pqtk-monitor` reads the access log, counts the connections per key exchange class, and tells you which clients still fall back.
+It answers one question: "Can we turn on `pq-required`?"
 
-It reads logs. It captures no packets, decrypts nothing, and blocks nothing.
+The tool is not released yet; build it from this repository (`cargo build --release -p pqtk-monitor`), or use the `pqtk-monitor` image.
+
+## Quick start
+
+```
+docker compose -f images/nginx/compose.monitor.yaml up -d
+tools/mix.sh pqtk-nginx-monitor-example_default pqtk-nginx:8443 70 30
+docker compose -f images/nginx/compose.monitor.yaml exec pqtk-monitor \
+  /pqtk-monitor report --db /data/monitor.db --since 1h
+curl -s localhost:9145/metrics | grep pqtk_tls_handshakes_total
+```
+
+`tools/mix.sh` makes 70 hybrid and 30 classical requests. The report then shows 70% and 30%, the client network of the classical requests, and the verdict "not ready".
+
+## Three ways to run it
+
+| Mode | Command | Use |
+|---|---|---|
+| Sidecar or service | `pqtk-monitor run --input FILE --db FILE` | Follows the log file, keeps the store current, serves metrics. |
+| Batch into a store | `pqtk-monitor ingest --input FILE --db FILE` | Reads to the end of the file and exits. A second run does not count a line twice. |
+| One shot | `pqtk-monitor report --input FILE` | No store. Reads the file and prints the report. `-` is standard input. |
+
+`packaging/systemd/pqtk-monitor.service` is a unit file for the first mode. It is not tested on a systemd host yet.
 
 ## What it reads
 
-| Input | Notes |
+1. **The access log of the proxy images.** One JSON object per line; `schemas/access-log.v1.json` is the schema.
+   `pqtk-nginx` and `pqtk-envoy` write a second copy to a file with `PQTK_ACCESS_LOG_FILE`. For `pqtk-haproxy` and `pqtk-caddy`, pipe the container output: `docker logs -f <container> | pqtk-monitor run --input - --db FILE`.
+2. **A stock nginx, HAProxy, or Envoy** with the log format that `pqtk-config generate` prints. It is the same JSON line.
+3. **Zeek `ssl.log`**, JSON or TSV: `--format zeek` (with `run` and `ingest`) or `--input-format zeek` (with `report` and `exposure`). Use it when you cannot change the proxy log, or when the proxy cannot log the group (Caddy, Traefik, Apache httpd). The monitor reads Zeek's log. It captures no packet and decrypts nothing.
+
+## The classes
+
+| Class | Meaning |
 |---|---|
-| The JSON access log of the proxy images | From a file or standard input. See [The access log](proxy-images.md#the-access-log). |
-| Native log formats of stock nginx, HAProxy, and Envoy | The docs give a `log_format` snippet for each, with a matching parser. |
-| Zeek `ssl.log`, JSON and TSV | For teams that cannot change proxy logs, and for proxies that cannot log the group. |
+| `hybrid` | A hybrid group, for example `X25519MLKEM768`. |
+| `pq` | A pure ML-KEM group. |
+| `classical` | A classical group. The connection has no PQ protection. |
+| `unknown` | The line has no group (`pqtk-caddy`), or a group name that the tool does not know. **An unknown connection is never counted as hybrid.** |
 
-Stock Caddy, Traefik, and Apache httpd cannot log the negotiated group. For those servers, use the Zeek input.
+Proxies spell one group in different ways: `secp384r1`, `SECP384R1`, `P-384`. The monitor maps each spelling to one name, with the table in `profiles.toml`.
 
-<!-- TODO: confirm the Zeek field for the negotiated group in TLS 1.3, and how Zeek names a hybrid group (specs/06-fallback-monitor.md, "Facts to verify"). -->
+## The readiness verdict
 
-## What it does with each line
+`report` ends with one line. It says "ready for pq-required" only when all of these are true:
 
-```mermaid
-flowchart LR
-    a["Log line"] --> b["Map the group name<br/>to one canonical name"]
-    b --> c["Map the name to a class:<br/>hybrid, pq, classical"]
-    c --> d["Count by class,<br/>by client network,<br/>by user agent family"]
-    d --> e["Metrics"]
-    d --> f["Report"]
-    d --> g["Readiness verdict"]
-    d --> h["Exposure report"]
-```
+- the store covers the whole window (default: 14 days);
+- on each day of the window with traffic, the classical share is under the threshold (default: 0.1%);
+- on each of those days, the unknown share is under the threshold also.
 
-Each proxy spells a group in its own way: `secp384r1`, `SECP384R1`, `P-384`. The monitor maps each spelling to one name before it counts.
-The alias table is in `profiles.toml`.
+Change the numbers with `--threshold PERCENT` and `--window DAYS`. `--fail-not-ready` gives exit code 1 for "not ready", for a script.
+The default threshold is a first value, not a tested one. Choose your own from your traffic.
 
-Two rules protect the result:
+## The exposure report
 
-- An unknown group name counts as `unknown`. The monitor reports it and never drops it.
-- A line with a TLS version and no group (for example from `pqtk-caddy`) counts as `unknown`. It never counts as hybrid.
+`pqtk-monitor exposure` lists each service that had a classical handshake: the first and the last time, the count and the share, and the weakest cipher suite.
+Use it to decide which credentials to rotate. A secret that crossed a classical connection can be in a recorded session.
 
-## Outputs
+The report prints its own limit on every run: **it knows nothing about traffic before the monitor started.** For that period, treat every service as exposed.
 
-### Metrics
+## Metrics
 
-Prometheus metrics, on a port that binds to localhost by default:
+`run` serves `http://127.0.0.1:9145/metrics`:
 
-- `pqtk_tls_handshakes_total{class,group,tls_version}`
-- `pqtk_tls_classical_clients`: a top-N gauge with a fixed size.
+| Metric | Labels |
+|---|---|
+| `pqtk_tls_handshakes_total` | `class`, `group`, `tls_version` |
+| `pqtk_tls_unknown_total` | `reason`: `no_group` or `unknown_group` |
+| `pqtk_tls_cert_signatures_total` | `class`: `classical`, `pq`, `unknown`. No series when the log has no `tls_cert_sig` field. |
+| `pqtk_tls_classical_clients` | `client`: the top client networks, at most `--top` series (default 10) |
+| `pqtk_monitor_lines_total` | `result`: `parsed` or `malformed` |
 
-The label set is bounded. A client identity never appears as an unbounded label.
-The project ships a Grafana dashboard and example alert rules.
+Every label has a bounded set of values. The counters start at zero when the process starts; the store keeps the history.
+The endpoint has no TLS and no login. It listens on localhost by default. `--listen off` turns it off.
 
-### Report
-
-```
-pqtk-monitor report --since 7d
-```
-
-The report gives the total connections, the share per class, the top classical clients, and a daily trend.
-It prints a table, and it exports JSON and CSV for audit evidence.
-
-When the input carries the certificate signature algorithm, the report also gives the share per certificate class.
-An input with no such field shows "not available", never zero.
-
-### Readiness verdict
-
-The verdict is "ready for pq-required" when the classical share stays under a threshold for a window.
-The defaults are 0.1% and 14 days. Both are settings.
-
-Use it with the procedure in [Profiles](profiles.md#move-from-compat-to-pq-required).
-
-### Exposure report
-
-```
-pqtk-monitor exposure --since 2026-12-01
-```
-
-Per service, the report lists the first and last date with a classical handshake, the count and share of classical handshakes, and the weakest cipher suite seen.
-Use it to decide which credentials to rotate: a secret that crossed a classical connection can be in a recorded session.
-
-**Limit:** the report knows nothing about traffic before the monitor started. It prints the date its data starts on each run.
-For the time before that date, treat every service as exposed.
+`recipes/grafana/` has a dashboard and four alert rules. `recipes/vector/` and `recipes/fluent-bit/` give the first metric with no new binary; they have no store, no report, and no verdict.
 
 ## Privacy
 
-Client addresses are personal data in many jurisdictions.
+A client address is personal data in many places. The monitor keeps as little as it can:
 
-- By default the monitor stores each address truncated to a network prefix: /24 for IPv4, /48 for IPv6.
-- A flag turns on full addresses.
-- A second option stores a keyed hash.
-
-The monitor keeps daily roll-ups in a local SQLite store. It does not keep raw log lines.
-
-## How to run it
-
-The monitor runs in three ways: as a sidecar container, as a systemd service, or as a one-shot batch command.
-
-<!-- TODO: add the exact run commands and flags when the CLI is final. The spec names `report --since` and `exposure --since` only. -->
-
-If you do not want a new binary, the project ships equivalent recipes for Vector and Fluent Bit.
+- The store holds **no raw log line**, and no path, method, or status.
+- It keeps a client only for classical and unknown connections. A hybrid client is counted and not stored.
+- The default keeps the network, not the address: `/24` for IPv4 and `/48` for IPv6.
+- `--client-addr hashed --hash-key-file FILE` keeps a keyed hash (HMAC-SHA-256). Keep the key file private: with the key, a person can test a guess of an address.
+- `--client-addr full` keeps the full address. Use it only when your rules permit it.
 
 ## Limits
 
-- The monitor sees only what the log holds. A proxy that cannot log the group gives `unknown`.
-- The exposure report starts at the first day of monitor data.
-- The monitor reports. It does not block traffic; the proxy does that through its profile.
-- The readiness verdict covers the clients that connected in the window. A client that connects once per quarter can be outside it.
+- The monitor counts what the proxy logs. `pqtk-nginx`, `pqtk-envoy`, and `pqtk-caddy` log one line per HTTP request, not per TLS connection; one connection with ten requests is ten lines. `pqtk-haproxy` logs a request also. The shares are shares of requests in `http` mode and of connections in `tcp` mode and for Zeek.
+- A failed handshake is not in the count. A client that the server refused does not show in the report.
+- `unknown` blocks the readiness verdict. With `pqtk-caddy` every line is `unknown`, so the verdict never says "ready"; use Zeek for that proxy.
+- A TLS 1.2 line from Zeek with no curve (RSA key exchange) is `unknown`, not `classical`.
+- Log rotation by rename loses nothing. Rotation by copy and truncate loses the lines that the monitor did not read before the truncate. If a file is rotated two times before the monitor opens it, the monitor never sees that file.
+- The day of a connection is the UTC date of its `time` field.
+- Zeek is tested with version 9.0.2 only. Zeek's log has no certificate signature algorithm, so that share is "not available".
+- The monitor does not block traffic and does not prove post-quantum key exchange. The proof is a handshake: `pqtk-probe check`.

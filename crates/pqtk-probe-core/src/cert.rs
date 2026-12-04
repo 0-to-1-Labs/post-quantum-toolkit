@@ -245,10 +245,17 @@ fn key_facts(
 /// The probe reads the file and reports. It does not validate the chain.
 pub fn read_pem(text: &str) -> Result<CertFacts, String> {
     const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    const END: &str = "-----END CERTIFICATE-----";
     let start = text
         .find(BEGIN)
         .ok_or_else(|| "the file holds no PEM certificate".to_string())?;
-    let (label, der) = x509_cert::der::pem::decode_vec(&text.as_bytes()[start..])
+    // A file can hold a chain. The decoder takes one block, so cut the text
+    // after the first certificate.
+    let end = text[start..]
+        .find(END)
+        .map(|at| start + at + END.len())
+        .ok_or_else(|| "the first PEM certificate has no end line".to_string())?;
+    let (label, der) = x509_cert::der::pem::decode_vec(&text.as_bytes()[start..end])
         .map_err(|e| format!("the PEM text is not valid: {e}"))?;
     if label != "CERTIFICATE" {
         return Err(format!("the first PEM block is {label}, not CERTIFICATE"));
@@ -280,6 +287,57 @@ pub fn read_leaf(der: &[u8]) -> Option<CertFacts> {
         key_bits,
         key_class,
     })
+}
+
+#[cfg(test)]
+mod pem_tests {
+    use super::*;
+
+    /// A self-signed test certificate (ECDSA P-384, SHA-384). A certificate is public data.
+    const LEAF: &str = "-----BEGIN CERTIFICATE-----\n\
+MIIBiTCCAQ+gAwIBAgIUdMyVaYvqsq+0g6Akc6VBWotFEswwCgYIKoZIzj0EAwMw\n\
+DDEKMAgGA1UEAwwBeDAeFw0yNjEyMDQwNzUzMzBaFw0yNjEyMDUwNzUzMzBaMAwx\n\
+CjAIBgNVBAMMAXgwdjAQBgcqhkjOPQIBBgUrgQQAIgNiAATrrLzINRE83F2zWKGX\n\
+vxOMUYBChgqcITbMfnqmoKqsxh3x7II248XSGk3n67JrbdAR0iSd6nlHCKNJGLHt\n\
+9Rtk6aa9ydFvvQYOqE2r15ZFx4/mGqux3LALn2ErGcPj+2ijMjAwMB0GA1UdDgQW\n\
+BBSg6bD+09RDKYTFf2FzhfNQ9r/66DAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49\n\
+BAMDA2gAMGUCMEqBVHnseKa0R/UyQzM1sWEM5ukTiEkptclq+a71DurkdvoPALo5\n\
+/SmeOYcbxnEG+wIxAKFoH7JX+j+uiDDdA9PZjPZrak8S/nIdWJeNc6hKgP20dxMY\n\
+yxvzUF3IIv++ZuMl1A==\n\
+-----END CERTIFICATE-----\n";
+
+    #[test]
+    fn the_first_certificate_of_a_file_is_read() {
+        let facts = read_pem(LEAF).unwrap();
+        assert_eq!(facts.signature_algorithm, "ecdsa-with-SHA384");
+        assert_eq!(facts.key_algorithm, "ECDSA P-384");
+        assert_eq!(facts.key_bits, Some(384));
+    }
+
+    #[test]
+    fn a_chain_file_gives_its_first_certificate() {
+        // A leaf and then a second block, as an ACME client writes it.
+        let chain = format!("{LEAF}\n{LEAF}");
+        assert_eq!(read_pem(&chain).unwrap(), read_pem(LEAF).unwrap());
+        let with_text = format!("subject=CN=x\n{LEAF}trailing text\n");
+        assert_eq!(read_pem(&with_text).unwrap(), read_pem(LEAF).unwrap());
+        let windows = LEAF.replace('\n', "\r\n");
+        assert_eq!(read_pem(&windows).unwrap(), read_pem(LEAF).unwrap());
+    }
+
+    #[test]
+    fn a_file_with_no_certificate_is_an_error() {
+        for text in [
+            "",
+            "not a certificate",
+            "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
+            "-----BEGIN CERTIFICATE-----\nAAAA\n",
+            "-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n",
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        ] {
+            assert!(read_pem(text).is_err(), "{text:?}");
+        }
+    }
 }
 
 #[cfg(test)]

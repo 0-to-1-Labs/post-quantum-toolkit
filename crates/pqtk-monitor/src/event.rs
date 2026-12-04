@@ -215,27 +215,41 @@ mod tests {
 
     #[test]
     fn real_lines_of_each_image_parse() {
+        // Each file: three hybrid requests, two classical ones, one classical with TLS 1.2.
+        // The classical group has three spellings: secp384r1, SECP384R1, P-384.
         for name in ["pqtk-nginx.log", "pqtk-haproxy.log", "pqtk-envoy.log"] {
             let events = fixture(name);
-            assert!(!events.is_empty(), "{name}");
+            let summary: Vec<_> = events
+                .iter()
+                .map(|e| (e.class, e.group.as_str(), e.tls_version.as_str()))
+                .collect();
+            assert_eq!(
+                summary,
+                [
+                    ("hybrid", "X25519MLKEM768", "1.3"),
+                    ("hybrid", "X25519MLKEM768", "1.3"),
+                    ("hybrid", "X25519MLKEM768", "1.3"),
+                    ("classical", "secp384r1", "1.3"),
+                    ("classical", "secp384r1", "1.3"),
+                    ("classical", "secp384r1", "1.2"),
+                ],
+                "{name}"
+            );
             for event in &events {
-                assert_eq!(event.class, "hybrid", "{name}");
-                assert_eq!(event.group, "X25519MLKEM768");
-                assert_eq!(event.tls_version, "1.3");
-                assert_eq!(event.cipher, "TLS_AES_256_GCM_SHA384");
-                assert_eq!(event.reason, "");
-                assert_eq!(event.cert_class, NOT_AVAILABLE);
+                assert_eq!(event.reason, "", "{name}");
+                assert_eq!(event.cert_class, "classical");
                 assert!(event.time.is_some());
-                assert!(event.client_addr.starts_with("172.18.0."));
+                assert!(event.client_addr.starts_with("172."));
+                assert!(event.service.ends_with("-service"));
             }
+            assert_eq!(events[0].cipher, "TLS_AES_256_GCM_SHA384");
         }
-        assert_eq!(fixture("pqtk-envoy.log")[1].service, "shop");
     }
 
     #[test]
     fn a_caddy_line_has_no_group_and_never_counts_as_hybrid() {
         let events = fixture("pqtk-caddy.log");
-        assert_eq!(events.len(), 2);
+        assert_eq!(events.len(), 6);
         for event in &events {
             assert_eq!(event.class, UNKNOWN);
             assert_eq!(event.reason, NO_GROUP);
@@ -243,7 +257,7 @@ mod tests {
         }
         // Caddy spells the version in its own way.
         assert_eq!(events[0].tls_version, "1.3");
-        assert_eq!(events[1].tls_version, "1.2");
+        assert_eq!(events[5].tls_version, "1.2");
     }
 
     fn line(group: &str) -> String {

@@ -259,6 +259,7 @@ class Harness:
         certs: bool = True,
         entrypoint: str | None = None,
         docker_args: Sequence[str] = (),
+        network: str | None = None,
     ) -> Container:
         """Create a container on the network, copy files into it, and start it.
 
@@ -266,9 +267,15 @@ class Harness:
         path to a local file; the harness copies it before the start.
         ``entrypoint`` replaces the image entrypoint; an empty string removes it.
         ``docker_args`` are more ``docker create`` arguments.
+        ``network`` replaces the test network, for example ``container:<name>``
+        to share the network namespace of another container.
         """
         name = f"{names.PREFIX}t-{self.run_id}-{alias}"
-        args = ["create", "--name", name, "--network", self.network, "--network-alias", alias]
+        args = ["create", "--name", name]
+        if network is None:
+            args += ["--network", self.network, "--network-alias", alias]
+        else:
+            args += ["--network", network]
         if certs:
             args += ["-v", f"{self.cert_volume}:{CERT_DIR}:ro"]
         for key, value in (env or {}).items():

@@ -439,8 +439,8 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 11. Browser behavior against a `cnsa` server. A default OpenSSL 3.5 client fails against it.
 12. Apache httpd: the absence of a group variable rests on two guessed names, not on a source read. (UG-5)
 13. Whether TLS 1.0 and 1.1 are off in each official image by default. **Done for the image configs (T, 2026-12-04, M3.13):** an OpenSSL 1.1.1 client fails with both versions against every image. The proxy defaults with no config are still not tested; no project config relies on them.
-14. Zeek: the `ssl.log` field and name format for the negotiated group. (M5.12)
-15. The log field for the server certificate signature algorithm in each proxy. (M5.11)
+14. Zeek: the `ssl.log` field and name format for the negotiated group. **Done (T, 2026-12-04, M5.12):** field `curve`, OpenSSL names, Zeek 9.0.2.
+15. The log field for the server certificate signature algorithm in each proxy. **Done 2026-12-04 (M5.11):** no proxy has one; the images read the certificate file.
 16. Which ACME client fits the sidecar example. **Done (T, 2026-12-04, M3.15):** lego 5.8.2.
 17. The rustls API for a per-connection cipher suite list. **Done (T, 2026-12-03, M2.13).**
 18. Cipher directives for Apache httpd and Traefik; Traefik TLS 1.3 behavior with AES-128. **Done (T, 2026-12-04, M4.3):** see `00-context.md` section 4.2.5.

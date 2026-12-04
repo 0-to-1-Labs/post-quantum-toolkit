@@ -275,8 +275,9 @@ NGINX_LOG_FORMAT = [
 ]
 HAPROXY_LOG_LINES = [
     "http-request set-var(txn.pqtk_path) path",
-    """log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"%H","client_addr":"%ci","""
-    """"tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","method":"%HM","""
+    """log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"%H","""
+    """"client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","""
+    """"tls_cipher":"%sslc","method":"%HM","""
     """"path":"%[var(txn.pqtk_path),json(utf8s)]","status":%ST}'""",
 ]
 ENVOY_LOG_FIELDS = [

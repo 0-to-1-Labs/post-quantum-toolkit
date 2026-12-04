@@ -115,7 +115,6 @@ Not verified:
 - The Vector and Fluent Bit recipes on a file that rotates.
 - The Grafana dashboard in a real Grafana. A unit test checks its structure and its metric names.
 - The default threshold of 0.1%. It is a first value (spec 06, open question 1).
-- The throughput on the CI runner, until the CI run (section 8).
 
 ## 7. What I need from you
 
@@ -125,4 +124,6 @@ Not verified:
 
 ## 8. CI
 
-See the end of this file after the push.
+Run 47297361622 on commit `020de93` passed all six jobs: `lint`, `unit`, `e2e` on arm64, `e2e` on x86_64, `macos`, and `crosscheck`.
+It is also the first complete run after the rename to `pqtk-`. Run 47292298343, on a commit of the other session that holds the rename, passed also.
+The throughput step in the `unit` job printed 773,653 lines per second on the CI runner.

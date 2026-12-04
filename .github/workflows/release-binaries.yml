@@ -9,6 +9,7 @@ name: release-binaries
 # Optional repository settings for the Homebrew pull request:
 #   variable HOMEBREW_TAP          the tap repository, for example owner/homebrew-pqtk
 #   secret   HOMEBREW_TAP_TOKEN    a token that can push a branch and open a pull request there
+# Start a rehearsal: gh workflow run release-binaries.yml -f component=pqtk-probe
 
 on:
   push:

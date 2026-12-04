@@ -161,3 +161,5 @@ Run 47273905422 on commit `2e30862`:
 
 The `e2e` job on x86_64 is the proof for M3.8: the profile matrix of all six image variants passes on linux/amd64 and on linux/arm64.
 The next commit rewrites that one line as an `if`. Its run is the last line of this section.
+
+Run 47275633679 on commit `40bf089` passed all six jobs: `lint`, `unit`, `e2e` on arm64, `e2e` on x86_64, `macos`, and `crosscheck`.

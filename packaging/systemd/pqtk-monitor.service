@@ -14,7 +14,7 @@
 
 [Unit]
 Description=Post Quantum Toolkit: TLS fallback monitor
-Documentation=https://github.com/0-to-1-Labs/dark-knight
+Documentation=https://github.com/0-to-1-Labs/post-quantum-toolkit
 After=network.target
 
 [Service]

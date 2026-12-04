@@ -13,7 +13,7 @@ This part holds every step of M6 that publishes nothing. The steps that publish 
 | M6.3 update automation | `renovate.json`, `.github/workflows/renovate.yml` (every 6 hours) | Renovate 45.15.1 local dry run on a copy with a stale `caddy:2` digest: it proposes the current digest for `versions.env` and `Dockerfile` on one branch. | No pull request was opened; that needs a GitHub App. Two rules that use update types cannot be seen in a local dry run. |
 | M6.4 runbook and drill | `docs/security-fix-runbook.md` | — | The drill is not run. It needs a rehearsal run in GitHub. |
 | M6.5 scheduled re-test | `.github/workflows/retest.yml` (weekly), `PQTK_UNPINNED` in the harness | A unit test for the unpinned mode. | The forced failure and the issue are not tested. |
-| M6.6 rename | Done before. | | The GitHub repository name and the schema `$id` still say `dark-knight`. |
+| M6.6 rename | Done. | | The repository is `0-to-1-Labs/post-quantum-toolkit` since 2026-12-04. The schema `$id` values use that name. The former repository `dark-knight` stays private. |
 
 Also new: `docs/release.md` (how to release, how to verify, limits), a CI job `release-rehearsal`, and the pin `REGISTRY_IMAGE`.
 

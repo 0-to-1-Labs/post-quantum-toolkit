@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
 from dk_harness import Harness, names
 from dk_harness.harness import docker
+from dk_harness.images import ImageSpec
 from dk_harness.versions import REPO_ROOT
 
 SKIP_BUILD = names.ENV_PREFIX + "SKIP_BUILD"
@@ -42,8 +43,13 @@ def probe_image() -> str:
 
 
 @pytest.fixture(scope="session")
-def nginx_image(probe_image: str) -> str:
-    return _build("images/Dockerfile", ".", names.NGINX_IMAGE, "--target", "nginx")
+def build_image(probe_image: str) -> Callable[[ImageSpec], str]:
+    """Build one proxy image on demand. Return its tag."""
+
+    def build(spec: ImageSpec) -> str:
+        return _build("images/Dockerfile", ".", spec.tag, "--target", spec.proxy)
+
+    return build
 
 
 @pytest.fixture(scope="session")

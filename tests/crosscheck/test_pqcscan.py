@@ -11,12 +11,13 @@ pqcscan lists no classical group, so this check covers hybrid and PQ groups only
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
 
 from dk_harness import Container, Harness
+from dk_harness.images import IMAGES, ImageSpec
 from dk_harness.profiles import canonical_group
 from dk_harness.versions import pinned
 
@@ -92,15 +93,28 @@ def test_both_tools_agree_on_a_classical_server(
     assert supported(scan) == set()
 
 
-def test_both_tools_agree_on_the_nginx_image(
-    harness: Harness, nginx_image: str, servers: dict[str, Container]
+@pytest.fixture(scope="module")
+def backend(harness: Harness) -> Container:
+    return harness.start(pinned("NGINX_IMAGE"), "backend", certs=False)
+
+
+@pytest.mark.parametrize("spec", IMAGES, ids=lambda spec: spec.id)
+def test_both_tools_agree_on_each_proxy_image(
+    harness: Harness,
+    build_image: Callable[[ImageSpec], str],
+    backend: Container,
+    spec: ImageSpec,
 ) -> None:
-    harness.start(pinned("NGINX_IMAGE"), "backend", certs=False)
-    proxy = harness.start(nginx_image, "proxy", env={"DK_BACKEND": "backend:80"})
+    host = f"proxy-{spec.id}"
+    proxy = harness.start(build_image(spec), host, env={"DK_BACKEND": "backend:80"})
     proxy.wait_for_stderr("self-test PASS")
-    result = harness.probe("tls", "proxy:8443", "--json").json
+    result = harness.probe("tls", f"{host}:8443", "--json").json
     assert result["negotiated_group"] == "X25519MLKEM768"
-    scan = harness.pqcscan("proxy", 8443)
+    scan = harness.pqcscan(host, 8443)
     assert result["negotiated_group"] in supported(scan)
-    # The compat profile has two hybrid groups and no pure PQ group.
-    assert supported(scan) == {"X25519MLKEM768", "SecP256r1MLKEM768"}, scan
+    # The compat profile has two hybrid groups and no pure PQ group. Caddy and
+    # Envoy support the first of the two only.
+    expected = {"X25519MLKEM768"}
+    if spec.proxy in ("nginx", "haproxy"):
+        expected.add("SecP256r1MLKEM768")
+    assert supported(scan) == expected, scan

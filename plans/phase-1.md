@@ -286,7 +286,7 @@ Every image and every generator entry runs this matrix. "—" means the image mu
 | TLS 1.1 client (OpenSSL 1.1.1) | failure | failure | failure |
 | AES-128-only client, TLS 1.3 | failure on nginx and HAProxy; success with a stated limit on Caddy and Envoy | same | failure |
 | AES-128-only client, TLS 1.2 | failure | n/a | n/a |
-| Negotiated cipher suite, default client | AES-256-GCM or ChaCha20 | same | AES-256-GCM |
+| Negotiated cipher suite, default client | AES-256-GCM (nginx, HAProxy, Envoy); AES-128-GCM on Caddy, the stated limit | same | AES-256-GCM |
 | Request through to backend | 200 | 200 | 200 |
 | Log line `tls_group` | canonical name after alias | same | same |
 
@@ -428,20 +428,20 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 
 1. The NSA advisory text: **done 2026-12-03 (M0.1)**. The Internet-Draft `draft-becker-cnsa2-tls-profile` that the advisory cites is read also (`00-context.md` section 6.1). It accepts `MLKEM1024` only. **Decided 2026-12-04:** `MLKEM1024` first, then `SecP384r1MLKEM1024`, in two tiers.
 2. Every FIPS fact: module validation status for ML-KEM, group availability in FIPS mode, AWS-LC support in nginx and HAProxy. (M7.1)
-3. `linux/amd64` behavior of all images. **Done for `dk-nginx` and the probe (T, 2026-12-04):** the full e2e suite passes on an x86_64 CI runner. The other images: M3.8.
+3. `linux/amd64` behavior of all images. **Done for `dk-nginx` and the probe (T, 2026-12-04):** the full e2e suite passes on an x86_64 CI runner. The other images: the same CI job runs their profile matrix (M3.8); see `plans/m3-report.md` for the run.
 4. The minimum version of each proxy and TLS library that supports a hybrid group. Only the current releases are tested. (M4.2 handles this honestly; M6.5 can extend the range.)
 5. nginx `ssl_ecdh_curve` in a non-default `server` block on a shared listen socket. (M4.8)
 6. Traefik named TLS options on a router with no host rule: seen once in a test, not investigated. (M4.8)
-7. Envoy with `MLKEM1024`: the name passes validation; no handshake was made. (M3.4)
+7. Envoy with `MLKEM1024`. **Done (T, 2026-12-04, M3.4):** Envoy 1.39.6 negotiates it.
 8. Static probe builds for `x86_64-unknown-linux-musl` and macOS arm64. **Done (T, 2026-12-04, M2.9):** CI checks both. The macOS binary links only libraries of macOS.
 9. SSH key exchange names and default lists. **Done (T, 2026-12-03, M2.8)** for OpenSSH 8.8, 9.9, and 10.3 (`00-context.md` section 4.5). Still open: the ML-DSA host key type (`00-context.md` section 10, item 9).
 10. TLS 1.2 session resumption: the logged group in each proxy, and the rustls return value.
 11. Browser behavior against a `cnsa` server. A default OpenSSL 3.5 client fails against it.
 12. Apache httpd: the absence of a group variable rests on two guessed names, not on a source read. (UG-5)
-13. Whether TLS 1.0 and 1.1 are off in each official image by default. The test client could not offer them. (M3.13)
+13. Whether TLS 1.0 and 1.1 are off in each official image by default. **Done for the image configs (T, 2026-12-04, M3.13):** an OpenSSL 1.1.1 client fails with both versions against every image. The proxy defaults with no config are still not tested; no project config relies on them.
 14. Zeek: the `ssl.log` field and name format for the negotiated group. (M5.12)
 15. The log field for the server certificate signature algorithm in each proxy. (M5.11)
-16. Which ACME client fits the sidecar example. (M3.15)
+16. Which ACME client fits the sidecar example. **Done (T, 2026-12-04, M3.15):** lego 5.8.2.
 17. The rustls API for a per-connection cipher suite list. **Done (T, 2026-12-03, M2.13).**
 18. Cipher directives for Apache httpd and Traefik; Traefik TLS 1.3 behavior with AES-128. (M4.3)
 19. The signature algorithm of cosign keyless signing, and Sigstore's PQ plans. (M6.1)

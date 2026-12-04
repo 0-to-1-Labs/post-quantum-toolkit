@@ -141,7 +141,7 @@ Confidence: **T** = tested on 2026-12-02 with a real handshake; section 12 has t
 | Apache httpd 2.4.71 | OpenSSL 3.5.9 | `X25519MLKEM768` | `SSLOpenSSLConfCmd Groups` | All three (pure `MLKEM1024` not tested) | T |
 | Caddy 2.11.9 | Go 1.27.3 | `X25519MLKEM768` | `curves` in a `tls` block | `x25519mlkem768` only. Caddy rejects the other two names. | T |
 | Traefik 3.8.0 | Go 1.27.4 | `X25519MLKEM768` | `curvePreferences` in TLS options | All three | T |
-| Envoy 1.39.6 | BoringSSL | **Classical `X25519`. No hybrid group.** | `ecdh_curves` in `tls_params` | `X25519MLKEM768` only. Envoy rejects the other two names. It accepts the name `MLKEM1024` (handshake not tested). | T |
+| Envoy 1.39.6 | BoringSSL | **Classical `X25519`. No hybrid group.** | `ecdh_curves` in `tls_params` | `X25519MLKEM768` only. Envoy rejects the other two names. It negotiates pure `MLKEM1024` also (T, 2026-12-04). | T |
 | Istio 1.27.8+ | Envoy | — | `meshConfig.tlsDefaults.ecdhCurves`. Applies to gateways, not to mesh-internal mTLS. | — | S (Red Hat docs) |
 
 Facts from the tests on 2026-12-02:
@@ -201,6 +201,30 @@ Test: each proxy with a cipher setting that permits AES-256-GCM and ChaCha20-Pol
 
 With no setting, all four accept AES-128 in TLS 1.3 and TLS 1.2. nginx with no setting follows the client's order.
 Go `crypto/tls` and BoringSSL fix the TLS 1.3 suite list by design. Traefik (Go) is expected to behave like Caddy; not tested. Apache httpd is not tested.
+
+### 4.2.5 Facts from the image tests (T, 2026-12-04)
+
+Each fact has a test in `tests/e2e/`. Versions: nginx 1.31.10 and 1.30.8, HAProxy 3.3.19 and 3.4.9, Caddy 2.11.9, Envoy 1.39.6, on linux/arm64.
+
+| Proxy | Fact |
+|---|---|
+| nginx | The `stream` module has `$ssl_curve`, and it takes `ssl_ecdh_curve` with the `/` separator and `ssl_conf_command Ciphersuites`. |
+| nginx | `proxy_ssl_conf_command Groups <list>` sets the groups that nginx offers to a TLS backend, in `http` and in `stream`. |
+| nginx | The `stub_status` variables (`$connections_active` and three more) work in a `return` directive with no `stub_status` location. The official image has no Prometheus module. |
+| HAProxy | `ssl-default-bind-curves` takes the `/` separator. `crt-store` with `load crt … key …` reads the key from a second file. |
+| HAProxy | A `log-profile` with `on error drop` keeps handshake errors out of one log target. A second profile with `on any drop` and `on error format …` sends only those errors to another target. `on close drop` did not remove the normal access line. |
+| HAProxy | A `server` line takes `ssl-min-ver TLSv1.3` and `curves <list>` for the backend hop. In master-worker mode, `SIGUSR2` reloads and `SIGUSR1` stops gracefully. |
+| Caddy | `log_append <field> {placeholder}` with a placeholder that Caddy does not know writes JSON `null`. The image uses this for `tls_group`. |
+| Caddy | The `filter` log encoder can delete the `request` and `resp_headers` objects. `{http.request.tls.version}` prints `tls1.3`; `{http.request.tls.cipher_suite}` prints the IANA name. |
+| Caddy | `tls_curves` in the `http` transport of `reverse_proxy` sets the groups that Caddy offers to a TLS backend. |
+| Envoy | `%DOWNSTREAM_TLS_GROUP%`, `%DOWNSTREAM_TLS_VERSION%`, and `%PATH(NQ)%` (the path with no query string) work in a JSON access log. |
+| Envoy | `ecdh_curves` in an `UpstreamTlsContext` sets the groups that Envoy offers to a TLS backend. |
+| Envoy | With an explicit list `[MLKEM1024, X25519MLKEM768]`, a client that offers both gets `MLKEM1024`. A default OpenSSL 3.5 client gets `X25519MLKEM768`. |
+| All four | With the image config, a client with OpenSSL 1.1.1n cannot complete a TLS 1.0 or TLS 1.1 handshake. The same client completes both against an OpenSSL 1.1.1 server (the control case). The proxy defaults with no config are not tested. |
+| All four | Each image runs as uid 101 with `--cap-drop ALL`, `--security-opt no-new-privileges`, and a read-only root file system (with a `tmpfs` at `/tmp`). |
+| lego 5.8.2 | `lego run` gets or renews a certificate. `--deploy-hook` runs after a new certificate, with `LEGO_HOOK_CERT_PATH` and `LEGO_HOOK_CERT_KEY_PATH`. `--key-type EC384` gives a P-384 key. Tested against Pebble 2.10.3. |
+
+One fact about shells, because it caused a bug: BusyBox `ash` (the Caddy image) does not read `\]` inside a bracket expression of a `case` pattern as dash does. A portable pattern puts `]` first: `[!][A-Za-z0-9-]`.
 
 ### 4.3 Operating systems
 
@@ -277,7 +301,7 @@ No profile permits AES-128, CBC suites, or a suite with SHA-1.
 Rules:
 - A profile is an ordered list of tiers. A server must use a group from the first tier that has a common group with the client, even when the client sends a key share for a later tier only. For `compat`, tier 1 is the hybrid groups and tier 2 is the fallback list. OpenSSL-based servers need the `/` tuple separator for this. See section 4.2.1.
 - A server that does not support a group in the list omits that group. Caddy 2.11.9 and Envoy 1.39.6 support `X25519MLKEM768` only. A tool never renders a tier 1 that is empty; it refuses.
-- `cnsa` works on nginx, HAProxy, and Apache httpd with OpenSSL 3.5 (T). Caddy cannot do it. Traefik and Envoy are not tested for the full list. A default OpenSSL 3.5 client fails against a `cnsa` server, because it does not offer `SecP384r1MLKEM1024`. Browser behavior against `cnsa` is not verified.
+- `cnsa` works on nginx, HAProxy, and Apache httpd with OpenSSL 3.5 (T). Caddy cannot do it. Envoy negotiates `MLKEM1024` and rejects the name `SecP384r1MLKEM1024` at config load (T, 2026-12-04); the Envoy image refuses `cnsa` because of the cipher limit below. Traefik is not tested for the full list. A default OpenSSL 3.5 client fails against a `cnsa` server, because it does not offer `SecP384r1MLKEM1024`. Browser behavior against `cnsa` is not verified.
 - The cipher list is part of the profile. nginx and HAProxy enforce it in TLS 1.3 and TLS 1.2 (T). Caddy and Envoy enforce it in TLS 1.2 only; they accept `TLS_AES_128_GCM_SHA256` in TLS 1.3 and no setting changes that (T). See section 4.2.4. Each tool states this limit. `cnsa` is not available on Caddy and Envoy for this reason also.
 - The fallback list in `compat` is a setting. The default excludes `X25519` and `secp256r1` as standalone groups. See section 1.4.
 - A profile is one data file (`profiles.toml`) that all tools read. One change updates every tool.
@@ -349,7 +373,7 @@ A planner must confirm these items against primary sources before the related wo
 10. The relation between RFC 9954 and RFC 10024.
 11. OpenSSL versions in RHEL 9, RHEL 10, Ubuntu 26.04, Alpine, and Amazon Linux 2023.
 12. The NSA advisory text. **Done 2026-12-03 (P).** The user downloaded the PDF. See sections 1.2 and 1.3.
-13. The Internet-Draft `draft-becker-cnsa2-tls-profile`, which the advisory cites for TLS 1.3. **Done 2026-12-03 (P)** for revision 06. See section 6.1. The `cnsa` group order conflicts with it; the user must decide before M3.2.
+13. The Internet-Draft `draft-becker-cnsa2-tls-profile`, which the advisory cites for TLS 1.3. **Done 2026-12-03 (P)** for revision 06. See section 6.1. The user decided the `cnsa` group order on 2026-12-04 (section 6.1).
 
 ## 11. Sources
 

@@ -174,6 +174,8 @@ Caddy, Traefik, and Envoy prefer the server's first common group with a plain or
 | Apache httpd 2.4.71 | None found. `%{SSL_CURVE}x` and `%{SSL_SERVER_TEMP_KEY}x` print `-`. | — | — | T |
 
 All three proxies that log the group print a name, not a hex codepoint. The spelling differs per proxy. Every tool must map aliases to one canonical name.
+nginx logs `prime256v1` for `secp256r1` (T, 2026-12-03, nginx 1.31.10 with OpenSSL 3.5.9). It logs `X25519`, `secp384r1`, `secp521r1`, `SecP256r1MLKEM768`, and `X25519MLKEM768` by their canonical names (T).
+The alias table is in `profiles.toml`, in the `[groups]` table. The match ignores case.
 A resumed TLS 1.3 session logs the group in all three (T).
 TLS 1.2 handshakes also log the group (`secp384r1` in nginx, `SECP384R1` in HAProxy, `P-384` in Envoy).
 

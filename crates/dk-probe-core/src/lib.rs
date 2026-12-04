@@ -10,7 +10,9 @@ mod tls;
 
 pub use check::{CheckResult, check};
 pub use target::{Target, TargetError};
-pub use tls::{DEFAULT_TIMEOUT, Mode, TlsOptions, TlsResult, offerable_groups, probe_tls};
+pub use tls::{
+    DEFAULT_TIMEOUT, Mode, Preference, TlsOptions, TlsResult, offerable_groups, probe_tls,
+};
 
 /// The version of the JSON result format.
 pub const RESULT_SCHEMA: u32 = 1;

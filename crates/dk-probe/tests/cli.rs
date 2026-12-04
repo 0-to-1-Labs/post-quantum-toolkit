@@ -113,7 +113,7 @@ fn usage_errors_give_exit_64() {
         vec!["tls", "no-port"],
         vec!["tls", "host:0"],
         vec!["tls", "h:1", "--timeout", "0"],
-        vec!["tls", "h:1", "--mode", "pq-only"],
+        vec!["tls", "h:1", "--mode", "classical-key-share"],
         vec!["check", "h:1"],
         vec!["check", "h:1", "--profile", "cnsa"],
         vec!["profile", "nope"],

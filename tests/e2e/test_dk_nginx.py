@@ -226,6 +226,27 @@ def test_a_group_list_with_no_hybrid_group_stops_the_container(
     assert not container.running()
 
 
+def test_a_group_list_with_no_tier_separator_stops_the_container(
+    harness: Harness, nginx_image: str, backend: Container, tmp_path: Path
+) -> None:
+    """IMG-R4 and IMG-R18: a `:` list gives a modern client the hybrid group, but it gives
+    a classical handshake to a client that sends a classical key share. The self-test sees it."""
+    container = harness.start(
+        nginx_image,
+        "onetier",
+        env={"DK_BACKEND": "backend:80"},
+        files={TEMPLATE_IN_IMAGE: broken_template(tmp_path, "X25519MLKEM768:secp384r1")},
+    )
+    exit_code = container.wait(timeout=60)
+    stderr = container.stderr()
+    assert exit_code == 1, stderr
+    assert "self-test FAILED" in stderr
+    assert "does not prefer the hybrid groups" in stderr
+    assert "secp384r1" in stderr
+    assert "self-test PASS" not in stderr
+    assert not container.running()
+
+
 def test_a_group_list_that_nginx_rejects_stops_the_container(
     harness: Harness, nginx_image: str, backend: Container, tmp_path: Path
 ) -> None:

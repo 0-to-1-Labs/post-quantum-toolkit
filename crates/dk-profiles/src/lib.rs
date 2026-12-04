@@ -49,6 +49,9 @@ impl fmt::Display for GroupClass {
 #[serde(deny_unknown_fields)]
 struct GroupInfo {
     class: GroupClass,
+    /// Other spellings of the group name, as proxies log them.
+    #[serde(default)]
+    aliases: Vec<String>,
 }
 
 /// One tier of a profile: an ordered group list.
@@ -115,6 +118,8 @@ pub struct Profiles {
     data_date: String,
     groups: BTreeMap<String, GroupInfo>,
     profiles: BTreeMap<String, Profile>,
+    /// Lower-case spelling to canonical name, for every name and alias.
+    spellings: BTreeMap<String, String>,
 }
 
 impl Profiles {
@@ -132,10 +137,12 @@ impl Profiles {
                 file.schema
             )));
         }
+        let spellings = spellings(&file.groups)?;
         let loaded = Profiles {
             data_date: file.data_date,
             groups: file.groups,
             profiles: file.profiles,
+            spellings,
         };
         for (name, profile) in &loaded.profiles {
             loaded.validate_profile(name, profile)?;
@@ -186,6 +193,25 @@ impl Profiles {
     /// The class of a group, by canonical name. `None` for an unknown name.
     pub fn class_of(&self, group: &str) -> Option<GroupClass> {
         self.groups.get(group).map(|g| g.class)
+    }
+
+    /// The canonical name of a group, from any spelling in the alias table.
+    ///
+    /// The match ignores case: `P-384`, `SECP384R1`, and `secp384r1` give
+    /// `secp384r1`. `None` for a spelling that is not in the table.
+    pub fn canonical(&self, spelling: &str) -> Option<&str> {
+        self.spellings
+            .get(&spelling.to_ascii_lowercase())
+            .map(String::as_str)
+    }
+
+    /// The canonical names of all groups of one class, in name order.
+    pub fn groups_of(&self, class: GroupClass) -> Vec<&str> {
+        self.groups
+            .iter()
+            .filter(|(_, info)| info.class == class)
+            .map(|(name, _)| name.as_str())
+            .collect()
     }
 
     /// A profile by name.
@@ -259,6 +285,26 @@ impl Profiles {
             .collect::<Vec<_>>()
             .join("/"))
     }
+}
+
+/// Builds the spelling table. Two groups must never share a spelling.
+fn spellings(
+    groups: &BTreeMap<String, GroupInfo>,
+) -> Result<BTreeMap<String, String>, ProfileError> {
+    let mut table: BTreeMap<String, String> = BTreeMap::new();
+    for (name, info) in groups {
+        for spelling in std::iter::once(name).chain(&info.aliases) {
+            let key = spelling.to_ascii_lowercase();
+            if let Some(other) = table.insert(key, name.clone())
+                && other != *name
+            {
+                return Err(ProfileError::Invalid(format!(
+                    "the spelling {spelling} names two groups: {other} and {name}"
+                )));
+            }
+        }
+    }
+    Ok(table)
 }
 
 #[cfg(test)]
@@ -357,9 +403,88 @@ mod tests {
     fn unknown_profile() {
         let p = Profiles::embedded().unwrap();
         assert_eq!(
-            p.openssl_groups("pq-required", None),
-            Err(ProfileError::UnknownProfile("pq-required".into()))
+            p.openssl_groups("no-such-profile", None),
+            Err(ProfileError::UnknownProfile("no-such-profile".into()))
         );
+    }
+
+    #[test]
+    fn the_file_holds_the_three_profiles() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(p.profile_names(), ["cnsa", "compat", "pq-required"]);
+    }
+
+    #[test]
+    fn pq_required_and_cnsa_hold_no_classical_group_and_need_tls13() {
+        let p = Profiles::embedded().unwrap();
+        for name in ["pq-required", "cnsa"] {
+            let profile = p.profile(name).unwrap();
+            assert_eq!(profile.min_tls, "1.3", "{name}");
+            for group in profile.tiers.iter().flat_map(|t| &t.groups) {
+                assert_ne!(
+                    p.class_of(group),
+                    Some(GroupClass::Classical),
+                    "{name}: {group}"
+                );
+            }
+            assert!(!profile.tiers.iter().any(|t| t.setting), "{name}");
+        }
+    }
+
+    #[test]
+    fn pq_required_renders_as_one_tier() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(
+            p.openssl_groups("pq-required", None).unwrap(),
+            "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024"
+        );
+    }
+
+    #[test]
+    fn a_fallback_override_is_refused_for_a_profile_with_no_fallback_tier() {
+        let p = Profiles::embedded().unwrap();
+        for name in ["pq-required", "cnsa"] {
+            assert!(matches!(
+                p.openssl_groups(name, Some(&names(&["secp384r1"]))),
+                Err(ProfileError::Refused(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn aliases_map_to_one_canonical_name() {
+        let p = Profiles::embedded().unwrap();
+        for spelling in ["P-384", "SECP384R1", "secp384r1", "p-384"] {
+            assert_eq!(p.canonical(spelling), Some("secp384r1"), "{spelling}");
+        }
+        assert_eq!(p.canonical("prime256v1"), Some("secp256r1"));
+        assert_eq!(p.canonical("P-256"), Some("secp256r1"));
+        assert_eq!(p.canonical("P-521"), Some("secp521r1"));
+        assert_eq!(p.canonical("SECP256R1MLKEM768"), Some("SecP256r1MLKEM768"));
+        assert_eq!(p.canonical("x25519mlkem768"), Some("X25519MLKEM768"));
+        assert_eq!(p.canonical("x25519"), Some("X25519"));
+        assert_eq!(p.canonical("P-999"), None);
+        assert_eq!(p.canonical(""), None);
+    }
+
+    #[test]
+    fn every_canonical_name_maps_to_itself() {
+        let p = Profiles::embedded().unwrap();
+        for class in [GroupClass::Hybrid, GroupClass::Pq, GroupClass::Classical] {
+            for name in p.groups_of(class) {
+                assert_eq!(p.canonical(name), Some(name));
+            }
+        }
+    }
+
+    #[test]
+    fn one_spelling_for_two_groups_is_refused() {
+        let text =
+            format!("{BASE}D = {{ class = \"classical\", aliases = [\"c\"] }}\n[profiles]\n");
+        assert!(matches!(
+            Profiles::from_toml_str(&text),
+            Err(ProfileError::Invalid(_))
+        ));
     }
 
     const BASE: &str = r#"

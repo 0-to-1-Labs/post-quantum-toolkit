@@ -9,7 +9,7 @@ Status: milestone M1. The `dk-` name is a placeholder.
 
 - nginx and OpenSSL from the official `nginx:mainline` image, pinned by digest. The image does not rebuild or patch them.
 - The `compat` profile: hybrid groups first, then a classical fallback for old clients.
-- A self-test at each start. It makes a real TLS handshake against the local listener and reads the negotiated group.
+- A self-test at each start. It makes real TLS handshakes against the local listener and reads the negotiated group. It also proves that the server selects a hybrid group when a client sends a classical key share only.
   If the group is not a hybrid or PQ group, the container prints the reason and exits with a non-zero code.
 - A JSON access log. Each line records the negotiated group of that connection.
 
@@ -78,7 +78,7 @@ Read these before you rely on the image.
 Limits of this version (M1):
 
 - The self-test proves the local listener only. A load balancer in front of the container can still end TLS with a classical group. Run the probe from outside also.
-- The self-test makes one handshake with a client that offers hybrid groups first. It does not yet test a client that sends a classical key share only. The project tests that case when it builds the image, not in your container.
+- The self-test uses one client library (rustls). It makes four handshakes: one that offers hybrid groups first, and one per classical group (`X25519`, `secp256r1`, `secp384r1`) that sends a key share for that group only. It cannot offer `secp521r1` or a finite-field group, so it does not test a key share for those.
 - No cipher policy yet. nginx uses its default cipher list, which permits AES-128.
 - Only `linux/arm64` is tested. Only the `compat` profile exists.
 - The image has no IPv6 listener.

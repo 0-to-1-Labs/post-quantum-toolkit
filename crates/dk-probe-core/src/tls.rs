@@ -11,8 +11,8 @@ use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
 use rustls::crypto::{SupportedKxGroup, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{
-    ClientConfig, ClientConnection, DigitallySignedStruct, NamedGroup, ProtocolVersion,
-    SignatureScheme,
+    ClientConfig, ClientConnection, DigitallySignedStruct, HandshakeKind, NamedGroup,
+    ProtocolVersion, SignatureScheme,
 };
 use serde::Serialize;
 
@@ -22,11 +22,15 @@ use crate::target::Target;
 /// The default timeout for each network step (PRB-R10).
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What the client offers. M2.2 adds `pq-only` and `classical-only`.
+/// What the client offers (PRB-R2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Hybrid groups first, then PQ groups, then classical groups.
     Default,
+    /// Hybrid and PQ groups only.
+    PqOnly,
+    /// Classical groups only.
+    ClassicalOnly,
 }
 
 impl Mode {
@@ -34,6 +38,37 @@ impl Mode {
     pub fn as_str(self) -> &'static str {
         match self {
             Mode::Default => "default",
+            Mode::PqOnly => "pq-only",
+            Mode::ClassicalOnly => "classical-only",
+        }
+    }
+}
+
+/// The mode name of a preference test handshake. `--mode` does not accept it.
+const KEY_SHARE_MODE: &str = "classical-key-share";
+
+/// The group list of one handshake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Offer {
+    /// The list of a mode.
+    Mode(Mode),
+    /// One classical group first, then the hybrid and PQ groups. rustls sends
+    /// a key share for the first group only (PRB-R13).
+    ClassicalKeyShare(&'static str),
+}
+
+impl Offer {
+    fn mode_name(self) -> &'static str {
+        match self {
+            Offer::Mode(mode) => mode.as_str(),
+            Offer::ClassicalKeyShare(_) => KEY_SHARE_MODE,
+        }
+    }
+
+    fn key_share(self) -> Option<&'static str> {
+        match self {
+            Offer::Mode(_) => None,
+            Offer::ClassicalKeyShare(group) => Some(group),
         }
     }
 }
@@ -77,10 +112,34 @@ pub struct TlsResult {
     pub group_class: Option<GroupClass>,
     /// The cipher suite, by IANA name.
     pub cipher_suite: Option<String>,
+    /// True when the server sent a HelloRetryRequest.
+    pub hello_retry: Option<bool>,
+    /// The classical group of the one key share, in a preference test handshake.
+    pub key_share: Option<String>,
+    /// The preference test. `default` mode only, after a hybrid or PQ handshake.
+    pub preference: Option<Preference>,
     /// The reason, when `ok` is false.
     pub error: Option<String>,
-    /// The time the probe took.
+    /// The time this handshake took.
     pub duration_ms: u64,
+}
+
+/// The result of the preference test (PRB-R13).
+///
+/// Does the server select a hybrid or PQ group when the client offers one
+/// and sends a key share for a classical group only?
+#[derive(Clone, Debug, Serialize)]
+pub struct Preference {
+    /// True when every handshake negotiated a hybrid or PQ group. False when
+    /// one or more negotiated a classical group. `None` when a handshake did
+    /// not complete: the test proves nothing then.
+    pub server_prefers_hybrid: Option<bool>,
+    /// The classical groups that the server selected.
+    pub classical_groups: Vec<String>,
+    /// The reason, when a handshake did not complete.
+    pub error: Option<String>,
+    /// One handshake per classical group that the probe can offer.
+    pub handshakes: Vec<TlsResult>,
 }
 
 /// The groups that the probe can offer: canonical name and rustls group.
@@ -113,31 +172,68 @@ fn group_name(group: NamedGroup) -> String {
     format!("0x{:04x}", u16::from(group))
 }
 
-/// The groups to offer for a mode, in order. The class comes from `profiles.toml`.
+/// The offerable groups with their class from `profiles.toml`.
+fn classed(
+    profiles: &Profiles,
+) -> Result<Vec<(GroupClass, &'static str, &'static dyn SupportedKxGroup)>, String> {
+    OFFERABLE
+        .iter()
+        .map(|(name, group)| {
+            profiles
+                .class_of(name)
+                .map(|class| (class, *name, *group))
+                .ok_or_else(|| format!("profiles.toml has no class for the group {name}"))
+        })
+        .collect()
+}
+
+/// The classical groups that the probe can offer.
+fn offerable_classical(profiles: &Profiles) -> Result<Vec<&'static str>, String> {
+    Ok(classed(profiles)?
+        .into_iter()
+        .filter(|(class, _, _)| *class == GroupClass::Classical)
+        .map(|(_, name, _)| name)
+        .collect())
+}
+
+/// The groups of one handshake, in order. The class comes from `profiles.toml`.
 fn offer_for(
-    mode: Mode,
+    offer: Offer,
     profiles: &Profiles,
 ) -> Result<Vec<&'static dyn SupportedKxGroup>, String> {
-    let mut classed = Vec::new();
-    for (name, group) in OFFERABLE {
-        let class = profiles
-            .class_of(name)
-            .ok_or_else(|| format!("profiles.toml has no class for the group {name}"))?;
-        classed.push((class, *group));
-    }
-    let order = match mode {
-        Mode::Default => [GroupClass::Hybrid, GroupClass::Pq, GroupClass::Classical],
+    let classed = classed(profiles)?;
+    let of_class = |wanted: GroupClass| {
+        classed
+            .iter()
+            .filter(move |(class, _, _)| *class == wanted)
+            .map(|(_, _, group)| *group)
     };
-    let mut offer = Vec::new();
-    for wanted in order {
-        offer.extend(
-            classed
+    let mut groups: Vec<&'static dyn SupportedKxGroup> = Vec::new();
+    match offer {
+        Offer::Mode(Mode::Default) => {
+            groups.extend(of_class(GroupClass::Hybrid));
+            groups.extend(of_class(GroupClass::Pq));
+            groups.extend(of_class(GroupClass::Classical));
+        }
+        Offer::Mode(Mode::PqOnly) => {
+            groups.extend(of_class(GroupClass::Hybrid));
+            groups.extend(of_class(GroupClass::Pq));
+        }
+        Offer::Mode(Mode::ClassicalOnly) => groups.extend(of_class(GroupClass::Classical)),
+        Offer::ClassicalKeyShare(first) => {
+            let (_, _, group) = classed
                 .iter()
-                .filter(|(c, _)| *c == wanted)
-                .map(|(_, g)| *g),
-        );
+                .find(|(class, name, _)| *name == first && *class == GroupClass::Classical)
+                .ok_or_else(|| format!("{first} is not a classical group that the probe offers"))?;
+            groups.push(*group);
+            groups.extend(of_class(GroupClass::Hybrid));
+            groups.extend(of_class(GroupClass::Pq));
+        }
     }
-    Ok(offer)
+    if groups.is_empty() {
+        return Err("the group list of this handshake is empty".to_string());
+    }
+    Ok(groups)
 }
 
 /// Accepts every certificate chain, and still checks the handshake signature.
@@ -185,10 +281,10 @@ impl ServerCertVerifier for NoChainValidation {
     }
 }
 
-fn client_config(mode: Mode, profiles: &Profiles) -> Result<ClientConfig, String> {
+fn client_config(offer: Offer, profiles: &Profiles) -> Result<ClientConfig, String> {
     // Set the offered groups through a copy of the default provider (spec 11).
     let mut provider = default_provider();
-    provider.kx_groups = offer_for(mode, profiles)?;
+    provider.kx_groups = offer_for(offer, profiles)?;
     let algorithms = provider.signature_verification_algorithms;
     let config = ClientConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
@@ -297,18 +393,24 @@ struct Facts {
     tls_version: String,
     negotiated_group: String,
     cipher_suite: String,
+    hello_retry: bool,
 }
 
-fn run(target: &Target, options: &TlsOptions, profiles: &Profiles) -> Result<Facts, String> {
-    let config = client_config(options.mode, profiles)?;
+fn run(
+    target: &Target,
+    offer: Offer,
+    timeout: Duration,
+    profiles: &Profiles,
+) -> Result<Facts, String> {
+    let config = client_config(offer, profiles)?;
     let server_name = ServerName::try_from(target.host().to_string())
         .map_err(|e| format!("{} is not a valid server name: {e}", target.host()))?;
-    let addrs = resolve(target, options.timeout)?;
-    let mut stream = connect(&addrs, options.timeout)?;
+    let addrs = resolve(target, timeout)?;
+    let mut stream = connect(&addrs, timeout)?;
     let _ = stream.set_nodelay(true);
     let mut conn = ClientConnection::new(Arc::new(config), server_name)
         .map_err(|e| format!("TLS client setup failed: {e}"))?;
-    handshake(&mut conn, &mut stream, options.timeout)?;
+    handshake(&mut conn, &mut stream, timeout)?;
 
     // Read the facts from the completed handshake. A missing fact is an error:
     // the probe never guesses a group.
@@ -321,11 +423,15 @@ fn run(target: &Target, options: &TlsOptions, profiles: &Profiles) -> Result<Fac
     let suite = conn
         .negotiated_cipher_suite()
         .ok_or("the handshake completed, but rustls reports no cipher suite")?;
+    let kind = conn
+        .handshake_kind()
+        .ok_or("the handshake completed, but rustls reports no handshake kind")?;
     let facts = Facts {
         tls_version: version_name(version),
         negotiated_group: group_name(group.name()),
         // rustls prints TLS 1.3 suites as `TLS13_…`. The IANA name is `TLS_…`.
         cipher_suite: format!("{:?}", suite.suite()).replacen("TLS13_", "TLS_", 1),
+        hello_retry: kind == HandshakeKind::FullWithHelloRetryRequest,
     };
 
     conn.send_close_notify();
@@ -333,24 +439,29 @@ fn run(target: &Target, options: &TlsOptions, profiles: &Profiles) -> Result<Fac
     Ok(facts)
 }
 
-/// Makes one handshake and reports what it proves.
-///
-/// The function does not return an error. A failure gives `ok: false` and a
-/// reason in `error`, with no group.
-pub fn probe_tls(target: &Target, options: &TlsOptions, profiles: &Profiles) -> TlsResult {
+/// Makes one handshake with one group list.
+fn one_handshake(
+    target: &Target,
+    offer: Offer,
+    timeout: Duration,
+    profiles: &Profiles,
+) -> TlsResult {
     let start = Instant::now();
-    let outcome = run(target, options, profiles);
+    let outcome = run(target, offer, timeout, profiles);
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut result = TlsResult {
         schema: RESULT_SCHEMA,
         target: target.to_string(),
         protocol: "tls",
-        mode: options.mode.as_str(),
+        mode: offer.mode_name(),
         ok: false,
         tls_version: None,
         negotiated_group: None,
         group_class: None,
         cipher_suite: None,
+        hello_retry: None,
+        key_share: offer.key_share().map(str::to_string),
+        preference: None,
         error: None,
         duration_ms,
     };
@@ -361,8 +472,93 @@ pub fn probe_tls(target: &Target, options: &TlsOptions, profiles: &Profiles) -> 
             result.tls_version = Some(facts.tls_version);
             result.negotiated_group = Some(facts.negotiated_group);
             result.cipher_suite = Some(facts.cipher_suite);
+            result.hello_retry = Some(facts.hello_retry);
         }
         Err(reason) => result.error = Some(reason),
+    }
+    result
+}
+
+/// The decision of the preference test, from its handshakes.
+///
+/// It fails closed: a handshake that did not complete, or a group with no
+/// class, gives no `true`.
+fn judge_preference(handshakes: Vec<TlsResult>) -> Preference {
+    let mut classical_groups = Vec::new();
+    let mut error = None;
+    for handshake in &handshakes {
+        let share = handshake.key_share.as_deref().unwrap_or("?");
+        let group = handshake.negotiated_group.as_deref().unwrap_or("none");
+        match (handshake.ok, handshake.group_class) {
+            (true, Some(GroupClass::Hybrid | GroupClass::Pq)) => {}
+            (true, Some(GroupClass::Classical)) => classical_groups.push(group.to_string()),
+            (true, None) => {
+                error.get_or_insert(format!(
+                    "the handshake with a {share} key share negotiated the group {group}, \
+                     which has no class in profiles.toml"
+                ));
+            }
+            (false, _) => {
+                error.get_or_insert(format!(
+                    "the handshake with a {share} key share did not complete: {}",
+                    handshake.error.as_deref().unwrap_or("no reason")
+                ));
+            }
+        }
+    }
+    let server_prefers_hybrid = if !classical_groups.is_empty() {
+        // One classical result is proof, even when another handshake failed.
+        Some(false)
+    } else if error.is_some() || handshakes.is_empty() {
+        None
+    } else {
+        Some(true)
+    };
+    if handshakes.is_empty() {
+        error.get_or_insert("the probe can offer no classical group".to_string());
+    }
+    Preference {
+        server_prefers_hybrid,
+        classical_groups,
+        error,
+        handshakes,
+    }
+}
+
+/// Runs the preference test: one handshake per classical group (PRB-R13).
+fn preference_test(target: &Target, timeout: Duration, profiles: &Profiles) -> Preference {
+    let groups = match offerable_classical(profiles) {
+        Ok(groups) => groups,
+        Err(reason) => {
+            return Preference {
+                server_prefers_hybrid: None,
+                classical_groups: Vec::new(),
+                error: Some(reason),
+                handshakes: Vec::new(),
+            };
+        }
+    };
+    judge_preference(
+        groups
+            .into_iter()
+            .map(|group| one_handshake(target, Offer::ClassicalKeyShare(group), timeout, profiles))
+            .collect(),
+    )
+}
+
+/// Makes the handshake of a mode and reports what it proves.
+///
+/// In `default` mode, after a hybrid or PQ handshake, it also runs the
+/// preference test. The function does not return an error. A failure gives
+/// `ok: false` and a reason in `error`, with no group.
+pub fn probe_tls(target: &Target, options: &TlsOptions, profiles: &Profiles) -> TlsResult {
+    let mut result = one_handshake(target, Offer::Mode(options.mode), options.timeout, profiles);
+    let pq = matches!(
+        result.group_class,
+        Some(GroupClass::Hybrid | GroupClass::Pq)
+    );
+    if options.mode == Mode::Default && result.ok && pq {
+        result.preference = Some(preference_test(target, options.timeout, profiles));
     }
     result
 }
@@ -371,11 +567,128 @@ pub fn probe_tls(target: &Target, options: &TlsOptions, profiles: &Profiles) -> 
 mod tests {
     use super::*;
 
+    fn offered(offer: Offer) -> Vec<String> {
+        let profiles = Profiles::embedded().unwrap();
+        offer_for(offer, &profiles)
+            .unwrap()
+            .iter()
+            .map(|g| group_name(g.name()))
+            .collect()
+    }
+
+    fn key_share_result(share: &str, group: Option<&str>) -> TlsResult {
+        let profiles = Profiles::embedded().unwrap();
+        TlsResult {
+            schema: RESULT_SCHEMA,
+            target: "t:1".into(),
+            protocol: "tls",
+            mode: KEY_SHARE_MODE,
+            ok: group.is_some(),
+            tls_version: group.map(|_| "1.3".into()),
+            negotiated_group: group.map(str::to_string),
+            group_class: group.and_then(|g| profiles.class_of(g)),
+            cipher_suite: None,
+            hello_retry: group.map(|_| false),
+            key_share: Some(share.into()),
+            preference: None,
+            error: group.is_none().then(|| "timeout".to_string()),
+            duration_ms: 1,
+        }
+    }
+
+    #[test]
+    fn pq_only_offers_no_classical_group() {
+        assert_eq!(
+            offered(Offer::Mode(Mode::PqOnly)),
+            [
+                "X25519MLKEM768",
+                "SecP256r1MLKEM768",
+                "MLKEM768",
+                "MLKEM1024"
+            ]
+        );
+    }
+
+    #[test]
+    fn classical_only_offers_classical_groups_only() {
+        assert_eq!(
+            offered(Offer::Mode(Mode::ClassicalOnly)),
+            ["X25519", "secp256r1", "secp384r1"]
+        );
+    }
+
+    #[test]
+    fn a_key_share_offer_puts_one_classical_group_first() {
+        assert_eq!(
+            offered(Offer::ClassicalKeyShare("secp384r1")),
+            [
+                "secp384r1",
+                "X25519MLKEM768",
+                "SecP256r1MLKEM768",
+                "MLKEM768",
+                "MLKEM1024"
+            ]
+        );
+        let profiles = Profiles::embedded().unwrap();
+        assert!(offer_for(Offer::ClassicalKeyShare("X25519MLKEM768"), &profiles).is_err());
+        assert!(offer_for(Offer::ClassicalKeyShare("secp521r1"), &profiles).is_err());
+    }
+
+    #[test]
+    fn the_preference_test_covers_each_offerable_classical_group() {
+        let profiles = Profiles::embedded().unwrap();
+        assert_eq!(
+            offerable_classical(&profiles).unwrap(),
+            ["X25519", "secp256r1", "secp384r1"]
+        );
+    }
+
+    #[test]
+    fn preference_is_true_only_when_every_handshake_is_hybrid_or_pq() {
+        let p = judge_preference(vec![
+            key_share_result("X25519", Some("X25519MLKEM768")),
+            key_share_result("secp384r1", Some("MLKEM1024")),
+        ]);
+        assert_eq!(p.server_prefers_hybrid, Some(true));
+        assert!(p.classical_groups.is_empty());
+        assert!(p.error.is_none());
+    }
+
+    #[test]
+    fn one_classical_handshake_makes_the_preference_false() {
+        let p = judge_preference(vec![
+            key_share_result("X25519", Some("X25519MLKEM768")),
+            key_share_result("secp384r1", Some("secp384r1")),
+            key_share_result("secp256r1", None),
+        ]);
+        assert_eq!(p.server_prefers_hybrid, Some(false));
+        assert_eq!(p.classical_groups, ["secp384r1"]);
+    }
+
+    #[test]
+    fn a_failed_handshake_gives_no_preference_result() {
+        let p = judge_preference(vec![
+            key_share_result("X25519", Some("X25519MLKEM768")),
+            key_share_result("secp384r1", None),
+        ]);
+        assert_eq!(p.server_prefers_hybrid, None);
+        assert!(p.error.unwrap().contains("secp384r1"));
+        let none = judge_preference(Vec::new());
+        assert_eq!(none.server_prefers_hybrid, None);
+        assert!(none.error.is_some());
+    }
+
+    #[test]
+    fn a_group_with_no_class_gives_no_preference_result() {
+        let p = judge_preference(vec![key_share_result("X25519", Some("0x9999"))]);
+        assert_eq!(p.server_prefers_hybrid, None);
+        assert!(p.error.is_some());
+    }
+
     #[test]
     fn default_mode_offers_hybrid_first_and_classical_last() {
         let profiles = Profiles::embedded().unwrap();
-        let offer = offer_for(Mode::Default, &profiles).unwrap();
-        let names: Vec<String> = offer.iter().map(|g| group_name(g.name())).collect();
+        let names = offered(Offer::Mode(Mode::Default));
         assert_eq!(
             names,
             [

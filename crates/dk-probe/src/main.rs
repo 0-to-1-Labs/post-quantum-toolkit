@@ -68,7 +68,22 @@ struct Common {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum ModeArg {
+    /// Hybrid groups first, then PQ groups, then classical groups.
     Default,
+    /// Hybrid and PQ groups only.
+    PqOnly,
+    /// Classical groups only.
+    ClassicalOnly,
+}
+
+impl From<ModeArg> for Mode {
+    fn from(mode: ModeArg) -> Self {
+        match mode {
+            ModeArg::Default => Mode::Default,
+            ModeArg::PqOnly => Mode::PqOnly,
+            ModeArg::ClassicalOnly => Mode::ClassicalOnly,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -103,9 +118,40 @@ fn print_tls_text(result: &TlsResult) {
     println!("negotiated_group: {}", show(&result.negotiated_group));
     println!("group_class: {}", show(&result.group_class));
     println!("cipher_suite: {}", show(&result.cipher_suite));
+    println!("hello_retry: {}", show(&result.hello_retry));
     if let Some(error) = &result.error {
         println!("error: {error}");
     }
+    if let Some(preference) = &result.preference {
+        println!(
+            "server_prefers_hybrid: {}",
+            show(&preference.server_prefers_hybrid)
+        );
+        for handshake in &preference.handshakes {
+            println!(
+                "  key share {}: {}",
+                show(&handshake.key_share),
+                handshake
+                    .negotiated_group
+                    .as_deref()
+                    .or(handshake.error.as_deref())
+                    .unwrap_or("-")
+            );
+        }
+        if let Some(error) = &preference.error {
+            println!("preference_error: {error}");
+        }
+    }
+}
+
+/// True when the probe did all its handshakes. A preference test with no
+/// result is a connection error, not a success.
+fn complete(result: &TlsResult) -> bool {
+    result.ok
+        && result
+            .preference
+            .as_ref()
+            .is_none_or(|p| p.server_prefers_hybrid.is_some())
 }
 
 fn print_check_text(result: &CheckResult) {
@@ -119,6 +165,9 @@ fn print_check_text(result: &CheckResult) {
     }
     for failure in &result.failures {
         println!("failure: {failure}");
+    }
+    if let Some(error) = &result.error {
+        println!("check_error: {error}");
     }
 }
 
@@ -150,9 +199,7 @@ fn run() -> ExitCode {
                 Err(e) => return usage(e),
             };
             let options = TlsOptions {
-                mode: match mode {
-                    ModeArg::Default => Mode::Default,
-                },
+                mode: mode.into(),
                 timeout: Duration::from_secs(common.timeout),
             };
             let result = probe_tls(&target, &options, &profiles);
@@ -161,7 +208,11 @@ fn run() -> ExitCode {
             } else {
                 print_tls_text(&result);
             }
-            ExitCode::from(if result.ok { 0 } else { EXIT_CONNECTION })
+            ExitCode::from(if complete(&result) {
+                0
+            } else {
+                EXIT_CONNECTION
+            })
         }
         Command::Check {
             target,

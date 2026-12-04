@@ -1,12 +1,17 @@
-# Profiles, tiers, and group classes. One file for all tools.
+# Profiles, tiers, group classes, and group aliases. One file for all tools.
 # Source of the profile definitions: specs/00-context.md section 6.
-# M1 holds the `compat` profile only. M2.1 adds `pq-required`, `cnsa`, and the alias table.
 
 schema = 1
 data_date = "2026-12-03"
 
 # Group classes. Every group that a tool can name or negotiate needs a class.
 # Names are the canonical names (IANA TLS Supported Groups registry spelling, as OpenSSL 3.5 prints them).
+#
+# Aliases: proxies spell one group in different ways in their logs
+# (specs/00-context.md section 4.2.2). A reader maps each spelling to the
+# canonical name. The match ignores case, so `SECP384R1` needs no entry.
+#   P-256, P-384, P-521: the NIST names. Envoy logs `P-384` (tested).
+#   prime256v1: the OpenSSL short name for secp256r1. nginx logs it (tested).
 [groups]
 X25519MLKEM768 = { class = "hybrid" }
 SecP256r1MLKEM768 = { class = "hybrid" }
@@ -14,9 +19,9 @@ SecP384r1MLKEM1024 = { class = "hybrid" }
 MLKEM768 = { class = "pq" }
 MLKEM1024 = { class = "pq" }
 X25519 = { class = "classical" }
-secp256r1 = { class = "classical" }
-secp384r1 = { class = "classical" }
-secp521r1 = { class = "classical" }
+secp256r1 = { class = "classical", aliases = ["P-256", "prime256v1"] }
+secp384r1 = { class = "classical", aliases = ["P-384"] }
+secp521r1 = { class = "classical", aliases = ["P-521"] }
 
 # A profile is an ordered list of tiers. A server must use a group from the
 # first tier that has a common group with the client.
@@ -33,3 +38,21 @@ groups = ["X25519MLKEM768", "SecP256r1MLKEM768"]
 name = "fallback"
 groups = ["secp384r1"]
 setting = true
+
+[profiles.pq-required]
+min_tls = "1.3"
+
+[[profiles.pq-required.tiers]]
+name = "hybrid"
+groups = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
+
+# The `cnsa` profile makes no compliance claim (specs/00-context.md section 6).
+# OPEN DECISION: the CNSA 2.0 TLS draft accepts `MLKEM1024` only (section 6.1).
+# This order is the one in section 6 today. No tool builds or checks `cnsa`
+# before the user decides.
+[profiles.cnsa]
+min_tls = "1.3"
+
+[[profiles.cnsa.tiers]]
+name = "pq"
+groups = ["SecP384r1MLKEM1024", "MLKEM1024"]

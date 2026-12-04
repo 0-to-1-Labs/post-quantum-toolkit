@@ -102,7 +102,8 @@ def test_tls_unknown_host_gives_exit_2(harness: Harness, probe_image: str) -> No
         ["tls"],
         ["tls", "no-port"],
         ["tls", "host:99999"],
-        ["tls", "hybrid:4433", "--mode", "pq-only"],  # M2 adds the other modes
+        ["tls", "hybrid:4433", "--mode", "classical-key-share"],  # internal, not a CLI mode
+        ["tls", "hybrid:4433", "--mode", "no-such-mode"],
         ["no-such-command"],
         ["check", "hybrid:4433"],
         ["check", "hybrid:4433", "--profile", "pq-required"],  # M2 adds the other profiles

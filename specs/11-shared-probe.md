@@ -61,6 +61,20 @@ Read the negotiated group from the completed handshake with `negotiated_key_exch
 The call gives the group for TLS 1.3 and for TLS 1.2, and it gives the final group after a HelloRetryRequest (tested).
 The result also carries `hello_retry: true|false` from `handshake_kind()`.
 
+### Preference test
+
+A server can list a hybrid group and still give a classical handshake to a client that offers both (`00-context.md` section 4.2.1).
+The preference test proves the server's choice. It runs in `default` mode, after a first handshake that negotiated a hybrid or PQ group.
+
+- The probe makes one more handshake per classical group that it can offer: `X25519`, `secp256r1`, `secp384r1`.
+- In each handshake the client lists that classical group first, then the hybrid groups, then the PQ groups. It lists no other classical group. rustls sends a key share for the first group only.
+- One fixed classical group is not enough. A server whose only classical group is `X25519` ignores a `secp384r1` key share and passes a test that it must fail.
+- `server_prefers_hybrid` is `true` when every such handshake negotiates a hybrid or PQ group. It is `false` when one or more negotiate the classical group; `classical_groups` names them.
+- When one of these handshakes does not complete, the value is `null` and `error` gives the reason. A `check` then exits with code 2; it does not pass.
+- When the first handshake negotiated a classical group or did not complete, the probe does not run the test. `preference` is `null`.
+
+Each of these handshakes is a TLS result with `mode: "classical-key-share"` and `key_share: "<group>"`. The mode is internal; `--mode` does not accept it.
+
 Groups the probe can offer (tested): `X25519MLKEM768`, `SecP256r1MLKEM768`, `MLKEM768`, `MLKEM1024`, `X25519`, `secp256r1`, `secp384r1`.
 The probe cannot offer `SecP384r1MLKEM1024`, `secp521r1`, or finite-field groups. rustls does not ship them, and upstream closed the pull request for `SecP384r1MLKEM1024` (`upstream-gaps.md`, UG-8).
 Consequences:
@@ -91,6 +105,14 @@ Do not complete the key exchange or authenticate.
   "negotiated_group": "X25519MLKEM768",
   "group_class": "hybrid",
   "cipher_suite": "TLS_AES_256_GCM_SHA384",
+  "hello_retry": false,
+  "key_share": null,
+  "preference": {
+    "server_prefers_hybrid": true,
+    "classical_groups": [],
+    "error": null,
+    "handshakes": []
+  },
   "cert_signature_algorithm": "ecdsa-with-SHA384",
   "cert_key_class": "classical",
   "cert_key_algorithm": "ECDSA P-384",
@@ -102,6 +124,9 @@ Do not complete the key exchange or authenticate.
 ```
 
 `group_class` is one of `hybrid`, `pq`, `classical`. The mapping from group name to class lives in `profiles.toml`.
+
+`preference` is the result of the preference test. Its `handshakes` list holds one TLS result per classical key share (shortened to `[]` in the example).
+`key_share` is `null` except in those handshakes.
 
 `cert_strength` is one of:
 - `pq`: ML-DSA or SLH-DSA key and signature.
@@ -157,7 +182,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R10** A timeout applies to every network step. Default: 10 seconds.
 - **PRB-R11** The library has no `unsafe` code of its own.
 - **PRB-R12** The Python tools call the CLI with `--json`. No PyO3 bindings in version 1. (Decided 2026-12-02: one static binary is simpler to ship and to pin than a wheel per platform, and the JSON schema is already the contract.)
-- **PRB-R13** The `default` mode sends a key share for a classical group only, in a second handshake, and reports whether the server still selects a hybrid group. This is the test for IMG-R18.
+- **PRB-R13** The `default` mode makes one more handshake per classical group that the probe can offer. Each sends a key share for that classical group only and also lists the hybrid groups. The probe reports whether the server selects a hybrid or PQ group in every one. `check --profile compat` fails when it does not. This is the test for IMG-R18. (Changed 2026-12-03: one handshake per classical group, not one handshake.)
 - **PRB-R14** `check --profile cnsa` never reports a pass for a group that the probe cannot offer. It lists each such group as not tested.
 - **PRB-R15** `check --cross-check` tests each group in `not_tested` with a local `openssl s_client` and merges the results. Under `pq-required`, the check fails when a classical group that only the cross-check can offer (`secp521r1`, a finite-field group) completes a handshake.
 - **PRB-R16** Every `check` result carries a `not_tested` list. It is empty only when the probe, with or without the cross-check, offered every group that the profile decision needs.

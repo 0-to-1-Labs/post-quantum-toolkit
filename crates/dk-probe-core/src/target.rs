@@ -1,15 +1,40 @@
-//! The probe target: a host and a port.
+//! The probe target: a host, a port, and the STARTTLS protocol.
 //!
-//! The fields are private so that M2.7 can add a `starttls` field with no
-//! change for callers.
+//! STARTTLS itself is for a later version (PRB-R9). The type holds the field
+//! now, so that the later change needs no new type.
 
 use std::fmt;
+
+/// The plain-text protocol that comes before the TLS handshake.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StartTls {
+    /// The TLS handshake starts at once.
+    #[default]
+    None,
+}
+
+impl StartTls {
+    /// Parses a protocol name. `smtp` and `postgres` are known names with no
+    /// support yet; the error says so.
+    pub fn parse(text: &str) -> Result<Self, TargetError> {
+        match text {
+            "none" => Ok(StartTls::None),
+            "smtp" | "postgres" => Err(TargetError(format!(
+                "STARTTLS for {text} is not supported yet"
+            ))),
+            other => Err(TargetError(format!(
+                "{other:?} is not a STARTTLS protocol; use none"
+            ))),
+        }
+    }
+}
 
 /// A `host:port` target.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     host: String,
     port: u16,
+    starttls: StartTls,
 }
 
 /// A target string that does not parse.
@@ -49,7 +74,20 @@ impl Target {
         Ok(Target {
             host: host.to_string(),
             port,
+            starttls: StartTls::None,
         })
+    }
+
+    /// The same target with a STARTTLS protocol.
+    #[must_use]
+    pub fn with_starttls(mut self, starttls: StartTls) -> Self {
+        self.starttls = starttls;
+        self
+    }
+
+    /// The STARTTLS protocol.
+    pub fn starttls(&self) -> StartTls {
+        self.starttls
     }
 
     /// The host name or address.
@@ -76,6 +114,27 @@ impl fmt::Display for Target {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn starttls_names() {
+        assert_eq!(StartTls::parse("none"), Ok(StartTls::None));
+        for name in ["smtp", "postgres"] {
+            let error = StartTls::parse(name).unwrap_err().to_string();
+            assert!(error.contains("not supported yet"), "{error}");
+        }
+        let error = StartTls::parse("imap").unwrap_err().to_string();
+        assert!(!error.contains("not supported yet"), "{error}");
+    }
+
+    #[test]
+    fn a_target_holds_the_starttls_protocol() {
+        let target = Target::parse("mail.example:25").unwrap();
+        assert_eq!(target.starttls(), StartTls::None);
+        assert_eq!(
+            target.with_starttls(StartTls::None).starttls(),
+            StartTls::None
+        );
+    }
 
     #[test]
     fn parses_host_and_port() {

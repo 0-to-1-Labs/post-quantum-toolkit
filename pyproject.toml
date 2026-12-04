@@ -4,10 +4,10 @@ version = "0.1.0"
 description = "Test harness: start a server container, run the probe, assert the negotiated group."
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["jsonschema>=4.23"]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
+dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13", "types-jsonschema>=4.23"]
 
 [build-system]
 requires = ["hatchling"]

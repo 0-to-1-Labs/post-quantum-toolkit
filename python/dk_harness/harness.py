@@ -22,6 +22,7 @@ from typing import Any, Self
 
 from dk_harness import names
 from dk_harness.openssl import SClientResult, parse_s_client
+from dk_harness.schema import validate_probe_result
 from dk_harness.versions import pinned
 
 CERT_DIR = "/certs"
@@ -93,10 +94,11 @@ class ProbeRun:
 
     @property
     def json(self) -> dict[str, Any]:
-        """The JSON document on stdout."""
+        """The JSON document on stdout. It must match the published schema (PRB-R5)."""
         loaded = json.loads(self.stdout)
         if not isinstance(loaded, dict):
             raise ValueError("the probe output is not a JSON object")
+        validate_probe_result(loaded)
         return loaded
 
 

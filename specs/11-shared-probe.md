@@ -154,9 +154,9 @@ Not tested yet: the rustls API for a per-connection cipher suite list.
 ### CLI
 
 ```
-dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--sni NAME] [--json] [--verify-cert] [--timeout SECONDS]
+dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--sni NAME] [--json] [--verify-cert] [--timeout SECONDS] [--starttls none]
 dk-probe ssh <host:port> [--json]
-dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [--timeout SECONDS]
+dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [--timeout SECONDS] [--starttls none]
 dk-probe profile <name> [--syntax openssl] [--fallback-groups LIST]
 ```
 
@@ -180,6 +180,9 @@ A policy failure takes priority: when a result has both a failure and an error, 
 `note` holds the profile's `note` from `profiles.toml`, or `null`. For `cnsa` it says that a pass is not a compliance claim. The text output prints it.
 `not_tested` holds every group of the profile, and every classical group in `profiles.toml`, that the probe cannot offer.
 Each TLS result carries `offered_groups`, the client group list in order.
+
+`--starttls` takes `none` only in this version. `smtp` and `postgres` are known names: the probe answers "not supported yet" with exit code 64 (PRB-R9).
+The JSON output matches `schemas/probe-result-v1.schema.json` (PRB-R5). The schema is strict: every field is required, and no other field is permitted.
 
 `--timeout` sets the limit of PRB-R10 in seconds, from 1 to 600. The limit applies to the name lookup, to the TCP connection, and to the TLS handshake as a whole.
 

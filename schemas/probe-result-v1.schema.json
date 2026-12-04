@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "probe-result-v1.schema.json",
+  "title": "Probe result, version 1",
+  "description": "The JSON output of `dk-probe tls --json` and `dk-probe check --json`. Exit codes: 0 pass, 1 policy failure, 2 connection or protocol error, 64 usage error.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/tls"
+    },
+    {
+      "$ref": "#/$defs/check"
+    }
+  ],
+  "$defs": {
+    "tls": {
+      "type": "object",
+      "description": "One TLS handshake, and in default mode the preference test.",
+      "properties": {
+        "schema": {
+          "const": 1,
+          "description": "The version of this result format."
+        },
+        "target": {
+          "type": "string",
+          "description": "The target, as host:port."
+        },
+        "protocol": {
+          "const": "tls"
+        },
+        "mode": {
+          "enum": [
+            "default",
+            "pq-only",
+            "classical-only",
+            "classical-key-share",
+            "profile-groups",
+            "outside-profile"
+          ],
+          "description": "What the client offered. The last three are internal to the preference test and to check."
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "True when the handshake completed."
+        },
+        "tls_version": {
+          "enum": [
+            "1.3",
+            "1.2",
+            null
+          ]
+        },
+        "negotiated_group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The group that the completed handshake selected. A canonical name from profiles.toml."
+        },
+        "group_class": {
+          "enum": [
+            "hybrid",
+            "pq",
+            "classical",
+            null
+          ],
+          "description": "The class of negotiated_group, from profiles.toml."
+        },
+        "cipher_suite": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The IANA name."
+        },
+        "hello_retry": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "True when the server sent a HelloRetryRequest."
+        },
+        "alert": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The fatal TLS alert that the server sent, when it refused the handshake."
+        },
+        "offered_groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The groups that the client offered, in order."
+        },
+        "cert_signature_algorithm": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The algorithm of the signature on the leaf certificate. An OpenSSL name, or a dotted OID."
+        },
+        "cert_signature_class": {
+          "enum": [
+            "classical",
+            "pq",
+            null
+          ]
+        },
+        "cert_key_algorithm": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The algorithm of the leaf certificate key."
+        },
+        "cert_key_bits": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "For RSA and ECDSA keys."
+        },
+        "cert_key_class": {
+          "enum": [
+            "classical",
+            "pq",
+            null
+          ]
+        },
+        "key_share": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The classical group of the one key share, in a classical-key-share handshake."
+        },
+        "preference": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/preference"
+            }
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The reason, when ok is false."
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "schema",
+        "target",
+        "protocol",
+        "mode",
+        "ok",
+        "tls_version",
+        "negotiated_group",
+        "group_class",
+        "cipher_suite",
+        "hello_retry",
+        "alert",
+        "offered_groups",
+        "cert_signature_algorithm",
+        "cert_signature_class",
+        "cert_key_algorithm",
+        "cert_key_bits",
+        "cert_key_class",
+        "key_share",
+        "preference",
+        "error",
+        "duration_ms"
+      ],
+      "additionalProperties": false
+    },
+    "preference": {
+      "type": "object",
+      "description": "Does the server select a hybrid or PQ group when the client sends a key share for a classical group only?",
+      "properties": {
+        "server_prefers_hybrid": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "True when the server selected a hybrid or PQ group in every handshake. Null when the test gave no result."
+        },
+        "classical_groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The classical groups that the server selected."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handshakes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tls"
+          }
+        }
+      },
+      "required": [
+        "server_prefers_hybrid",
+        "classical_groups",
+        "error",
+        "handshakes"
+      ],
+      "additionalProperties": false
+    },
+    "check": {
+      "type": "object",
+      "description": "An endpoint compared with a profile.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "target": {
+          "type": "string"
+        },
+        "protocol": {
+          "const": "tls"
+        },
+        "profile": {
+          "type": "string",
+          "description": "A profile name from profiles.toml."
+        },
+        "pass": {
+          "type": "boolean",
+          "description": "True only when every handshake gave its proof and none broke the profile."
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "One sentence per policy failure."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The reason, when a handshake gave no proof."
+        },
+        "not_tested": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The groups that the decision needs and that the probe cannot offer."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A limit of the profile."
+        },
+        "handshakes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tls"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "target",
+        "protocol",
+        "profile",
+        "pass",
+        "failures",
+        "error",
+        "not_tested",
+        "note",
+        "handshakes"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

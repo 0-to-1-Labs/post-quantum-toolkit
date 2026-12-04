@@ -5,7 +5,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use dk_probe_core::{CheckResult, Mode, Target, TlsOptions, TlsResult, check, probe_tls};
+use dk_probe_core::{
+    CheckResult, Mode, StartTls, Target, TargetError, TlsOptions, TlsResult, check, probe_tls,
+};
 use dk_profiles::Profiles;
 use dk_profiles::names::PROBE_BIN;
 
@@ -60,6 +62,9 @@ struct Common {
     /// Print one JSON document.
     #[arg(long)]
     json: bool,
+    /// The plain-text protocol before TLS. Only `none` works in this version.
+    #[arg(long, value_name = "PROTOCOL", default_value = "none")]
+    starttls: String,
     /// The limit for each network step, in seconds.
     #[arg(long, value_name = "SECONDS", default_value_t = 10,
           value_parser = clap::value_parser!(u64).range(1..=600))]
@@ -95,6 +100,12 @@ enum Syntax {
 fn usage(message: impl std::fmt::Display) -> ExitCode {
     eprintln!("{PROBE_BIN}: {message}");
     ExitCode::from(EXIT_USAGE)
+}
+
+/// Parses the target and the STARTTLS protocol of a command.
+fn parse_target(target: &str, common: &Common) -> Result<Target, TargetError> {
+    let starttls = StartTls::parse(&common.starttls)?;
+    Ok(Target::parse(target)?.with_starttls(starttls))
 }
 
 fn show<T: std::fmt::Display>(value: &Option<T>) -> String {
@@ -213,7 +224,7 @@ fn run() -> ExitCode {
             mode,
             common,
         } => {
-            let target = match Target::parse(&target) {
+            let target = match parse_target(&target, &common) {
                 Ok(t) => t,
                 Err(e) => return usage(e),
             };
@@ -238,7 +249,7 @@ fn run() -> ExitCode {
             profile,
             common,
         } => {
-            let target = match Target::parse(&target) {
+            let target = match parse_target(&target, &common) {
                 Ok(t) => t,
                 Err(e) => return usage(e),
             };

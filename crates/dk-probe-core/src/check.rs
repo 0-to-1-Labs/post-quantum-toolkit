@@ -538,6 +538,69 @@ mod tests {
         assert_eq!(r.exit_code(), 2);
     }
 
+    /// The field names of a serialized value, in order.
+    fn keys(value: &serde_json::Value) -> Vec<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    }
+
+    /// PRB-R5: the result types and the published schema hold the same fields.
+    #[test]
+    fn the_result_types_match_the_published_schema() {
+        let schema: serde_json::Value =
+            serde_json::from_str(include_str!("../../../schemas/probe-result-v1.schema.json"))
+                .unwrap();
+        let fields = |name: &str| {
+            let def = &schema["$defs"][name];
+            assert_eq!(def["additionalProperties"], false, "{name}");
+            let mut required: Vec<String> = def["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect();
+            let mut properties = keys(&def["properties"]);
+            required.sort();
+            properties.sort();
+            assert_eq!(required, properties, "{name}: every field is required");
+            properties
+        };
+        let sorted = |value: &serde_json::Value| {
+            let mut list = keys(value);
+            list.sort();
+            list
+        };
+
+        let tls = handshake("default", "X25519MLKEM768");
+        let tls_json = serde_json::to_value(&tls).unwrap();
+        assert_eq!(sorted(&tls_json), fields("tls"));
+        assert_eq!(sorted(&tls_json["preference"]), fields("preference"));
+        assert_eq!(
+            schema["$defs"]["tls"]["properties"]["schema"]["const"],
+            RESULT_SCHEMA
+        );
+
+        let check = CheckResult {
+            schema: RESULT_SCHEMA,
+            target: "t:1".into(),
+            protocol: "tls",
+            profile: "compat".into(),
+            pass: true,
+            failures: vec![],
+            error: None,
+            not_tested: vec![],
+            note: None,
+            handshakes: vec![tls],
+        };
+        assert_eq!(
+            sorted(&serde_json::to_value(&check).unwrap()),
+            fields("check")
+        );
+        assert_eq!(
+            schema["$defs"]["check"]["properties"]["schema"]["const"],
+            RESULT_SCHEMA
+        );
+    }
+
     #[test]
     fn an_unknown_profile_is_an_error() {
         let target = Target::parse("127.0.0.1:1").unwrap();

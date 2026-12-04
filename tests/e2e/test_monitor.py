@@ -20,7 +20,7 @@ import pytest
 from pqtk_harness import Container, Harness, names
 from pqtk_harness.harness import compose, docker
 from pqtk_harness.images import HAPROXY, NGINX, ImageSpec
-from pqtk_harness.versions import REPO_ROOT
+from pqtk_harness.versions import REPO_ROOT, pinned
 
 EXAMPLE = REPO_ROOT / "images" / "nginx" / "compose.monitor.yaml"
 MIX = REPO_ROOT / "tools" / "mix.sh"
@@ -257,3 +257,73 @@ def test_a_caddy_log_is_all_unknown(
     classes = {c["class"]: c["count"] for c in report["classes"]}
     assert classes == {"hybrid": 0, "pq": 0, "classical": 0, "unknown": 8}
     assert report["unknown_reasons"] == {"no_group": 8}
+
+
+# -- Stock proxies with the documented log format (MON-R2) --------------------
+
+
+@pytest.mark.parametrize("server", ["nginx", "haproxy", "envoy"])
+def test_the_monitor_reads_a_stock_proxy_with_the_generated_log_format(
+    harness: Harness, backend: Container, monitor_image: str, tmp_path: Any, server: str
+) -> None:
+    """The official image of each proxy, with the log format that `pqtk-config`
+    prints. No project image is in this test."""
+    from pqtk_config import core, generate
+    from tests.e2e import test_config_real as real
+
+    target = next(t for t in real.TARGETS if t.server == server)
+    host = f"stock-{server}"
+    full = server == "envoy"
+    fragment = generate(
+        target.server, target.version, target.lib, target.lib_version, "compat",
+        fmt="full" if full else "fragment", backend="backend:80",
+    )  # fmt: skip
+    if server == "haproxy":
+        # Put the two documented lines into the frontend, and send the log to stdout.
+        log_lines = "".join(f"    {line}\n" for line in core.HAPROXY_LOG_LINES)
+        for line in core.HAPROXY_LOG_LINES:
+            assert f"#     {line}" in fragment.text
+        rest = real.HAPROXY_REST.replace(
+            '    bind :8443 ssl crt "@test/main"\n',
+            '    bind :8443 ssl crt "@test/main"\n    log stdout format raw local0 info\n'
+            + log_lines,
+        )
+        config = tmp_path / "haproxy.cfg"
+        config.write_text("global\n" + fragment.text + rest)
+        container = harness.start(
+            pinned(target.pin),
+            host,
+            files={"/usr/local/etc/haproxy/haproxy.cfg": config},
+            docker_args=["--user", "101:101"],
+        )
+        harness.wait_tls(host, PORT)
+    else:
+        container = real.start(harness, target, fragment, tmp_path, host)
+    requests(harness, host, 7)
+    requests(harness, host, 3, "--curves", "secp384r1")
+    # Envoy writes its access log in batches, at most 10 seconds late.
+    deadline = time.monotonic() + 20
+    while True:
+        found = [line for line in container.stdout().splitlines() if line.startswith("{")]
+        if len(found) >= 10 or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    time.sleep(1)
+    lines = "\n".join(line for line in container.stdout().splitlines() if line.startswith("{"))
+    out = docker(
+        "run", "--rm", "-i", monitor_image, "report", "--input", "-", "--since", "1h",
+        "--format", "json",
+        stdin=lines,
+    ).stdout  # fmt: skip
+    report = json.loads(out)
+    classes = {c["class"]: c["count"] for c in report["classes"]}
+    # Stock HAProxy also logs a handshake with no request: the readiness check
+    # of this test is such a connection. It is a real hybrid connection.
+    extra = 0 if server != "haproxy" else classes["hybrid"] - 7
+    assert 0 <= extra <= 3, lines
+    assert classes == {"hybrid": 7 + extra, "pq": 0, "classical": 3, "unknown": 0}, lines
+    # One canonical name for the three spellings: secp384r1, SECP384R1, P-384.
+    assert {g["group"] for g in report["groups"]} == {"X25519MLKEM768", "secp384r1"}
+    # A stock proxy has no certificate signature field: "not available", never zero.
+    assert report["certificate_signatures"] is None
+    assert report["lines_malformed"] == 0

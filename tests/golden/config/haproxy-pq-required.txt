@@ -4,6 +4,8 @@
     ssl-default-bind-options ssl-min-ver TLSv1.3
     ssl-default-bind-curves X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024
     ssl-default-bind-ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
-# The negotiated group of each connection: add this to the `log-format` of the frontend.
-#     %[ssl_fc_curve]
+# The negotiated group of each connection: one JSON line that pqtk-monitor reads.
+# Put these two lines in the frontend (mode http):
+#     http-request set-var(txn.pqtk_path) path
+#     log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"%H","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","method":"%HM","path":"%[var(txn.pqtk_path),json(utf8s)]","status":%ST}'
 VERIFY: pqtk-probe check <host:port> --profile pq-required

@@ -8,8 +8,18 @@ tls_params:
   tls_maximum_protocol_version: TLSv1_3
   ecdh_curves: [X25519MLKEM768, P-384]
   cipher_suites: [ECDHE-ECDSA-AES256-GCM-SHA384, ECDHE-RSA-AES256-GCM-SHA384, ECDHE-ECDSA-CHACHA20-POLY1305, ECDHE-RSA-CHACHA20-POLY1305]
-# The negotiated group of each connection: use this operator in the access log format.
-#     %DOWNSTREAM_TLS_GROUP%
+# The negotiated group of each connection: one JSON line that pqtk-monitor reads.
+# Put this object in `log_format` of an access logger:
+#     json_format:
+#       time: "%START_TIME(%Y-%m-%dT%H:%M:%SZ)%"
+#       service: "%HOSTNAME%"
+#       client_addr: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+#       tls_version: "%DOWNSTREAM_TLS_VERSION%"
+#       tls_group: "%DOWNSTREAM_TLS_GROUP%"
+#       tls_cipher: "%DOWNSTREAM_TLS_CIPHER%"
+#       method: "%REQ(:METHOD)%"
+#       path: "%PATH(NQ)%"
+#       status: "%RESPONSE_CODE%"
 WARNING: Envoy does not support SecP256r1MLKEM768. The fragment omits each of them.
 WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
 WARNING: Envoy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3, and no setting changes that. The fragment sets the cipher list for TLS 1.2 only.

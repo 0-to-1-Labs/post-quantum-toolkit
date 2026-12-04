@@ -6,7 +6,9 @@
     ssl-default-bind-curves X25519MLKEM768:SecP256r1MLKEM768/secp384r1
     ssl-default-bind-ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
     ssl-default-bind-ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
-# The negotiated group of each connection: add this to the `log-format` of the frontend.
-#     %[ssl_fc_curve]
+# The negotiated group of each connection: one JSON line that pqtk-monitor reads.
+# Put these two lines in the frontend (mode http):
+#     http-request set-var(txn.pqtk_path) path
+#     log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"%H","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","method":"%HM","path":"%[var(txn.pqtk_path),json(utf8s)]","status":%ST}'
 WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
 VERIFY: pqtk-probe check <host:port> --profile compat

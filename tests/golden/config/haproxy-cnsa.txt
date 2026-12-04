@@ -4,7 +4,9 @@
     ssl-default-bind-options ssl-min-ver TLSv1.3
     ssl-default-bind-curves MLKEM1024/SecP384r1MLKEM1024
     ssl-default-bind-ciphersuites TLS_AES_256_GCM_SHA384
-# The negotiated group of each connection: add this to the `log-format` of the frontend.
-#     %[ssl_fc_curve]
+# The negotiated group of each connection: one JSON line that pqtk-monitor reads.
+# Put these two lines in the frontend (mode http):
+#     http-request set-var(txn.pqtk_path) path
+#     log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"%H","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","method":"%HM","path":"%[var(txn.pqtk_path),json(utf8s)]","status":%ST}'
 WARNING: The cnsa profile is a best effort. A pass is not a CNSA 2.0 compliance claim.
 VERIFY: pqtk-probe check <host:port> --profile cnsa

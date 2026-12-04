@@ -20,7 +20,8 @@ proxy_check() {
 }
 
 proxy_start() {
-    envoy -c "$1" --log-level warn &
+    # Envoy writes the access log in batches. One second keeps a log reader current.
+    envoy -c "$1" --log-level warn --file-flush-interval-msec 1000 &
     pid=$!
 }
 

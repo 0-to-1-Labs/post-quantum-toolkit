@@ -269,6 +269,10 @@ def test_the_log_directive_is_in_the_fragment_where_the_server_has_one() -> None
     """GEN-R9."""
     assert "$ssl_curve" in make(TESTED[0], "compat").text
     assert "%[ssl_fc_curve]" in make(TESTED[1], "compat").text
+    for server in (TESTED[0], TESTED[1], TESTED[5]):
+        # The same field names as the access log schema of the images.
+        for field in ("tls_version", "tls_group", "tls_cipher", "client_addr", "service"):
+            assert field in make(server, "compat").text, (server[0], field)
     assert "%DOWNSTREAM_TLS_GROUP%" in make(TESTED[5], "compat").text
 
 

@@ -8,8 +8,11 @@ ssl_ecdh_curve X25519MLKEM768:SecP256r1MLKEM768/secp384r1;
 ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256;
 ssl_ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
 ssl_prefer_server_ciphers on;
-# The negotiated group of each connection: use this format in `access_log`.
-log_format pqtk_tls '$remote_addr [$time_iso8601] $ssl_protocol $ssl_curve $ssl_cipher '
-                  '"$request_method $uri" $status';
+# The negotiated group of each connection: one JSON line that pqtk-monitor reads.
+# Use it with: access_log <file> pqtk_json;
+log_format pqtk_json escape=json
+    '{"time":"$time_iso8601","service":"$hostname","client_addr":"$remote_addr",'
+    '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
+    '"method":"$request_method","path":"$uri","status":$status}';
 WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
 VERIFY: pqtk-probe check <host:port> --profile compat

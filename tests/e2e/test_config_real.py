@@ -8,6 +8,7 @@ The servers are the official images, not the project images.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -54,7 +55,7 @@ NGINX_SERVER = """server {
     listen 8443 ssl;
     ssl_certificate /certs/tls.crt;
     ssl_certificate_key /certs/tls.key;
-    access_log /dev/stdout pqtk_tls;
+    access_log /dev/stdout pqtk_json;
     location / { return 200 "ok\\n"; }
 }
 """
@@ -237,7 +238,10 @@ def test_the_nginx_log_format_of_the_fragment_records_the_group(
             break
         subprocess.run(["sleep", "0.25"], check=True)
     line = next(line for line in container.stdout().splitlines() if "/logged" in line)
-    assert f"TLSv1.3 {HYBRID} TLS_AES_256_GCM_SHA384" in line
+    entry = json.loads(line)
+    assert entry["tls_group"] == HYBRID
+    assert entry["tls_version"] == "TLSv1.3"
+    assert entry["path"] == "/logged"
 
 
 @pytest.mark.parametrize("server", ["nginx", "haproxy", "caddy", "envoy"])

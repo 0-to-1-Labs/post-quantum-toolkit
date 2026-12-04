@@ -169,9 +169,9 @@ def _nginx(lists: _Lists, tls12: bool) -> list[str]:
         lines.append(f"ssl_ciphers {':'.join(lists.ciphers12)};")
     lines += [
         "ssl_prefer_server_ciphers on;",
-        "# The negotiated group of each connection: use this format in `access_log`.",
-        "log_format pqtk_tls '$remote_addr [$time_iso8601] $ssl_protocol $ssl_curve $ssl_cipher '",
-        "                  '\"$request_method $uri\" $status';",
+        f"# The negotiated group of each connection: one JSON line that {names.MONITOR_BIN} reads.",
+        "# Use it with: access_log <file> pqtk_json;",
+        *NGINX_LOG_FORMAT,
     ]
     return lines
 
@@ -187,8 +187,9 @@ def _haproxy(lists: _Lists, tls12: bool) -> list[str]:
     if tls12:
         lines.append(f"    ssl-default-bind-ciphers {':'.join(lists.ciphers12)}")
     lines += [
-        "# The negotiated group of each connection: add this to the `log-format` of the frontend.",
-        "#     %[ssl_fc_curve]",
+        f"# The negotiated group of each connection: one JSON line that {names.MONITOR_BIN} reads.",
+        "# Put these two lines in the frontend (mode http):",
+        *(f"#     {line}" for line in HAPROXY_LOG_LINES),
     ]
     return lines
 
@@ -257,10 +258,38 @@ def _envoy(lists: _Lists, tls12: bool) -> list[str]:
         "# Put this object in `common_tls_context` of the DownstreamTlsContext.",
         "# Without `ecdh_curves`, Envoy offers no hybrid group (tested).",
         *_envoy_params(lists, tls12, ""),
-        "# The negotiated group of each connection: use this operator in the access log format.",
-        "#     %DOWNSTREAM_TLS_GROUP%",
+        f"# The negotiated group of each connection: one JSON line that {names.MONITOR_BIN} reads.",
+        "# Put this object in `log_format` of an access logger:",
+        "#     json_format:",
+        *(f"#       {line}" for line in ENVOY_LOG_FIELDS),
     ]
 
+
+# The access log line of specs/01-pq-proxy-images.md, for a stock proxy. The
+# monitor reads this format. `service` is the host name of the server.
+NGINX_LOG_FORMAT = [
+    "log_format pqtk_json escape=json",
+    """    '{"time":"$time_iso8601","service":"$hostname","client_addr":"$remote_addr",'""",
+    """    '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'""",
+    """    '"method":"$request_method","path":"$uri","status":$status}';""",
+]
+HAPROXY_LOG_LINES = [
+    "http-request set-var(txn.pqtk_path) path",
+    """log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"%H","client_addr":"%ci","""
+    """"tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","method":"%HM","""
+    """"path":"%[var(txn.pqtk_path),json(utf8s)]","status":%ST}'""",
+]
+ENVOY_LOG_FIELDS = [
+    'time: "%START_TIME(%Y-%m-%dT%H:%M:%SZ)%"',
+    'service: "%HOSTNAME%"',
+    'client_addr: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"',
+    'tls_version: "%DOWNSTREAM_TLS_VERSION%"',
+    'tls_group: "%DOWNSTREAM_TLS_GROUP%"',
+    'tls_cipher: "%DOWNSTREAM_TLS_CIPHER%"',
+    'method: "%REQ(:METHOD)%"',
+    'path: "%PATH(NQ)%"',
+    'status: "%RESPONSE_CODE%"',
+]
 
 _RENDERERS = {
     "nginx": _nginx,
@@ -274,6 +303,7 @@ _RENDERERS = {
 
 def _envoy_full(lists: _Lists, tls12: bool, cert: str, key: str, host: str, port: str) -> str:
     params = "\n".join(_envoy_params(lists, tls12, "                "))
+    log_fields = "\n".join(f"                          {line}" for line in ENVOY_LOG_FIELDS)
     return f"""static_resources:
   listeners:
     - name: tls
@@ -299,11 +329,7 @@ def _envoy_full(lists: _Lists, tls12: bool, cert: str, key: str, host: str, port
                       "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
                       log_format:
                         json_format:
-                          client_addr: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
-                          tls_version: "%DOWNSTREAM_TLS_VERSION%"
-                          tls_group: "%DOWNSTREAM_TLS_GROUP%"
-                          tls_cipher: "%DOWNSTREAM_TLS_CIPHER%"
-                          status: "%RESPONSE_CODE%"
+{log_fields}
                 route_config:
                   virtual_hosts:
                     - name: all

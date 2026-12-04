@@ -1,0 +1,9 @@
+# dk-config 0.1.0, profile pq-required, data 2026-12-04.
+# For Apache httpd 2.4.71 with openssl 3.5.9.
+# Put these lines in the server config, outside every <VirtualHost>.
+SSLProtocol -all +TLSv1.3
+SSLOpenSSLConfCmd Groups X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024
+SSLCipherSuite TLSv1.3 TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
+SSLHonorCipherOrder on
+WARNING: Apache httpd cannot log the negotiated group.
+VERIFY: dk-probe check <host:port> --profile pq-required

@@ -1,0 +1,42 @@
+# ---- file: traefik.yaml ----
+# dk-config 0.1.0, profile compat, data 2026-12-04.
+# For Traefik 3.8.0 with go 1.27.4.
+# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+entryPoints:
+  websecure:
+    address: ":8443"
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yaml
+
+# ---- file: dynamic.yaml ----
+# dk-config 0.1.0, profile compat, data 2026-12-04.
+# For Traefik 3.8.0 with go 1.27.4.
+# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+tls:
+  certificates:
+    - certFile: /certs/tls.crt
+      keyFile: /certs/tls.key
+  options:
+    # Use the name `default`. Traefik applies another name only to a client that
+    # sends a server name from a `Host` rule; every other client gets `default` (tested).
+    default:
+      minVersion: VersionTLS12
+      curvePreferences: [X25519MLKEM768, SecP256r1MLKEM768, CurveP384]
+      cipherSuites:
+        - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+        - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+        - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+        - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+http:
+  routers:
+    all:
+      rule: PathPrefix(`/`)
+      entryPoints: [websecure]
+      service: backend
+      tls: {}
+  services:
+    backend:
+      loadBalancer:
+        servers:
+          - url: http://backend:80

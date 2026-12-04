@@ -47,7 +47,7 @@ Contribute the small fixes upstream. See `upstream-gaps.md`, UG-4. Use the tlsre
 dk-config generate --server nginx --server-version 1.29.3 \
   --tls-lib openssl --tls-lib-version 3.5.4 --profile compat [--format fragment|json|full]
 dk-config detect            # read versions from the local host
-dk-config detect --ssh user@host   # read versions from a remote host
+dk-config detect --ssh user@host [--ssh-config FILE]   # read versions from a remote host
 dk-config explain <group>   # describe a group or algorithm
 dk-config matrix            # print the support matrix
 ```
@@ -71,19 +71,34 @@ verified = "2026-12-02"
 confidence = "tested"
 ```
 
-A version range starts at the lowest version that a test or a primary source covers. The tool says "not verified" for a lower version; it does not guess.
-`groups` lists the group names the server accepts, in the server's own spelling. The generator omits a profile group that the server lacks, and refuses when no hybrid group remains.
+A version range starts at the lowest version that a test covers.
+`groups` is a table from the canonical group name to the server's own spelling (changed 2026-12-04; the first draft had a list). A group with no entry is not supported. The generator omits a profile group that the server lacks, and refuses when the first tier is empty.
+
+Three cases for a version (2026-12-04):
+
+| Case | What the tool does |
+|---|---|
+| The server and the library are in the tested range. | It prints the fragment. |
+| A version is below the tested range, and not below a known minimum. | It prints the fragment with the warning "not verified", and names the lowest tested version. JSON has `"verified": false`. |
+| The library is below `minimum`. | It refuses, with exit code 1, and names the minimum. |
+
+`minimum` is a field of a `requires` entry. It needs its own source. Known minimums (P, read 2026-12-04): OpenSSL 3.5.0 (the `NEWS.md` of the 3.5 branch: "The default TLS supported groups list has been changed to include and prefer hybrid PQC KEM groups"); Go 1.24 (`go.dev/doc/go1.24`: "The new post-quantum X25519MLKEM768 key exchange mechanism is now supported"). BoringSSL has no known minimum here.
+More fields per entry: `tls13_ciphers` (false when no setting changes the TLS 1.3 suites), `cipher_names` (`openssl` or `iana`), and `detect` (true when `detect` knows the server).
+
+Exit codes of `dk-config`: 0 for output, 1 for a refusal, 64 for a usage error.
 
 Tested values on 2026-12-02, for the first data file:
 
-| Server | Directive | Tier separator | Log directive |
-|---|---|---|---|
-| nginx 1.30.8, 1.31.10 | `ssl_ecdh_curve` | `/` | `$ssl_curve` |
-| HAProxy 3.3.19, 3.4.9 | `curves` on `bind`; `ssl-default-bind-curves` | `/` | `%[ssl_fc_curve]` |
-| Apache httpd 2.4.71 | `SSLOpenSSLConfCmd Groups` | `/` | None found |
-| Caddy 2.11.9 | `curves` (lower-case names) | None; ordered list | None |
-| Traefik 3.8.0 | `curvePreferences` (`CurveP384` for P-384) | None; ordered list | None |
-| Envoy 1.39.6 | `ecdh_curves` (`P-384` for P-384) | None; ordered list | `%DOWNSTREAM_TLS_GROUP%` |
+| Server | Directive | Tier separator | Log directive | Cipher settings (TLS 1.3; TLS 1.2) |
+|---|---|---|---|---|
+| nginx 1.30.8, 1.31.10 | `ssl_ecdh_curve` | `/` | `$ssl_curve` | `ssl_conf_command Ciphersuites`; `ssl_ciphers` |
+| HAProxy 3.3.19, 3.4.9 | `curves` on `bind`; `ssl-default-bind-curves` | `/` | `%[ssl_fc_curve]` | `ssl-default-bind-ciphersuites`; `ssl-default-bind-ciphers` |
+| Apache httpd 2.4.71 | `SSLOpenSSLConfCmd Groups` | `/` | None found | `SSLCipherSuite TLSv1.3 …`; `SSLCipherSuite …` (T, 2026-12-04: both refuse AES-128) |
+| Caddy 2.11.9 | `curves` (lower-case names) | None; ordered list | None | None; `ciphers` |
+| Traefik 3.8.0 | `curvePreferences` (`CurveP384` for P-384) | None; ordered list | None | None (T, 2026-12-04: it accepts AES-128 in TLS 1.3); `cipherSuites`, IANA names |
+| Envoy 1.39.6 | `ecdh_curves` (`P-384` for P-384) | None; ordered list | `%DOWNSTREAM_TLS_GROUP%` | None; `cipher_suites` |
+
+Traefik 3.8.0 accepts `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, `X25519`, `CurveP256`, `CurveP384`, and `CurveP521`. It rejects `MLKEM1024` ("invalid CurveID") (T, 2026-12-04).
 
 `profiles.toml` holds the profiles from `00-context.md` section 6.
 Each data entry carries a source URL, a verification date, and a confidence level.
@@ -121,8 +136,9 @@ The page is a local file in `docs/`. Hosting is the user's decision.
 - **GEN-R13** A fragment for an OpenSSL-based server keeps the profile tiers: a server that loads it prefers a hybrid group over a fallback group for which the client sent a key share. CI proves it with a handshake.
 - **GEN-R14** The tool omits a profile group that the server does not support, lists the omission as a warning, and refuses when the hybrid tier is empty.
 - **GEN-R15** For Envoy and Traefik, the default output is the YAML object that holds the setting, and `--format full` gives a complete minimal config that the server loads unchanged. `docs/` holds one full example per server.
-- **GEN-R16** `detect --ssh` reads the server and TLS library versions from a remote host. It runs read-only version commands through the system `ssh` client, with the user's own SSH configuration. It stores no credential.
-- **GEN-R17** The fragment sets the profile's cipher list for TLS 1.3 and TLS 1.2 where the server has a setting. Where it has none (TLS 1.3 on Caddy, Traefik, Envoy), the tool prints a warning that names the limit. Tested directives: nginx `ssl_conf_command Ciphersuites` and `ssl_ciphers`; HAProxy `ciphersuites` and `ciphers`; Caddy `ciphers`; Envoy `cipher_suites`.
+- **GEN-R16** `detect --ssh` reads the server and TLS library versions from a remote host. It runs read-only version commands through the system `ssh` client, with the user's own SSH configuration. It stores no credential. `--ssh-config FILE` names another SSH configuration file (the `-F` option of `ssh`).
+- **GEN-R17** The fragment sets the profile's cipher list for TLS 1.3 and TLS 1.2 where the server has a setting. Where it has none (TLS 1.3 on Caddy, Traefik, Envoy), the tool prints a warning that names the limit, and it refuses a profile with `aes128_waiver = false` (`cnsa`). Tested directives: nginx `ssl_conf_command Ciphersuites` and `ssl_ciphers`; HAProxy `ciphersuites` and `ciphers`; Apache httpd `SSLCipherSuite`; Caddy `ciphers`; Traefik `cipherSuites`; Envoy `cipher_suites`.
+- **GEN-R18** The group list and the cipher lists of a fragment equal the lists that `dk-probe profile --server` prints for the same server and profile. A CI test compares them for the four servers that have an image.
 
 ## Security requirements
 
@@ -148,13 +164,13 @@ Answered on 2026-12-02 and moved into Design: the Mozilla generator question and
 
 Answered by the user on 2026-12-03: Envoy and Traefik output (GEN-R15) and `detect` over SSH (GEN-R16).
 
-1. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. Until it is, the fragment comment tells the user to set the directive in the `http` block.
-2. Traefik applies named TLS options only to routers with a host rule (seen in a test on 2026-12-02). The fragment must target `tls.options.default` or say so.
+1. Answered (T, 2026-12-04; nginx 1.31.10 and 1.30.8): **no.** On a shared listen socket, the group list of the default `server` applies to every name. `ssl_ecdh_curve` in another `server` block has no effect, and nginx prints no warning. The fragment comment tells the user to put the lines in the `http` block. See `upstream-gaps.md`, UG-10.
+2. Answered (T, 2026-12-04; Traefik 3.8.0): a named TLS option applies only to a client that sends a server name that a router has in a `Host` rule. Every other client gets `tls.options.default`. With no host rule, Traefik logs an error and uses the default. The fragment targets `tls.options.default`.
 
 ## Facts to verify
 
 `00-context.md` section 10, items 1, 3, 4, and 6, are done for the current official images. Still open:
 
 - The minimum version of each server and TLS library that supports a hybrid group.
-- Cipher directives for Apache httpd and Traefik. Not tested.
-- Open questions 1 and 2 above.
+- Cipher directives for Apache httpd and Traefik: done (T, 2026-12-04).
+- Whether `SSLOpenSSLConfCmd Groups` in one Apache virtual host applies to another name on the same port. Not tested. The fragment goes in the server config, outside every virtual host.

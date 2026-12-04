@@ -200,7 +200,7 @@ Test: each proxy with a cipher setting that permits AES-256-GCM and ChaCha20-Pol
 | Envoy 1.39.6 | **None. `cipher_suites` does not affect TLS 1.3.** | **Accepted** | Refused (`cipher_suites`) | `TLS_AES_256_GCM_SHA384` |
 
 With no setting, all four accept AES-128 in TLS 1.3 and TLS 1.2. nginx with no setting follows the client's order.
-Go `crypto/tls` and BoringSSL fix the TLS 1.3 suite list by design. Traefik (Go) is expected to behave like Caddy; not tested. Apache httpd is not tested.
+Go `crypto/tls` and BoringSSL fix the TLS 1.3 suite list by design. Traefik (Go) behaves like Caddy, and Apache httpd behaves like nginx (T, 2026-12-04; section 4.2.5).
 
 ### 4.2.5 Facts from the image tests (T, 2026-12-04)
 
@@ -223,6 +223,13 @@ Each fact has a test in `tests/e2e/`. Versions: nginx 1.31.10 and 1.30.8, HAProx
 | All four | With the image config, a client with OpenSSL 1.1.1n cannot complete a TLS 1.0 or TLS 1.1 handshake. The same client completes both against an OpenSSL 1.1.1 server (the control case). The proxy defaults with no config are not tested. |
 | All four | Each image runs as uid 101 with `--cap-drop ALL`, `--security-opt no-new-privileges`, and a read-only root file system (with a `tmpfs` at `/tmp`). |
 | lego 5.8.2 | `lego run` gets or renews a certificate. `--deploy-hook` runs after a new certificate, with `LEGO_HOOK_CERT_PATH` and `LEGO_HOOK_CERT_KEY_PATH`. `--key-type EC384` gives a P-384 key. Tested against Pebble 2.10.3. |
+
+Facts from the generator tests (T, 2026-12-04; `tests/e2e/test_config_real.py`):
+
+- **nginx 1.31.10 and 1.30.8:** on a shared listen socket, the `ssl_ecdh_curve` of the default `server` applies to every name. The directive in another `server` block has no effect, and nginx prints no warning (UG-10). The directive works in the `http` block.
+- **Apache httpd 2.4.71:** `SSLCipherSuite TLSv1.3 <list>` sets the TLS 1.3 suites and `SSLCipherSuite <list>` sets the TLS 1.2 suites; with both, an AES-128-only client is refused. `SSLOpenSSLConfCmd Groups` takes the `/` separator and pure `MLKEM1024`. All of these work in the server config, outside a virtual host.
+- **Traefik 3.8.0:** `cipherSuites` in a TLS option covers TLS 1.2 only; an AES-128-only TLS 1.3 client completes a handshake. It accepts the three hybrid groups, `X25519`, `CurveP256`, `CurveP384`, and `CurveP521`, and it rejects `MLKEM1024`.
+- **Traefik 3.8.0:** a named TLS option applies only to a client that sends a server name from a `Host` rule of a router. Every other client gets `tls.options.default`. A router with no host rule and a named option makes Traefik log an error and use the default.
 
 One fact about shells, because it caused a bug: BusyBox `ash` (the Caddy image) does not read `\]` inside a bracket expression of a `case` pattern as dash does. A portable pattern puts `]` first: `[!][A-Za-z0-9-]`.
 

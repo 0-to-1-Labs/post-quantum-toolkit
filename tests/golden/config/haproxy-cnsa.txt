@@ -1,0 +1,10 @@
+# dk-config 0.1.0, profile cnsa, data 2026-12-04.
+# For HAProxy 3.4.9 with openssl 3.5.9.
+# Put these lines in the `global` section.
+    ssl-default-bind-options ssl-min-ver TLSv1.3
+    ssl-default-bind-curves MLKEM1024/SecP384r1MLKEM1024
+    ssl-default-bind-ciphersuites TLS_AES_256_GCM_SHA384
+# The negotiated group of each connection: add this to the `log-format` of the frontend.
+#     %[ssl_fc_curve]
+WARNING: The cnsa profile is a best effort. A pass is not a CNSA 2.0 compliance claim.
+VERIFY: dk-probe check <host:port> --profile cnsa

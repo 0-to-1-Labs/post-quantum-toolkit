@@ -1,0 +1,9 @@
+# dk-config 0.1.0, profile pq-required, data 2026-12-04.
+# For HAProxy 3.4.9 with openssl 3.5.9.
+# Put these lines in the `global` section.
+    ssl-default-bind-options ssl-min-ver TLSv1.3
+    ssl-default-bind-curves X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024
+    ssl-default-bind-ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
+# The negotiated group of each connection: add this to the `log-format` of the frontend.
+#     %[ssl_fc_curve]
+VERIFY: dk-probe check <host:port> --profile pq-required

@@ -1,0 +1,13 @@
+# dk-config 0.1.0, profile cnsa, data 2026-12-04.
+# For nginx 1.31.10 with openssl 3.5.9.
+# Put these lines in the `http` block. nginx ignores `ssl_ecdh_curve` in a
+# `server` block that is not the default server of its listen socket (tested).
+ssl_protocols TLSv1.3;
+ssl_ecdh_curve MLKEM1024/SecP384r1MLKEM1024;
+ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
+ssl_prefer_server_ciphers on;
+# The negotiated group of each connection: use this format in `access_log`.
+log_format dk_tls '$remote_addr [$time_iso8601] $ssl_protocol $ssl_curve $ssl_cipher '
+                  '"$request_method $uri" $status';
+WARNING: The cnsa profile is a best effort. A pass is not a CNSA 2.0 compliance claim.
+VERIFY: dk-probe check <host:port> --profile cnsa

@@ -1,0 +1,10 @@
+# dk-config 0.1.0, profile cnsa, data 2026-12-04.
+# For Apache httpd 2.4.71 with openssl 3.5.9.
+# Put these lines in the server config, outside every <VirtualHost>.
+SSLProtocol -all +TLSv1.3
+SSLOpenSSLConfCmd Groups MLKEM1024/SecP384r1MLKEM1024
+SSLCipherSuite TLSv1.3 TLS_AES_256_GCM_SHA384
+SSLHonorCipherOrder on
+WARNING: Apache httpd cannot log the negotiated group.
+WARNING: The cnsa profile is a best effort. A pass is not a CNSA 2.0 compliance claim.
+VERIFY: dk-probe check <host:port> --profile cnsa

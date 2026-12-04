@@ -1,0 +1,12 @@
+# dk-config 0.1.0, profile compat, data 2026-12-04.
+# For HAProxy 3.4.9 with openssl 3.5.9.
+# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+# Put these lines in the `global` section.
+    ssl-default-bind-options ssl-min-ver TLSv1.2
+    ssl-default-bind-curves X25519MLKEM768:SecP256r1MLKEM768/secp384r1
+    ssl-default-bind-ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
+    ssl-default-bind-ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
+# The negotiated group of each connection: add this to the `log-format` of the frontend.
+#     %[ssl_fc_curve]
+WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+VERIFY: dk-probe check <host:port> --profile compat

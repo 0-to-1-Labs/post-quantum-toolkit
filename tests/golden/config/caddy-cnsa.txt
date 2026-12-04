@@ -1,0 +1,1 @@
+REFUSED: Caddy cannot limit the TLS 1.3 cipher suites, and the profile cnsa permits no AES-128 suite

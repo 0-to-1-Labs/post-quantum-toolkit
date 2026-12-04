@@ -1,0 +1,114 @@
+# The support matrix of the config generator (specs/02-config-generator.md).
+# One entry per server. Every entry needs a source, a date, and a confidence.
+#
+#   versions       the tested range of the server; it starts at the lowest version tested
+#   requires       the TLS libraries: `versions` is the tested range; `minimum` is the
+#                  first release with a hybrid group, when a primary source gives it
+#   tier_separator "/" for the OpenSSL 3.5 tuple syntax; absent for one ordered list
+#   tls13_ciphers  false when no setting changes the TLS 1.3 cipher suites
+#   cipher_names   the spelling of a TLS 1.2 suite: "openssl" or "iana"
+#   groups         canonical name = the server's spelling. A group with no entry is not
+#                  supported. No table: every group, canonical spelling.
+#   log_variable   how the server logs the negotiated group; absent when it cannot
+#   detect         true when `dk-config detect` knows the server
+#
+# Confidence: "tested" = a real handshake in this project's tests.
+#             "primary" = read in a primary source.
+
+schema = 1
+data_date = "2026-12-04"
+
+# Sources for `minimum` (primary, read 2026-12-04):
+#   OpenSSL 3.5.0: NEWS.md of the openssl-3.5 branch, "The default TLS supported
+#     groups list has been changed to include and prefer hybrid PQC KEM groups."
+#   Go 1.24: go.dev/doc/go1.24, "The new post-quantum X25519MLKEM768 key exchange
+#     mechanism is now supported and is enabled by default".
+
+[[server]]
+name = "nginx"
+display = "nginx"
+versions = ">=1.30.8"
+requires = [{ lib = "openssl", versions = ">=3.5.9", minimum = "3.5.0" }]
+tier_separator = "/"
+cipher_names = "openssl"
+log_variable = "$ssl_curve"
+detect = true
+source = "specs/00-context.md, sections 4.2, 4.2.1, 4.2.4, and 4.2.5"
+verified = "2026-12-04"
+confidence = "tested"
+
+[[server]]
+name = "haproxy"
+display = "HAProxy"
+versions = ">=3.3.19"
+requires = [{ lib = "openssl", versions = ">=3.5.9", minimum = "3.5.0" }]
+tier_separator = "/"
+cipher_names = "openssl"
+log_variable = "%[ssl_fc_curve]"
+detect = true
+source = "specs/00-context.md, sections 4.2, 4.2.1, 4.2.4, and 4.2.5"
+verified = "2026-12-04"
+confidence = "tested"
+
+[[server]]
+name = "apache"
+display = "Apache httpd"
+versions = ">=2.4.71"
+requires = [{ lib = "openssl", versions = ">=3.5.9", minimum = "3.5.0" }]
+tier_separator = "/"
+cipher_names = "openssl"
+detect = true
+source = "specs/00-context.md, sections 4.2 and 4.2.1; specs/02-config-generator.md, tested values"
+verified = "2026-12-04"
+confidence = "tested"
+
+[[server]]
+name = "caddy"
+display = "Caddy"
+versions = ">=2.11.9"
+requires = [{ lib = "go", versions = ">=1.27.3", minimum = "1.24" }]
+tls13_ciphers = false
+cipher_names = "iana"
+detect = true
+groups = { X25519MLKEM768 = "x25519mlkem768", X25519 = "x25519", secp256r1 = "secp256r1", secp384r1 = "secp384r1", secp521r1 = "secp521r1" }
+source = "specs/00-context.md, sections 4.2, 4.2.4, and 4.2.5"
+verified = "2026-12-04"
+confidence = "tested"
+
+[[server]]
+name = "traefik"
+display = "Traefik"
+versions = ">=3.8.0"
+requires = [{ lib = "go", versions = ">=1.27.4", minimum = "1.24" }]
+tls13_ciphers = false
+cipher_names = "iana"
+groups = { X25519MLKEM768 = "X25519MLKEM768", SecP256r1MLKEM768 = "SecP256r1MLKEM768", SecP384r1MLKEM1024 = "SecP384r1MLKEM1024", X25519 = "X25519", secp256r1 = "CurveP256", secp384r1 = "CurveP384", secp521r1 = "CurveP521" }
+source = "specs/00-context.md, section 4.2; specs/02-config-generator.md, tested values"
+verified = "2026-12-04"
+confidence = "tested"
+
+[[server]]
+name = "envoy"
+display = "Envoy"
+versions = ">=1.39.6"
+requires = [{ lib = "boringssl", versions = "*" }]
+tls13_ciphers = false
+cipher_names = "openssl"
+log_variable = "%DOWNSTREAM_TLS_GROUP%"
+groups = { X25519MLKEM768 = "X25519MLKEM768", MLKEM1024 = "MLKEM1024", X25519 = "X25519", secp256r1 = "P-256", secp384r1 = "P-384", secp521r1 = "P-521" }
+source = "specs/00-context.md, sections 4.2, 4.2.4, and 4.2.5"
+verified = "2026-12-04"
+confidence = "tested"
+
+# Text for `dk-config explain`. Source: specs/00-context.md section 3.
+[explain]
+X25519MLKEM768 = "TLS 1.3 hybrid group: X25519 with ML-KEM-768 (RFC 10024). IANA codepoint 0x11EC. The default of browsers and of OpenSSL 3.5."
+SecP256r1MLKEM768 = "TLS 1.3 hybrid group: NIST P-256 with ML-KEM-768 (RFC 10024). For an environment that requires a NIST curve."
+SecP384r1MLKEM1024 = "TLS 1.3 hybrid group: NIST P-384 with ML-KEM-1024 (RFC 10024). The nearest hybrid group to CNSA 2.0."
+MLKEM768 = "TLS 1.3 group with ML-KEM-768 alone (FIPS 203). No classical part."
+MLKEM1024 = "TLS 1.3 group with ML-KEM-1024 alone (FIPS 203). The one group that the CNSA 2.0 TLS draft accepts. No classical part."
+X25519 = "Classical elliptic curve group. No protection against a quantum computer."
+secp256r1 = "Classical elliptic curve group (NIST P-256). No protection against a quantum computer."
+secp384r1 = "Classical elliptic curve group (NIST P-384). No protection against a quantum computer. The default fallback of the compat profile."
+secp521r1 = "Classical elliptic curve group (NIST P-521). No protection against a quantum computer."
+X448 = "Classical elliptic curve group. No protection against a quantum computer."

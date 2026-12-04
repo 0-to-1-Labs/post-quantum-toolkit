@@ -80,3 +80,13 @@ Search the upstream tracker for a duplicate before you report. That search is no
   An OpenSSL 3.5.9 client that offers only `TLS_AES_128_GCM_SHA256` completes a TLS 1.3 handshake with both. Caddy also selects AES-128 for a default OpenSSL client.
 - **Next step:** read the upstream position of each library first; both are reported to fix the list on purpose. Do not send a patch.
   A smaller request can fit: ask Go to prefer AES-256 when the client order permits. Decide after the read.
+
+## UG-10 nginx: `ssl_ecdh_curve` in a non-default `server` block has no effect, and nginx prints no warning
+
+- **Project:** nginx. **Status:** found; not reported. **Blocks:** nothing. The generator comment and the image design avoid it.
+- **Evidence (T, 2026-12-04; nginx 1.31.10 and 1.30.8 with OpenSSL 3.5.9):** two `server` blocks on one listen socket.
+  The default server has `ssl_ecdh_curve secp384r1`; the server for `b.test` has `ssl_ecdh_curve X25519MLKEM768`.
+  A client that sends the server name `b.test` gets `secp384r1`. A client that offers only `X25519MLKEM768` with that name gets alert 40.
+  With the two values exchanged, every name gets `X25519MLKEM768`.
+- **Effect:** an administrator who adds a hybrid group to one virtual host gets no PQ key exchange and no message.
+- **Next step:** read the nginx documentation and the open tickets for this directive first. Then propose a documentation sentence for `ssl_ecdh_curve`, and ask whether a config-test warning is acceptable.

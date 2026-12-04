@@ -1,0 +1,13 @@
+# dk-config 0.1.0, profile pq-required, data 2026-12-04.
+# For Envoy 1.39.6 with boringssl 1.39.6.
+# Put this object in `common_tls_context` of the DownstreamTlsContext.
+# Without `ecdh_curves`, Envoy offers no hybrid group (tested).
+tls_params:
+  tls_minimum_protocol_version: TLSv1_3
+  tls_maximum_protocol_version: TLSv1_3
+  ecdh_curves: [X25519MLKEM768]
+# The negotiated group of each connection: use this operator in the access log format.
+#     %DOWNSTREAM_TLS_GROUP%
+WARNING: Envoy does not support SecP256r1MLKEM768, SecP384r1MLKEM1024. The fragment omits each of them.
+WARNING: Envoy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3, and no setting changes that. The fragment sets the cipher list for TLS 1.2 only.
+VERIFY: dk-probe check <host:port> --profile pq-required --allow-aes128-tls13

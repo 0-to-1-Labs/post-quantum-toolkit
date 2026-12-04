@@ -430,8 +430,8 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 2. Every FIPS fact: module validation status for ML-KEM, group availability in FIPS mode, AWS-LC support in nginx and HAProxy. (M7.1)
 3. `linux/amd64` behavior of all images. **Done for `dk-nginx` and the probe (T, 2026-12-04):** the full e2e suite passes on an x86_64 CI runner. The other images: the same CI job runs their profile matrix (M3.8); see `plans/m3-report.md` for the run.
 4. The minimum version of each proxy and TLS library that supports a hybrid group. Only the current releases are tested. (M4.2 handles this honestly; M6.5 can extend the range.)
-5. nginx `ssl_ecdh_curve` in a non-default `server` block on a shared listen socket. (M4.8)
-6. Traefik named TLS options on a router with no host rule: seen once in a test, not investigated. (M4.8)
+5. nginx `ssl_ecdh_curve` in a non-default `server` block on a shared listen socket. **Done (T, 2026-12-04, M4.8):** it has no effect there (UG-10).
+6. Traefik named TLS options on a router with no host rule. **Done (T, 2026-12-04, M4.8):** Traefik uses the default option and logs an error.
 7. Envoy with `MLKEM1024`. **Done (T, 2026-12-04, M3.4):** Envoy 1.39.6 negotiates it.
 8. Static probe builds for `x86_64-unknown-linux-musl` and macOS arm64. **Done (T, 2026-12-04, M2.9):** CI checks both. The macOS binary links only libraries of macOS.
 9. SSH key exchange names and default lists. **Done (T, 2026-12-03, M2.8)** for OpenSSH 8.8, 9.9, and 10.3 (`00-context.md` section 4.5). Still open: the ML-DSA host key type (`00-context.md` section 10, item 9).
@@ -443,7 +443,7 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 15. The log field for the server certificate signature algorithm in each proxy. (M5.11)
 16. Which ACME client fits the sidecar example. **Done (T, 2026-12-04, M3.15):** lego 5.8.2.
 17. The rustls API for a per-connection cipher suite list. **Done (T, 2026-12-03, M2.13).**
-18. Cipher directives for Apache httpd and Traefik; Traefik TLS 1.3 behavior with AES-128. (M4.3)
+18. Cipher directives for Apache httpd and Traefik; Traefik TLS 1.3 behavior with AES-128. **Done (T, 2026-12-04, M4.3):** see `00-context.md` section 4.2.5.
 19. The signature algorithm of cosign keyless signing, and Sigstore's PQ plans. (M6.1)
 20. Every fact in spec 12. Phase 2.
 21. The public claims in `00-context.md` section 1.5.

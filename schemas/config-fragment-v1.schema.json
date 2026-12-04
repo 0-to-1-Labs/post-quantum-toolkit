@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0-to-1-Labs/dark-knight/schemas/config-fragment-v1.schema.json",
+  "title": "Output of dk-config generate --format json",
+  "oneOf": [{ "$ref": "#/$defs/fragment" }, { "$ref": "#/$defs/refusal" }],
+  "$defs": {
+    "refusal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "refused", "reason"],
+      "properties": {
+        "schema": { "const": 1 },
+        "refused": { "const": true },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "fragment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "refused", "server", "server_version", "tls_lib", "tls_lib_version", "profile",
+        "format", "text", "files", "groups", "ciphers_tls13", "ciphers_tls12",
+        "classical_groups", "omitted_groups", "verified", "warnings", "verify_command",
+        "data_date", "tool_version"
+      ],
+      "properties": {
+        "schema": { "const": 1 },
+        "refused": { "const": false },
+        "server": { "type": "string" },
+        "server_version": { "type": "string" },
+        "tls_lib": { "type": "string" },
+        "tls_lib_version": { "type": "string" },
+        "profile": { "type": "string" },
+        "format": { "enum": ["fragment", "full"] },
+        "text": { "type": "string", "minLength": 1 },
+        "files": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "string" }
+        },
+        "groups": { "type": "string", "minLength": 1 },
+        "ciphers_tls13": {
+          "description": "Empty when the server has no setting for the TLS 1.3 cipher suites.",
+          "type": "string"
+        },
+        "ciphers_tls12": { "type": "string" },
+        "classical_groups": { "type": "array", "items": { "type": "string" } },
+        "omitted_groups": { "type": "array", "items": { "type": "string" } },
+        "verified": {
+          "description": "False when a version is below the tested range.",
+          "type": "boolean"
+        },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "verify_command": { "type": "string", "minLength": 1 },
+        "data_date": { "type": "string" },
+        "tool_version": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,57 @@
+# dk-config 0.1.0, profile compat, data 2026-12-04.
+# For Envoy 1.39.6 with boringssl 1.39.6.
+# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+static_resources:
+  listeners:
+    - name: tls
+      address: { socket_address: { address: 0.0.0.0, port_value: 8443 } }
+      filter_chains:
+        - transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              common_tls_context:
+                tls_params:
+                  tls_minimum_protocol_version: TLSv1_2
+                  tls_maximum_protocol_version: TLSv1_3
+                  ecdh_curves: [X25519MLKEM768, P-384]
+                  cipher_suites: [ECDHE-ECDSA-AES256-GCM-SHA384, ECDHE-RSA-AES256-GCM-SHA384, ECDHE-ECDSA-CHACHA20-POLY1305, ECDHE-RSA-CHACHA20-POLY1305]
+                tls_certificates:
+                  - certificate_chain: { filename: /certs/tls.crt }
+                    private_key: { filename: /certs/tls.key }
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: tls
+                access_log:
+                  - name: envoy.access_loggers.stdout
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                      log_format:
+                        json_format:
+                          client_addr: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+                          tls_version: "%DOWNSTREAM_TLS_VERSION%"
+                          tls_group: "%DOWNSTREAM_TLS_GROUP%"
+                          tls_cipher: "%DOWNSTREAM_TLS_CIPHER%"
+                          status: "%RESPONSE_CODE%"
+                route_config:
+                  virtual_hosts:
+                    - name: all
+                      domains: ["*"]
+                      routes:
+                        - match: { prefix: / }
+                          route: { cluster: backend }
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  clusters:
+    - name: backend
+      type: STRICT_DNS
+      connect_timeout: 5s
+      load_assignment:
+        cluster_name: backend
+        endpoints:
+          - lb_endpoints:
+              - endpoint: { address: { socket_address: { address: app, port_value: 8080 } } }

@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/pqtk-profiles", "crates/pqtk-probe-core", "crates/pqtk-probe"]
+members = [
+    "crates/pqtk-profiles",
+    "crates/pqtk-probe-core",
+    "crates/pqtk-probe",
+    "crates/pqtk-monitor",
+]
 
 [workspace.package]
 version = "0.1.0"

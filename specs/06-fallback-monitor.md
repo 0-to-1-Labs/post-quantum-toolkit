@@ -37,6 +37,7 @@ This also matches NSA action 6: detect weak cryptography in live traffic.
 
 1. **Log tail:** JSON access logs in the spec 01 format, from a file or standard input.
 2. **Native formats:** documented `log_format` snippets for stock nginx, HAProxy, and Envoy, with matching parsers.
+   (2026-12-04) Each snippet makes the stock proxy write the spec 01 JSON line, so one parser reads the images and the stock proxies. `docs/monitor-log-formats.md` holds the snippets; a test runs each one in the official image.
    Stock Caddy, Traefik, and Apache httpd cannot log the negotiated group (tested 2026-12-02; see `00-context.md` section 4.2.2). The monitor cannot cover them until upstream adds a field.
 3. **Zeek passive mode (version 1, user decision 2026-12-03):** read Zeek `ssl.log` (JSON and TSV) from a file or standard input.
    It serves teams that cannot change proxy logs, and proxies that cannot log the group (Caddy, Traefik, Apache httpd).
@@ -62,6 +63,30 @@ Aggregate by class, by client network (configurable prefix length), and by user 
   A team uses it to decide which credentials to rotate: a secret that a service received or sent over a classical connection can be in a recorded session.
   The report states its own limit on every run: it knows nothing about traffic before the monitor started. For that period, treat every service as exposed.
 
+### Commands (2026-12-04)
+
+```
+pqtk-monitor run     --input FILE|- --db FILE [--format pqtk|zeek] [--listen ADDR|off] [privacy options]
+pqtk-monitor ingest  --input FILE|- --db FILE [--format pqtk|zeek] [privacy options]
+pqtk-monitor report   (--db FILE | --input FILE|-) [--since 7d|24h|DATE] [--format table|json|csv] [--threshold PERCENT] [--window DAYS]
+pqtk-monitor exposure (--db FILE | --input FILE|-) [--since 7d|DATE] [--format table|json|csv]
+```
+
+`run` follows the file and serves the metrics; it is the sidecar and the systemd mode. `ingest` reads to the end of the input and exits. `report` and `exposure` with `--input` read a file with no store: the one-shot batch mode.
+Privacy options: `--client-addr truncated|full|hashed` (default `truncated`) and `--hash-key-file FILE`.
+Exit codes: 0; 1 when `report` says "not ready" and the caller passed `--fail-not-ready`; 2 for an input or store error; 64 for a usage error.
+
+Rules of the count:
+
+- The day of a connection is the UTC date of its `time` field. A line with no `time` gets the date of the read.
+- A line that is not a JSON object, or that has no `tls_version`, is a malformed line. The monitor counts it in `pqtk_monitor_lines_total{result="malformed"}` and goes on.
+- A group that `profiles.toml` does not know is class `unknown` with reason `unknown_group`. A line with no group is class `unknown` with reason `no_group` (MON-R15).
+- The metric label `group` holds a canonical name or `unknown`. The report lists the raw unknown names, at most 50 different names.
+- The store keeps client networks for classical and unknown connections only.
+- The readiness verdict is "ready" only when all of these are true: the store covers the whole window; and on each day of the window with traffic, the classical share and the unknown share are each under the threshold. An unknown connection is not proof of PQ key exchange.
+- "Weakest cipher": a suite with a 128-bit key is weaker than one with a 256-bit key; a CBC suite is weaker than an AEAD suite of the same size; TLS 1.2 is weaker than TLS 1.3 for the same cipher.
+- The keyed hash is HMAC-SHA-256 from aws-lc-rs, with the key from a file. The store holds the first 16 hex characters.
+
 ### Privacy
 
 Client addresses are personal data in many jurisdictions.
@@ -81,7 +106,7 @@ A local embedded store (SQLite) with daily roll-ups. Raw lines are not kept.
 - **MON-R5** `report` gives the share per class and the top classical clients for a time range.
 - **MON-R6** The readiness verdict uses a configurable threshold and window.
 - **MON-R7** The default configuration truncates client addresses.
-- **MON-R8** The monitor handles log rotation without loss or double counting.
+- **MON-R8** The monitor handles log rotation without loss or double counting. It saves its position in the store in the same transaction as the counts. Rotation by rename loses nothing. Rotation by copy and truncate loses the lines that the monitor did not read before the truncate; that is a property of the method, and the docs say so.
 - **MON-R9** The monitor processes at least 50,000 lines per second on one core.
 - **MON-R10** An unknown group name is counted as `unknown` and reported, never dropped.
 - **MON-R11** The project ships equivalent recipes for Vector and Fluent Bit, for teams that do not want a new binary.

@@ -1,0 +1,12 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	ssl
+#open	2026-12-04-07-42-35
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	version	cipher	curve	server_name	resumed	last_alert	next_protocol	established	ssl_history	cert_chain_fps	client_cert_chain_fps	sni_matches_cert
+#types	time	string	addr	port	addr	port	string	string	string	string	bool	string	string	bool	string	vector[string]	vector[string]	bool
+1796370155.720351	CKCznQ1avpzjdnde6l	172.18.0.4	49202	172.18.0.3	8443	TLSv13	TLS_AES_256_GCM_SHA384	X25519MLKEM768	www.example.test	F	-	-	T	CsiI	-	-	-
+1796370155.876716	C7gf19YqWMnVsF4i6	172.18.0.4	49208	172.18.0.3	8443	TLSv13	TLS_AES_256_GCM_SHA384	secp384r1	-	F	-	-	T	CsiI	-	-	-
+1796370156.029538	Co6ofl14LvSLL2v7Tf	172.18.0.4	49214	172.18.0.3	8443	-	-	-	-	F	handshake_failure	-	F	Cl	-	-	-
+#close	2026-12-04-07-42-39

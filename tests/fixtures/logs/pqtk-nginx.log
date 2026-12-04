@@ -1,0 +1,1 @@
+{"time":"2026-12-04T04:43:20+00:00","service":"72d0484c465d","client_addr":"172.18.0.4","tls_version":"TLSv1.3","tls_group":"X25519MLKEM768","tls_cipher":"TLS_AES_256_GCM_SHA384","method":"GET","path":"/","status":200}

@@ -16,6 +16,8 @@ allow = [
     "ISC",
     "BSD-3-Clause",
     "Unicode-3.0",
+    # foldhash, through rusqlite (the monitor store). A permissive license.
+    "Zlib",
 ]
 confidence-threshold = 0.9
 

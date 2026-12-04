@@ -1,0 +1,19 @@
+[package]
+name = "pqtk-monitor"
+description = "Counts TLS handshakes per group class from proxy access logs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pqtk-profiles.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.41", features = ["bundled"] }
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+
+[lints]
+workspace = true

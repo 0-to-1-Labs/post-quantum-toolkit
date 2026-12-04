@@ -129,6 +129,74 @@ def test_the_backend_hop_has_no_classical_fallback(
     assert response.status in (502, 503), response
 
 
+# -- A Unix socket backend (IMG-R28) ------------------------------------------
+
+UNIX_CONF = Path(__file__).with_name("unix-backend-nginx.conf")
+
+
+@pytest.fixture(scope="module")
+def unix_volume(harness: Harness) -> str:
+    """A volume with the socket of a backend that listens on a Unix socket only."""
+    volume = harness.make_volume("sock")
+    harness.start(
+        pinned("NGINX_IMAGE"),
+        "unixbackend",
+        certs=False,
+        files={"/etc/nginx/nginx.conf": UNIX_CONF},
+        docker_args=["-v", f"{volume}:/sock"],
+    )
+    return volume
+
+
+def test_a_unix_socket_backend(
+    harness: Harness, spec: ImageSpec, image: str, unix_volume: str
+) -> None:
+    host = f"unix-{spec.id}"
+    env = {"DK_BACKEND": "unix:/sock/app.sock"}
+    container = harness.start_proxy(image, host, env, docker_args=["-v", f"{unix_volume}:/sock"])
+    assert "self-test PASS" in container.stderr()
+    response = harness.curl(f"https://{host}:{PORT}/unix-{spec.id}")
+    assert response.status == 200
+    assert response.body.strip() == f"unix-backend /unix-{spec.id}"
+    assert container.log_line_for(f"/unix-{spec.id}")["status"] == 200
+
+
+def test_a_unix_socket_backend_in_stream_mode(
+    harness: Harness, spec: ImageSpec, image: str, unix_volume: str
+) -> None:
+    if "tcp" not in spec.modes:
+        pytest.skip("this image refuses DK_MODE=tcp")
+    host = f"unixtcp-{spec.id}"
+    env = {"DK_BACKEND": "unix:/sock/app.sock", "DK_MODE": "tcp"}
+    harness.start_proxy(image, host, env, docker_args=["-v", f"{unix_volume}:/sock"])
+    response = harness.curl(f"https://{host}:{PORT}/stream")
+    assert response.status == 200
+    assert response.body.strip() == "unix-backend /stream"
+
+
+@pytest.mark.parametrize(
+    ("env", "reason"),
+    [
+        (
+            {"DK_BACKEND": "unix:/sock/app.sock", "DK_BACKEND_TLS": "on"},
+            "A Unix socket backend takes DK_BACKEND_TLS=off only",
+        ),
+        ({"DK_BACKEND": "unix:app.sock"}, "must be an absolute path"),
+        ({"DK_BACKEND": "unix:/sock/a b"}, "DK_BACKEND has a character that is not permitted"),
+    ],
+    ids=["tls", "relative", "inject"],
+)
+def test_a_bad_unix_socket_setting_stops_the_container(
+    harness: Harness, spec: ImageSpec, image: str, env: dict[str, str], reason: str
+) -> None:
+    container = harness.start(image, f"unixbad-{spec.id}", env=env)
+    assert container.wait(timeout=60) == 1
+    stderr = container.stderr()
+    assert reason in stderr, stderr
+    assert "self-test" not in stderr
+    docker("rm", "-f", container.name)
+
+
 # -- A native config file from the user (IMG-R26) -----------------------------
 
 

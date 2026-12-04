@@ -146,6 +146,14 @@ Not verified:
 3. **uid 101 in every image.** The official HAProxy image uses uid 99. One uid for all images means one key file permission for all. Say "ok" or give me the rule you want.
 4. **M4.** The next milestone is the config generator. Say "go" and I start.
 
+## 9. After the review (2026-12-04)
+
+You answered the items in section 7: build the ACME mode, add the Unix socket backend, uid 101 is ok.
+
+- **IMG-R27 (new):** `dk-caddy` with `DK_ACME=on`. `test_caddy_acme.py` uses Pebble: Caddy obtains a P-384 certificate, the self-test waits for it and passes, and `check --verify-cert` passes against the CA root. With no CA, the container stops after `DK_ACME_WAIT`. The other three images refuse `DK_ACME=on`.
+- **IMG-R28 (new):** `DK_BACKEND=unix:/path` on all four images, and in stream mode on `dk-nginx` and `dk-haproxy`. A Unix socket with `DK_BACKEND_TLS` other than `off` is refused.
+- Not verified: the ACME mode against a public CA, and the TLS-ALPN-01 challenge. The test uses HTTP-01.
+
 ## 8. CI
 
 Run 47273905422 on commit `2e30862`:

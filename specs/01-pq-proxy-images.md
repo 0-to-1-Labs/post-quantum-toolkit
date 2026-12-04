@@ -23,7 +23,7 @@ Most distro packages do not qualify. Most teams cannot tell whether their proxy 
 
 - A fork or patch of any proxy.
 - A general proxy distribution with every module.
-- Certificate issuance. The image accepts certificates; it does not obtain them. (Caddy's built-in ACME client is off in version 1; see open question 5.)
+- Certificate issuance. The image accepts certificates; it does not obtain them. The one exception is Caddy's built-in ACME client (`DK_ACME=on`).
 - PQ certificates on the public web. See `00-context.md` section 7.
 
 ## Existing work
@@ -75,7 +75,7 @@ Without it, a client that sends only a classical key share gets a classical hand
 - **Names:** `dk-` stays as a placeholder. One rename task runs before the first public release.
 - **FIPS group rule (2026-12-03):** if `X25519MLKEM768` is not available in FIPS mode, the FIPS variant puts `SecP256r1MLKEM768` first. IMG-R2 does not apply to the FIPS variant in that case; IMG-R20 states its own rule.
 - **ACME (2026-12-03):** `dk-nginx` does not include an ACME module. The docs show an ACME client as a sidecar. `dk-caddy` keeps its built-in ACME.
-  (Changed 2026-12-04: `dk-caddy` serves the mounted certificate only. Its ACME client is off in version 1, so that every image has one certificate interface. Caddy's own ACME is open question 5.)
+  (2026-12-04: `DK_ACME=on` turns it on. The default is the mounted certificate, as in every image. See IMG-R27.)
 - **ACME client (2026-12-04):** the sidecar example uses lego (`goacme/lego`, version 5.8.2, tested). It has an official image, a deploy hook, and an `EC384` key type.
   The sidecar shares the PID namespace of `dk-nginx` and sends `SIGHUP` after each new certificate. It needs no Docker socket.
 
@@ -85,7 +85,7 @@ Environment variables, the same for every image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DK_BACKEND` | required | Upstream address, `host:port`. (A `unix:` path is not in version 1; see open question 4.) |
+| `DK_BACKEND` | required | Upstream address: `host:port`, or `unix:/absolute/path` for a Unix socket. A Unix socket takes `DK_BACKEND_TLS=off` only. |
 | `DK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. Protects the proxy-to-backend hop. |
 | `DK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | PEM file with the trust roots for `DK_BACKEND_TLS=verify`. |
 | `DK_PROFILE` | `compat` | `compat`, `pq-required`, or `cnsa`. See `00-context.md` section 6. |
@@ -95,6 +95,7 @@ Environment variables, the same for every image:
 | `DK_METRICS` | `off` | Expose Prometheus metrics on port 9145, path `/metrics`, plain HTTP. |
 | `DK_MODE` | `http` | `http` or `tcp`. `tcp` ends TLS and passes the byte stream to the backend (IMG-R17). `dk-caddy` and `dk-envoy` refuse `tcp`. |
 | `DK_SERVICE` | the container host name | The value of the `service` field in each access log line. |
+| `DK_ACME` | `off` | `dk-caddy` only. `on` makes Caddy obtain and renew its certificate with ACME. See "ACME in `dk-caddy`". Every other image refuses `on`. |
 | `DK_CONFIG` | not set | Path of a full native config file that the user mounted. The image does not render a config. The self-test still runs (IMG-R26). |
 | `DK_FALLBACK_GROUPS` | from profile | Override the classical fallback list. Groups separated by `:`. An empty value removes the fallback. The value cannot change the hybrid tier. |
 
@@ -118,6 +119,25 @@ A template line that begins with `@http `, `@tcp `, `@metrics `, `@btls `, `@bve
 6. Print one line: the proxy version, the TLS library version, the profile, the negotiated group, and the cipher suite.
    `dk-caddy` names the Go version as its TLS library. `dk-envoy` prints `BoringSSL` with no version, because Envoy does not print one.
 7. Print one line per active limit. Under `compat`: "classical fallback is ON: old clients connect with no PQ protection". On `dk-caddy` and `dk-envoy`: the AES-128 limit. For a certificate with `cert_strength: weak`: the key type and a pointer to the docs.
+
+### ACME in `dk-caddy` (user decision, 2026-12-04)
+
+`DK_ACME=on` turns on Caddy's built-in ACME client. The image then ignores `DK_CERT` and `DK_KEY`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DK_DOMAIN` | required | The DNS name of the certificate. |
+| `DK_ACME_EMAIL` | required | The contact address for the CA. |
+| `DK_ACME_SERVER` | Let's Encrypt production | The ACME directory URL. |
+| `DK_ACME_CA_ROOT` | not set | A PEM file with the trust root of the ACME server itself. For a private or test CA. |
+| `DK_ACME_DIR` | `/acme` | Where Caddy keeps the account key and the certificates. Mount a volume here. The directory must be writable by uid 101. |
+| `DK_ACME_HTTP_PORT` | `8080` | The port for the HTTP-01 challenge. The CA connects to port 80 of the domain, so map port 80 to this port. |
+| `DK_ACME_WAIT` | `120` | Seconds that the self-test waits for the first certificate. |
+
+The self-test runs with the domain as the server name. It waits until Caddy serves a certificate, up to `DK_ACME_WAIT` seconds. With no certificate after that time, the container exits non-zero.
+Caddy renews the certificate by itself. No self-test runs after a renewal; a renewal does not change the group list.
+Without a volume at `DK_ACME_DIR`, each new container asks the CA for a new certificate, and a public CA limits that rate. The image prints a limit line then. It refuses to start when the directory is not writable.
+Before the first certificate, Caddy answers each handshake with an alert, and the probe reads that as a refusal. So with ACME the image tries a failed self-test again until `DK_ACME_WAIT` is over; a real policy failure takes that long to report.
 
 ### Reload
 
@@ -179,6 +199,8 @@ The startup self-test does not test the backend hop. The proof is the backend's 
 - **IMG-R23** The startup output names each active limit in plain words: classical fallback under `compat`, the AES-128 limit, and a weak certificate.
 - **IMG-R24** Each line on stdout is one JSON access log object. The image writes status lines and errors to stderr.
 - **IMG-R25** `DK_FALLBACK_GROUPS` changes the fallback tier only. The image exits non-zero before it listens when the value names a group that is not a known classical group, or a group that the proxy does not support.
+- **IMG-R27** `dk-caddy` with `DK_ACME=on` obtains its certificate with ACME. The self-test waits for the first certificate and then runs as in every other mode. The other images exit non-zero before they listen when `DK_ACME` is `on`.
+- **IMG-R28** Each image accepts a Unix socket backend (`DK_BACKEND=unix:/path`) in `http` mode, and in `tcp` mode where the image has one. It exits non-zero before it listens when `DK_BACKEND_TLS` is not `off` with a Unix socket.
 - **IMG-R26** With `DK_CONFIG`, the image starts the proxy with the user's native config file and runs the same self-test. A config that fails the profile stops the container with a non-zero exit code.
 
 ## Security requirements
@@ -212,8 +234,8 @@ Answered on 2026-12-02 and moved into Design: the HAProxy source-build question 
 1. Answered on 2026-12-04 and moved into Design: the sidecar example uses lego.
 2. Which FIPS module does the FIPS variant use: the OpenSSL 3.5 FIPS provider or AWS-LC FIPS? It depends on which one has a validation certificate that covers ML-KEM. Not verified. This blocks IMG-R20.
 3. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. The image uses one `server` block, so the image is not affected. Spec 02 is.
-4. A Unix socket backend (`DK_BACKEND=unix:/path`). The first draft of this spec had it. No test covers it, and each proxy has its own syntax. Version 1 refuses it with a clear message. Add it when a user needs it.
-5. Caddy's built-in ACME client. Version 1 of `dk-caddy` turns it off. A later version can turn it on with a setting, and the self-test must then wait for the first certificate.
+4. Answered on 2026-12-04 (user): the Unix socket backend is in version 1 (IMG-R28).
+5. Answered on 2026-12-04 (user): `dk-caddy` has an ACME mode (IMG-R27).
 
 ## Facts to verify
 

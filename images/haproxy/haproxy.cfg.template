@@ -52,7 +52,7 @@ frontend dk_tls
 
 backend dk_backend
     mode ${DK_MODE}
-@bplain     server backend ${DK_BACKEND}
+@bplain     server backend ${DK_BACKEND_ADDR}
     # The backend hop: TLS 1.3 and the first tier of the profile only.
 @bnoverify     server backend ${DK_BACKEND} ssl ssl-min-ver TLSv1.3 curves ${DK_BACKEND_GROUPS} sni str(${DK_BACKEND_HOST}) verify none
 @bverify     server backend ${DK_BACKEND} ssl ssl-min-ver TLSv1.3 curves ${DK_BACKEND_GROUPS} sni str(${DK_BACKEND_HOST}) verify required ca-file ${DK_BACKEND_CA} verifyhost ${DK_BACKEND_HOST}

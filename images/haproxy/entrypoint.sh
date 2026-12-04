@@ -8,6 +8,7 @@ MODES="http tcp"
 # The master process: SIGUSR1 is a graceful stop, SIGUSR2 is a reload.
 STOP_SIGNAL=USR1
 RELOAD_SIGNAL=USR2
+UNIX_PREFIX=unix@
 
 proxy_check() { haproxy -c -q -f "$1"; }
 

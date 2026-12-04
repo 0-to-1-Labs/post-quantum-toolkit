@@ -216,6 +216,7 @@ class Harness:
         default_factory=lambda: os.environ.get(names.ENV_PREFIX + "PROBE_IMAGE", names.PROBE_IMAGE)
     )
     _containers: list[Container] = field(default_factory=list)
+    _volumes: list[str] = field(default_factory=list)
 
     @property
     def network(self) -> str:
@@ -243,7 +244,7 @@ class Harness:
         for container in self._containers:
             docker("rm", "-f", "-v", container.name, check=False)
         docker("network", "rm", self.network, check=False)
-        docker("volume", "rm", self.cert_volume, check=False)
+        docker("volume", "rm", self.cert_volume, *self._volumes, check=False)
 
     # -- servers ---------------------------------------------------------
 
@@ -282,6 +283,13 @@ class Harness:
         docker("start", name)
         return container
 
+    def make_volume(self, name: str) -> str:
+        """Create one more Docker volume for this run. Return its name."""
+        volume = f"{names.PREFIX}t-{self.run_id}-{name}"
+        docker("volume", "create", volume)
+        self._volumes.append(volume)
+        return volume
+
     def start_proxy(
         self,
         image: str,
@@ -290,9 +298,10 @@ class Harness:
         *,
         files: Mapping[str, Path] | None = None,
         port: int = 8443,
+        docker_args: Sequence[str] = (),
     ) -> Container:
         """Start a proxy image and wait for the end of its startup sequence."""
-        container = self.start(image, alias, env=env, files=files)
+        container = self.start(image, alias, env=env, files=files, docker_args=docker_args)
         container.wait_for_stderr("self-test")
         self.wait_tls(alias, port)
         return container

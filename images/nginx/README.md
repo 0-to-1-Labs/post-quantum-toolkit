@@ -45,7 +45,7 @@ The variables are the same in every image.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DK_BACKEND` | required | The backend address: `host:port`. |
+| `DK_BACKEND` | required | The backend address: `host:port`, or `unix:/absolute/path` for a Unix socket. A Unix socket takes `DK_BACKEND_TLS=off` only. |
 | `DK_PROFILE` | `compat` | `compat`, `pq-required`, and `cnsa`. See "Profiles". |
 | `DK_CERT`, `DK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. The user with uid 101 must be able to read both. |
 | `DK_LISTEN` | `8443` | The TLS port. It must be above 1024. |
@@ -57,6 +57,7 @@ The variables are the same in every image.
 | `DK_METRICS` | `off` | `on` opens port 9145 with Prometheus metrics. See "Metrics". |
 | `DK_SERVICE` | the container host name | The value of `service` in each access log line. |
 | `DK_CONFIG` | not set | The path of your own native config file. See "Your own config file". |
+| `DK_ACME` | `off` | Not available in `dk-nginx`: `on` stops the container. Only `dk-caddy` has an ACME client. See `compose.acme.yaml` for an ACME sidecar. |
 
 The image runs as uid 101 and gid 101. It needs no root rights and no Linux capability.
 It runs with `--cap-drop ALL`, `--security-opt no-new-privileges`, and a read-only root file system; it writes below `/tmp` only, so give it a `tmpfs` there.

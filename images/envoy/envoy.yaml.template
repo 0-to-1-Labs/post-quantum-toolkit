@@ -86,13 +86,15 @@ static_resources:
 @end metrics
   clusters:
     - name: dk_backend
-      type: STRICT_DNS
+@bhost       type: STRICT_DNS
+@bunix       type: STATIC
       connect_timeout: 5s
       load_assignment:
         cluster_name: dk_backend
         endpoints:
           - lb_endpoints:
-              - endpoint: { address: { socket_address: { address: ${DK_BACKEND_HOST}, port_value: ${DK_BACKEND_PORT} } } }
+@bhost               - endpoint: { address: { socket_address: { address: ${DK_BACKEND_HOST}, port_value: ${DK_BACKEND_PORT} } } }
+@bunix               - endpoint: { address: { pipe: { path: ${DK_BACKEND_UNIX} } } }
 @begin btls
       # The backend hop: TLS 1.3 and the first tier of the profile only.
       transport_socket:

@@ -1,9 +1,19 @@
 # Rendered by dk-entrypoint from the profile "${DK_PROFILE}". Do not edit the rendered file.
 # A line `@tag ...` and a block `@begin tag` to `@end tag` stay only when the feature is on.
 {
-	# No admin endpoint, no automatic certificates, and no HTTP/3 in this image.
+	# No admin endpoint and no HTTP/3 in this image. Automatic certificates only with DK_ACME=on.
 	admin off
-	auto_https off
+@noacme 	auto_https off
+@begin acme
+	# DK_ACME=on: Caddy obtains and renews the certificate. No HTTP redirects.
+	auto_https disable_redirects
+	http_port ${DK_ACME_HTTP_PORT}
+	https_port ${DK_LISTEN}
+	email ${DK_ACME_EMAIL}
+	acme_ca ${DK_ACME_SERVER}
+@acmeroot 	acme_ca_root ${DK_ACME_CA_ROOT}
+	storage file_system ${DK_ACME_DIR}
+@end acme
 	servers {
 		protocols h1 h2
 	}
@@ -16,8 +26,11 @@
 @metrics 	metrics
 }
 
-:${DK_LISTEN} {
-	tls ${DK_CERT} ${DK_KEY} {
+@noacme :${DK_LISTEN} {
+@noacme 	tls ${DK_CERT} ${DK_KEY} {
+@acme ${DK_DOMAIN}:${DK_LISTEN} {
+@acme 	tls {
+@acme 		key_type p384
 		# TLS 1.0 and 1.1 are off in every profile.
 @tls12 		protocols tls1.2 tls1.3
 @tls13only 		protocols tls1.3
@@ -59,7 +72,7 @@
 	log_append method {http.request.method}
 	log_append path {http.request.uri.path}
 
-@bplain 	reverse_proxy ${DK_BACKEND}
+@bplain 	reverse_proxy ${DK_BACKEND_ADDR}
 @begin btls
 	# The backend hop: the first tier of the profile only.
 	reverse_proxy https://${DK_BACKEND} {

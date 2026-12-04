@@ -7,6 +7,7 @@ CONF_NAME=nginx.conf
 MODES="http tcp"
 STOP_SIGNAL=QUIT
 RELOAD_SIGNAL=HUP
+UNIX_PREFIX=unix:
 
 proxy_check() { nginx -t -q -c "$1"; }
 

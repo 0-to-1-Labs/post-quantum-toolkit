@@ -25,7 +25,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p dk-probe \
     && cp target/release/dk-probe /dk-probe \
     && /dk-probe --version \
-    && /dk-probe profile compat
+    && /dk-probe profile compat \
+    && mkdir /acme
 
 # -- The probe alone, for tests and for other images. -----------------------
 FROM scratch AS probe
@@ -71,6 +72,8 @@ COPY --chmod=0755 images/caddy/entrypoint.sh /usr/local/bin/dk-entrypoint
 # Caddy keeps its state under these directories. The image user can write to /tmp only.
 ENV XDG_CONFIG_HOME=/tmp/dk/config \
     XDG_DATA_HOME=/tmp/dk/data
+# The ACME directory (DK_ACME=on). A named volume mounted here gets this owner.
+COPY --chown=101:101 --from=probe-build /acme /acme
 USER 101:101
 EXPOSE 8443
 STOPSIGNAL SIGTERM

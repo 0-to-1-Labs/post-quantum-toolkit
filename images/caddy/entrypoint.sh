@@ -8,8 +8,12 @@ MODES="http"
 STOP_SIGNAL=TERM
 # The admin endpoint is off, so Caddy has no reload.
 RELOAD_SIGNAL=
+# Caddy writes a Unix socket as unix//path.
+UNIX_PREFIX=unix/
 # Caddy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3, and no setting changes that.
 CHECK_FLAGS=--allow-aes128-tls13
+# Caddy has its own ACME client (DK_ACME=on).
+ACME=yes
 
 # A config file with the name *.json is native JSON. Every other file is a Caddyfile.
 adapter() {

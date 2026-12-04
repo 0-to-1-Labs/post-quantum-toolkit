@@ -35,6 +35,7 @@ NO_GROUP_IN_LOG = "cannot log the negotiated group"
 NO_CNSA = "The `cnsa` profile is not available"
 NO_STREAM = "No stream mode"
 NO_RELOAD = "No reload"
+ACME_SECTION = "## ACME"
 FORBIDDEN = ["quantum safe", "quantum-safe", "quantum proof", "quantum-proof", "unbreakable"]
 
 
@@ -57,6 +58,8 @@ def test_the_readme_states_the_limits_of_its_proxy(spec: ImageSpec) -> None:
     assert (NO_CNSA in text) == ("cnsa" not in spec.profiles)
     assert (NO_STREAM in text) == ("tcp" not in spec.modes)
     assert (NO_RELOAD in text) == (not spec.reload)
+    assert (ACME_SECTION in text) == (spec.proxy == "caddy")
+    assert "unix:/absolute/path" in text
 
 
 @pytest.mark.parametrize("spec", IMAGES, ids=lambda spec: spec.id)

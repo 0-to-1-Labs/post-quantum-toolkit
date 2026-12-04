@@ -13,6 +13,8 @@
 #   STOP_SIGNAL    the signal for a graceful stop of the proxy
 #   RELOAD_SIGNAL  the signal for a reload; empty when the image has no reload
 #   CHECK_FLAGS    more arguments for the self-test; empty for most images
+#   UNIX_PREFIX    what the proxy writes before the path of a Unix socket backend
+#   ACME           "yes" when the proxy has its own ACME client (DK_ACME=on)
 # The entrypoint defines:
 #   proxy_check FILE    validate a config file; non-zero on error
 #   proxy_start FILE    start the proxy in the background; set `pid`
@@ -78,6 +80,8 @@ dk_settings() {
     DK_CONFIG=${DK_CONFIG:-}
     DK_SERVICE=${DK_SERVICE:-$(cat /proc/sys/kernel/hostname 2>/dev/null || echo unknown)}
 
+    DK_ACME=${DK_ACME:-off}
+    one_of DK_ACME "$DK_ACME" on off
     one_of DK_SELFTEST "$DK_SELFTEST" on off
     one_of DK_BACKEND_TLS "$DK_BACKEND_TLS" off on verify
     one_of DK_METRICS "$DK_METRICS" on off
@@ -110,28 +114,84 @@ dk_settings() {
     else
         [ -n "$DK_BACKEND" ] || fail "DK_BACKEND is not set. Set it to the backend address, for example app:8080."
         safe DK_BACKEND "$DK_BACKEND"
+        DK_BACKEND_UNIX=
         case $DK_BACKEND in
-            unix:* | */*) fail "DK_BACKEND must be host:port. A Unix socket path is not supported in this version." ;;
+            unix:/*)
+                # A Unix socket. Each proxy has its own prefix for the path.
+                DK_BACKEND_UNIX=${DK_BACKEND#unix:}
+                DK_BACKEND_ADDR=$UNIX_PREFIX$DK_BACKEND_UNIX
+                DK_BACKEND_HOST=
+                DK_BACKEND_PORT=
+                [ "$DK_BACKEND_TLS" = off ] ||
+                    fail "A Unix socket backend takes DK_BACKEND_TLS=off only. It is '$DK_BACKEND_TLS'."
+                ;;
+            unix:*) fail "DK_BACKEND=unix:<path> must be an absolute path. It is '$DK_BACKEND'." ;;
+            */*) fail "DK_BACKEND must be host:port or unix:/path. It is '$DK_BACKEND'." ;;
+            *)
+                DK_BACKEND_ADDR=$DK_BACKEND
+                DK_BACKEND_PORT=${DK_BACKEND##*:}
+                DK_BACKEND_HOST=${DK_BACKEND%:*}
+                case $DK_BACKEND_PORT in
+                    '' | *[!0-9]*) fail "DK_BACKEND must be host:port or unix:/path. It is '$DK_BACKEND'." ;;
+                esac
+                if [ -z "$DK_BACKEND_HOST" ] || [ "$DK_BACKEND_HOST" = "$DK_BACKEND" ]; then
+                    fail "DK_BACKEND must be host:port or unix:/path. It is '$DK_BACKEND'."
+                fi
+                # An IPv6 address has brackets in host:port form. The name alone has none.
+                DK_BACKEND_HOST=${DK_BACKEND_HOST#\[}
+                DK_BACKEND_HOST=${DK_BACKEND_HOST%\]}
+                ;;
         esac
-        DK_BACKEND_PORT=${DK_BACKEND##*:}
-        DK_BACKEND_HOST=${DK_BACKEND%:*}
-        case $DK_BACKEND_PORT in
-            '' | *[!0-9]*) fail "DK_BACKEND must be host:port, for example app:8080. It is '$DK_BACKEND'." ;;
-        esac
-        if [ -z "$DK_BACKEND_HOST" ] || [ "$DK_BACKEND_HOST" = "$DK_BACKEND" ]; then
-            fail "DK_BACKEND must be host:port, for example app:8080. It is '$DK_BACKEND'."
-        fi
-        # An IPv6 address has brackets in host:port form. The name alone has none.
-        DK_BACKEND_HOST=${DK_BACKEND_HOST#\[}
-        DK_BACKEND_HOST=${DK_BACKEND_HOST%\]}
         if [ "$DK_BACKEND_TLS" = verify ]; then
             safe DK_BACKEND_CA "$DK_BACKEND_CA"
             [ -r "$DK_BACKEND_CA" ] || fail "cannot read the trust roots file $DK_BACKEND_CA (DK_BACKEND_CA)"
         fi
     fi
 
-    [ -r "$DK_CERT" ] || fail "cannot read the certificate file $DK_CERT (DK_CERT)"
-    [ -r "$DK_KEY" ] || fail "cannot read the key file $DK_KEY (DK_KEY). The image runs as uid $(id -u)."
+    if [ "$DK_ACME" = on ]; then
+        dk_acme_settings
+    else
+        [ -r "$DK_CERT" ] || fail "cannot read the certificate file $DK_CERT (DK_CERT)"
+        [ -r "$DK_KEY" ] || fail "cannot read the key file $DK_KEY (DK_KEY). The image runs as uid $(id -u)."
+    fi
+}
+
+# DK_ACME=on: the proxy obtains its own certificate. Only an image with ACME=yes has this mode.
+dk_acme_settings() {
+    [ "${ACME:-no}" = yes ] ||
+        fail "DK_ACME=on is not available in $NAME. Only $PREFIX-caddy has an ACME client. See the ACME sidecar example of $PREFIX-nginx."
+    DK_DOMAIN=${DK_DOMAIN:-}
+    DK_ACME_EMAIL=${DK_ACME_EMAIL:-}
+    DK_ACME_SERVER=${DK_ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+    DK_ACME_CA_ROOT=${DK_ACME_CA_ROOT:-}
+    DK_ACME_DIR=${DK_ACME_DIR:-/acme}
+    DK_ACME_HTTP_PORT=${DK_ACME_HTTP_PORT:-8080}
+    DK_ACME_WAIT=${DK_ACME_WAIT:-120}
+    [ -n "$DK_DOMAIN" ] || fail "DK_ACME=on needs DK_DOMAIN: the DNS name of the certificate."
+    [ -n "$DK_ACME_EMAIL" ] || fail "DK_ACME=on needs DK_ACME_EMAIL: the contact address for the CA."
+    case $DK_DOMAIN in
+        *[!A-Za-z0-9.-]*) fail "DK_DOMAIN has a character that is not permitted: '$DK_DOMAIN'" ;;
+    esac
+    safe DK_ACME_EMAIL "$DK_ACME_EMAIL"
+    safe DK_ACME_SERVER "$DK_ACME_SERVER"
+    safe DK_ACME_DIR "$DK_ACME_DIR"
+    if [ -n "$DK_ACME_CA_ROOT" ]; then
+        safe DK_ACME_CA_ROOT "$DK_ACME_CA_ROOT"
+        [ -r "$DK_ACME_CA_ROOT" ] || fail "cannot read the ACME trust root $DK_ACME_CA_ROOT (DK_ACME_CA_ROOT)"
+    fi
+    case $DK_ACME_HTTP_PORT in
+        '' | *[!0-9]*) fail "DK_ACME_HTTP_PORT must be from 1025 to 65535. It is '$DK_ACME_HTTP_PORT'." ;;
+    esac
+    if [ "$DK_ACME_HTTP_PORT" -le 1024 ] || [ "$DK_ACME_HTTP_PORT" -gt 65535 ]; then
+        fail "DK_ACME_HTTP_PORT must be from 1025 to 65535. Map port 80 of the host to it."
+    fi
+    case $DK_ACME_WAIT in
+        '' | *[!0-9]*) fail "DK_ACME_WAIT must be a number of seconds. It is '$DK_ACME_WAIT'." ;;
+    esac
+    # The account key and the certificates must stay after a restart: a public CA limits new certificates.
+    if ! { [ -d "$DK_ACME_DIR" ] && [ -w "$DK_ACME_DIR" ]; }; then
+        fail "cannot write to the ACME directory $DK_ACME_DIR (DK_ACME_DIR). Mount a volume there that uid $(id -u) can write."
+    fi
 }
 
 # One list from profiles.toml, through the probe, in the spelling of this proxy.
@@ -179,6 +239,11 @@ tag_on() {
         bverify) [ "$DK_BACKEND_TLS" = verify ] ;;
         bnoverify) [ "$DK_BACKEND_TLS" = on ] ;;
         bplain) [ "$DK_BACKEND_TLS" = off ] ;;
+        acme) [ "$DK_ACME" = on ] ;;
+        noacme) [ "$DK_ACME" = off ] ;;
+        acmeroot) [ -n "${DK_ACME_CA_ROOT-}" ] ;;
+        bunix) [ -n "${DK_BACKEND_UNIX-}" ] ;;
+        bhost) [ -z "${DK_BACKEND_UNIX-}" ] ;;
         tls12) [ "$DK_MIN_TLS" = 1.2 ] ;;
         tls13only) [ "$DK_MIN_TLS" = 1.3 ] ;;
     esac
@@ -192,7 +257,8 @@ dk_render() { # TEMPLATE OUTPUT
     template=$1 output=$2
     [ -r "$template" ] || fail "cannot read the template $template"
     set --
-    for tag in http tcp metrics btls bverify bnoverify bplain tls12 tls13only; do
+    for tag in http tcp metrics acme noacme acmeroot btls bverify bnoverify bplain bunix bhost \
+        tls12 tls13only; do
         if tag_on "$tag"; then
             set -- "$@" -e "/^@begin $tag\$/d" -e "/^@end $tag\$/d" -e "s|^@$tag ||"
         else
@@ -200,10 +266,11 @@ dk_render() { # TEMPLATE OUTPUT
         fi
     done
     for var in DK_PROFILE DK_LISTEN DK_CERT DK_KEY DK_SERVICE DK_MODE METRICS_PORT RUN_DIR \
-        DK_BACKEND DK_BACKEND_HOST DK_BACKEND_PORT DK_BACKEND_CA \
+        DK_BACKEND DK_BACKEND_ADDR DK_BACKEND_UNIX DK_BACKEND_HOST DK_BACKEND_PORT DK_BACKEND_CA \
         DK_GROUPS DK_GROUPS_SPACE DK_GROUPS_COMMA \
         DK_BACKEND_GROUPS DK_BACKEND_GROUPS_SPACE DK_BACKEND_GROUPS_COMMA \
-        DK_CIPHERSUITES DK_CIPHERS DK_CIPHERS_SPACE DK_CIPHERS_COMMA; do
+        DK_CIPHERSUITES DK_CIPHERS DK_CIPHERS_SPACE DK_CIPHERS_COMMA \
+        DK_DOMAIN DK_ACME_EMAIL DK_ACME_SERVER DK_ACME_CA_ROOT DK_ACME_DIR DK_ACME_HTTP_PORT; do
         eval "value=\${$var-}"
         # shellcheck disable=SC1003  # a literal backslash
         case $value in
@@ -226,17 +293,33 @@ stop_proxy() {
 # -- 4. Self-test. Sets `group` and `cipher`. Returns non-zero on a failure.
 run_selftest() {
     # Exit code 2 means "no handshake". Retry while the proxy opens the port; stop after 20 s.
-    tries=0
+    # With ACME the proxy has no certificate at first: use the domain as the
+    # server name, and wait DK_ACME_WAIT seconds for the first certificate.
+    wait_seconds=20
+    sni=
+    if [ "$DK_ACME" = on ] && [ -z "$DK_CONFIG" ]; then
+        wait_seconds=$DK_ACME_WAIT
+        sni="--sni $DK_DOMAIN"
+    fi
+    deadline=$(($(date +%s) + wait_seconds))
     while :; do
         rc=0
-        # shellcheck disable=SC2086  # CHECK_FLAGS holds zero or more arguments
-        out=$("$PROBE" check "127.0.0.1:$DK_LISTEN" --profile "$DK_PROFILE" --timeout 5 $CHECK_FLAGS 2>&1) || rc=$?
-        [ "$rc" -eq 2 ] || break
+        # shellcheck disable=SC2086  # CHECK_FLAGS and sni hold zero or more arguments
+        out=$("$PROBE" check "127.0.0.1:$DK_LISTEN" --profile "$DK_PROFILE" --timeout 5 $sni $CHECK_FLAGS 2>&1) || rc=$?
+        [ "$rc" -ne 0 ] || break
+        # Before its first certificate, an ACME proxy answers each handshake
+        # with an alert. The probe reads that as a refusal (exit code 1), so
+        # with ACME every failure is tried again until the time is over.
+        [ "$rc" -eq 2 ] || [ -n "$sni" ] || break
         kill -0 "$pid" 2>/dev/null || break
-        tries=$((tries + 1))
-        [ "$tries" -lt 100 ] || break
-        sleep 0.2
+        [ "$(date +%s)" -lt "$deadline" ] || break
+        sleep 0.5
     done
+    if [ "$rc" -ne 0 ] && [ -n "$sni" ] && ! printf '%s\n' "$out" | grep -q '^negotiated_group: [A-Za-z]'; then
+        log "self-test FAILED: $SERVER served no certificate for $DK_DOMAIN in $wait_seconds seconds. Read the ACME messages above. This container stops now."
+        printf '%s\n' "$out" | while IFS= read -r line; do log "  $line"; done
+        return 1
+    fi
     if [ "$rc" -ne 0 ]; then
         log "self-test FAILED (probe exit code $rc). This container cannot prove PQ key exchange. It stops now."
         printf '%s\n' "$out" | while IFS= read -r line; do log "  $line"; done
@@ -311,6 +394,12 @@ dk_main() {
 
     # -- 3. Start.
     proxy_start "$CONF"
+    if [ "$DK_ACME" = on ] && [ -z "$DK_CONFIG" ]; then
+        log "ACME is ON: $SERVER obtains the certificate for $DK_DOMAIN from $DK_ACME_SERVER. The image waits up to $DK_ACME_WAIT seconds for it."
+        if ! grep -q " $DK_ACME_DIR " /proc/mounts 2>/dev/null; then
+            log "limit: the ACME directory $DK_ACME_DIR is not a volume. Each new container asks the CA for a new certificate, and a public CA limits that. Mount a volume at $DK_ACME_DIR."
+        fi
+    fi
     reload=0
     trap 'kill -"$STOP_SIGNAL" "$pid" 2>/dev/null || true' TERM QUIT INT
     trap 'reload=1' HUP

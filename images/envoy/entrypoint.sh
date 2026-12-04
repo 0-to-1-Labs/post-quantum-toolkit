@@ -8,6 +8,8 @@ MODES="http"
 STOP_SIGNAL=TERM
 # Envoy has no reload of a static config.
 RELOAD_SIGNAL=
+# The Envoy template takes the bare path.
+UNIX_PREFIX=
 # Envoy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3, and no setting changes that.
 CHECK_FLAGS=--allow-aes128-tls13
 

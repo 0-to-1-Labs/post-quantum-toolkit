@@ -45,7 +45,7 @@ The variables are the same in every image.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DK_BACKEND` | required | The backend address: `host:port`. |
+| `DK_BACKEND` | required | The backend address: `host:port`, or `unix:/absolute/path` for a Unix socket. A Unix socket takes `DK_BACKEND_TLS=off` only. |
 | `DK_PROFILE` | `compat` | `compat` and `pq-required`. See "Profiles". |
 | `DK_CERT`, `DK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. The user with uid 101 must be able to read both. |
 | `DK_LISTEN` | `8443` | The TLS port. It must be above 1024. |
@@ -57,6 +57,7 @@ The variables are the same in every image.
 | `DK_METRICS` | `off` | `on` opens port 9145 with Prometheus metrics. See "Metrics". |
 | `DK_SERVICE` | the container host name | The value of `service` in each access log line. |
 | `DK_CONFIG` | not set | The path of your own native config file. See "Your own config file". |
+| `DK_ACME` | `off` | `on` makes Caddy obtain and renew its certificate with ACME. See "ACME". |
 
 The image runs as uid 101 and gid 101. It needs no root rights and no Linux capability.
 It runs with `--cap-drop ALL`, `--security-opt no-new-privileges`, and a read-only root file system; it writes below `/tmp` only, so give it a `tmpfs` there.
@@ -96,6 +97,31 @@ A backend with no hybrid group fails the connection; this hop has no classical f
 
 The startup self-test does not test this hop. Read the backend's own log, or run `dk-probe` against the backend.
 
+## ACME
+
+`DK_ACME=on` turns on Caddy's built-in ACME client. The image then ignores `DK_CERT` and `DK_KEY`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DK_DOMAIN` | required | The DNS name of the certificate. |
+| `DK_ACME_EMAIL` | required | The contact address for the CA. |
+| `DK_ACME_SERVER` | Let's Encrypt production | The ACME directory URL. For a first test, use the staging URL of your CA. |
+| `DK_ACME_CA_ROOT` | not set | A PEM file with the trust root of the ACME server itself. For a private CA. |
+| `DK_ACME_DIR` | `/acme` | Where Caddy keeps the account key and the certificates. Mount a volume here. |
+| `DK_ACME_HTTP_PORT` | `8080` | The port for the HTTP-01 challenge. The CA connects to port 80 of the domain, so map port 80 of the host to this port. |
+| `DK_ACME_WAIT` | `120` | Seconds that the self-test waits for the first certificate. |
+
+```
+docker run -d -p 443:8443 -p 80:8080 -v caddy-acme:/acme \
+  -e DK_BACKEND=app:8080 -e DK_ACME=on -e DK_DOMAIN=www.example.com -e DK_ACME_EMAIL=you@example.com \
+  dk-caddy:dev
+```
+
+The self-test uses the domain as the server name. It waits until Caddy serves a certificate. With no certificate after `DK_ACME_WAIT` seconds, the container exits with a non-zero code.
+The certificate key is ECDSA P-384. Caddy renews the certificate by itself.
+Keep the volume. Without it, each new container asks the CA for a new certificate, and a public CA limits that rate. The startup output names this limit.
+The project's tests use the Pebble test CA. They do not use a public CA.
+
 ## Reload
 
 `dk-caddy` has no reload. A `SIGHUP` prints one line and changes nothing. Restart the container to read a new certificate.
@@ -132,7 +158,8 @@ Limits of `dk-caddy`:
 - **The `cnsa` profile is not available.** The image exits with a non-zero code and names the reason.
 - **No stream mode.** `DK_MODE=tcp` stops the container before it listens.
 - **No reload.** The admin endpoint is off. A `SIGHUP` prints one line and changes nothing. Restart the container to read a new certificate.
-- **No automatic certificates.** This image turns off Caddy's ACME client (`auto_https off`) and HTTP/3. It serves the certificate that you mount.
+- **Automatic certificates are off by default.** The image serves the certificate that you mount. `DK_ACME=on` turns on Caddy's ACME client; see "ACME". HTTP/3 is off.
+- **With ACME, no self-test runs after a renewal.** A renewal does not change the group list. A policy failure at startup takes `DK_ACME_WAIT` seconds to report, because the image cannot tell it from "no certificate yet".
 
 Limits of every image in this version:
 

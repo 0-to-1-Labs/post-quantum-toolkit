@@ -88,7 +88,8 @@ The Homebrew formula of a release pins the URL and the SHA-256 of each archive.
 - **The signature is classical.** Cosign 3.1.6 signs with ECDSA P-256 and offers ECDSA and RSA only. The signature proves who built the artifact today. It gives no protection against a future quantum computer. The project knows of no fix today.
 - **One channel.** The digest in the release notes and the signature come from the same GitHub workflow. An attacker who controls the GitHub account can replace both. A second, independent channel for the digest does not exist yet.
 - **The identity is the workflow file at a tag.** Verify with the full identity above. A check of the issuer alone accepts a signature from each GitHub repository.
-- **Not tested yet:** the two GitHub workflows have not run. The local rehearsal covers the publish script with one platform and a local key. The first run in GitHub can show errors in the login, the keyless signature, the provenance step, and the Docker Hub copy.
+- **Tested in GitHub (2026-12-04):** a rehearsal of `release-binaries` for `pqtk-probe` and for `pqtk-config`. The checksums, the cosign signature, and the provenance verify from a machine outside GitHub.
+- **Not tested yet:** `release-images` in GitHub, a release from a tag, and `brew install`. The local rehearsal covers the publish script with one platform and a local key. The first image run in GitHub can show errors in the login, the keyless signature, and the Docker Hub copy.
 
 ## Updates
 
@@ -102,3 +103,55 @@ A person merges. CI runs the full handshake tests on each pull request.
 Renovate does not change the old nginx image of the TLS 1.0 tests, the OpenSSH test images, the Rust image, or a runner version.
 
 A weekly job (`retest.yml`) runs the generator tests and the image profile matrix with the current upstream images, with no digest pin. A failure opens an issue.
+
+## Setup, step by step
+
+All `gh` commands run in the repository directory. Each `gh secret set` asks for the value; the value does not go into the shell history.
+
+### Docker Hub
+
+1. Sign in at hub.docker.com. Create an organization (the free plan is enough for public images). Its name is the namespace.
+2. Create the six repositories, each public: `pqtk-nginx`, `pqtk-haproxy`, `pqtk-caddy`, `pqtk-envoy`, and for the rehearsal the same names with `-test` at the end. A push can also create a repository, but then check that it is public.
+3. Create an access token: account settings, "Personal access tokens", scope "Read & Write". Give it an expiry date. An organization access token is better if your plan has it: it can name the repositories.
+4. Set the values:
+
+   ```sh
+   gh variable set DOCKERHUB_NAMESPACE --body <organization>
+   gh secret set DOCKERHUB_USERNAME
+   gh secret set DOCKERHUB_TOKEN
+   ```
+
+5. Start the rehearsal: `gh workflow run release-images.yml -f proxy=nginx -f n=1`.
+
+The token can push to every repository of the user. Use a user that owns nothing else.
+
+### Renovate
+
+1. In the organization settings, open "Developer settings", "GitHub Apps", "New GitHub App".
+2. Give it a name and any homepage URL. Turn the webhook off.
+3. Repository permissions: Contents, Pull requests, Issues, and Workflows, each "Read and write". No other permission.
+4. Choose "Only on this account". Create the app.
+5. On the app page, copy the client ID, and generate a private key. A `.pem` file downloads.
+6. Open "Install App" and install it on this repository only.
+7. Set the values, then delete the `.pem` file:
+
+   ```sh
+   gh variable set RENOVATE_APP_CLIENT_ID --body <client-id>
+   gh secret set RENOVATE_APP_PRIVATE_KEY < <file>.pem
+   ```
+
+8. Test with no pull request: `gh workflow run renovate.yml -f dry_run=true`.
+
+### Homebrew
+
+1. Create a public repository `<owner>/homebrew-pqtk`, with a README so that it has a first commit.
+2. Create a fine-grained personal access token for that one repository: Contents and Pull requests, each "Read and write". Give it an expiry date.
+3. Set the values:
+
+   ```sh
+   gh variable set HOMEBREW_TAP --body <owner>/homebrew-pqtk
+   gh secret set HOMEBREW_TAP_TOKEN
+   ```
+
+A release from a tag then opens a pull request in the tap. A rehearsal does not. After the merge: `brew install <owner>/pqtk/pqtk-probe`.
+

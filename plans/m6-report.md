@@ -33,6 +33,17 @@ The same script passes on a Linux x86_64 runner: CI run 47411452110, job `releas
 
 Differences from the real release: one platform, not two; a local key, not keyless; no transparency log; plain HTTP registries; no GitHub provenance step. Each difference is a place where the first real run can fail.
 
+### In GitHub (2026-12-04)
+
+The repository moved to `0-to-1-Labs/post-quantum-toolkit` and is public. The commit author address is the GitHub no-reply address.
+
+- **Binary rehearsal: pass.** Run 47433219657, `pqtk-probe`, three targets. Checked from a Mac, outside GitHub:
+  `shasum -c SHA256SUMS` passes for the three archives; `cosign verify-blob` (cosign 3.1.6) passes for `SHA256SUMS` and one archive; a wrong identity fails; `gh attestation verify` finds one SLSA provenance statement for the archive; the macOS binary prints `pqtk-probe 0.1.0`.
+  The certificate identity of a rehearsal ends with `@refs/heads/<branch>`. A release ends with `@refs/tags/<tag>`.
+- **Python package rehearsal: pass.** Run 47434009981, `pqtk-config`.
+- **Image rehearsal: not run.** Run 47433128223 stopped in the `plan` job: `not a valid registry namespace: ''`. The variable `DOCKERHUB_NAMESPACE` does not exist yet. The stop is correct (fail closed); no image was built or pushed.
+- GitHub lists a workflow that has only tag and manual triggers after a push changes its file. The first push of a repository did not list it.
+
 ## 3. Spec and plan changes
 
 - `specs/01-pq-proxy-images.md`: new section "Release". IMG-R16 changed (the workflow reads the versions). New: IMG-R29 (test the pushed digest before the tag), IMG-R30 (stop on different digests), IMG-R31 (a manual run reaches the test namespace only). New open question 6 (the second channel for the digest).
@@ -52,15 +63,15 @@ Differences from the real release: one platform, not two; a local key, not keyle
 
 ## 5. What needs the user
 
-Each item publishes something or needs an account.
+State on 2026-12-04, after the user's answers.
 
-1. **A rehearsal run in GitHub** (`workflow_dispatch` of `release-images` and `release-binaries`). It pushes test images to GHCR and Docker Hub, and it writes the repository name to the public Sigstore log.
-2. **Docker Hub**: an organization, a token with push scope, and the three repository settings in `docs/release.md`.
-3. **Visibility**: the repository is private. Homebrew and anonymous `docker pull` need public release files and public packages.
-4. **A tap repository** for Homebrew, and its token.
-5. **A GitHub App for Renovate.**
-6. **The second channel for the digest** (spec 01, open question 6). The plan named the Git tag message. That cannot work: the tag exists before the build.
-7. **New upstream lines**: HAProxy 3.5 and Envoy 1.40 exist. Decide when to move the pins; the tests decide if they pass.
+1. **Rehearsal in GitHub**: approved. The binary and Python parts passed (section 2). The image part waits for item 2.
+2. **Docker Hub**: open. The user makes the organization and the token; `docs/release.md`, "Setup, step by step".
+3. **Visibility**: done. The repository is public.
+4. **A tap repository** for Homebrew, and its token: open; same guide.
+5. **A GitHub App for Renovate**: open; same guide.
+6. **The second channel for the digest** (spec 01, open question 6): open. The plan named the Git tag message. That cannot work: the tag exists before the build.
+7. **New upstream lines** (HAProxy 3.5, Envoy 1.40): the pins stay until the first image rehearsal passes. Then Renovate opens one pull request per line, and the tests decide. This keeps one change per test run, and it tests Renovate with a real update.
 
 ## 6. Review (`crypto-change-review`)
 

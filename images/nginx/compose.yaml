@@ -39,7 +39,7 @@ services:
     image: dk-nginx:dev
     build:
       context: ../..
-      dockerfile: images/nginx/Dockerfile
+      dockerfile: images/Dockerfile
       target: nginx
     environment:
       DK_BACKEND: backend:80

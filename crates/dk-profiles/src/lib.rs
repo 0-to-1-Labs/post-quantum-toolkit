@@ -63,6 +63,44 @@ struct CipherInfo {
     openssl: Option<String>,
 }
 
+/// The spelling of a TLS 1.2 cipher suite in a server config.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum CipherNames {
+    /// OpenSSL names, for example `ECDHE-RSA-AES256-GCM-SHA384`.
+    Openssl,
+    /// IANA names, for example `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`.
+    Iana,
+}
+
+/// What one proxy supports, and how it spells a group.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Server {
+    /// True when the group list takes the OpenSSL `/` tuple separator.
+    #[serde(default)]
+    pub tiers: bool,
+    /// False when no setting changes the TLS 1.3 cipher suites.
+    #[serde(default = "yes")]
+    pub tls13_ciphers: bool,
+    /// The spelling of a TLS 1.2 cipher suite.
+    pub cipher_names: CipherNames,
+    /// Canonical group name to the server's spelling. `None`: the server
+    /// supports every group and uses the canonical spelling.
+    #[serde(default)]
+    pub groups: Option<BTreeMap<String, String>>,
+}
+
+impl Server {
+    /// The server's spelling of a group, or `None` when the server does not support it.
+    pub fn spell<'a>(&'a self, canonical: &'a str) -> Option<&'a str> {
+        match &self.groups {
+            None => Some(canonical),
+            Some(table) => table.get(canonical).map(String::as_str),
+        }
+    }
+}
+
 /// The thresholds for the `interim` certificate strength.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -158,6 +196,8 @@ struct File {
     ciphers: BTreeMap<String, CipherInfo>,
     cert_strength: CertStrengthRules,
     ssh: SshRules,
+    #[serde(default)]
+    servers: BTreeMap<String, Server>,
     profiles: BTreeMap<String, Profile>,
 }
 
@@ -195,6 +235,7 @@ pub struct Profiles {
     ciphers: BTreeMap<String, CipherInfo>,
     cert_strength: CertStrengthRules,
     ssh: SshRules,
+    servers: BTreeMap<String, Server>,
     profiles: BTreeMap<String, Profile>,
     /// Lower-case spelling to canonical name, for every name and alias.
     spellings: BTreeMap<String, String>,
@@ -222,6 +263,7 @@ impl Profiles {
             ciphers: file.ciphers,
             cert_strength: file.cert_strength,
             ssh: file.ssh,
+            servers: file.servers,
             profiles: file.profiles,
             spellings,
         };
@@ -253,6 +295,15 @@ impl Profiles {
                 return Err(ProfileError::Invalid(format!(
                     "cipher {name} is AES-128, CBC, SHA-1, or weaker; no profile permits it"
                 )));
+            }
+        }
+        for (name, server) in &loaded.servers {
+            for group in server.groups.iter().flat_map(BTreeMap::keys) {
+                if !loaded.groups.contains_key(group) {
+                    return Err(ProfileError::Invalid(format!(
+                        "server {name}: {group} is not a canonical group name"
+                    )));
+                }
             }
         }
         for (name, profile) in &loaded.profiles {
@@ -396,6 +447,110 @@ impl Profiles {
         self.profiles
             .get(name)
             .ok_or_else(|| ProfileError::UnknownProfile(name.to_string()))
+    }
+
+    /// One server by name.
+    pub fn server(&self, name: &str) -> Result<&Server, ProfileError> {
+        self.servers.get(name).ok_or_else(|| {
+            let known: Vec<&str> = self.servers.keys().map(String::as_str).collect();
+            ProfileError::Refused(format!(
+                "unknown server: {name}. The servers are: {}",
+                known.join(", ")
+            ))
+        })
+    }
+
+    /// Refuses a profile that the server cannot enforce.
+    fn check_server(&self, profile: &str, server: &str) -> Result<&Server, ProfileError> {
+        let data = self.server(server)?;
+        if !data.tls13_ciphers && !self.profile(profile)?.aes128_waiver {
+            return Err(ProfileError::Refused(format!(
+                "the server {server} cannot limit the TLS 1.3 cipher suites, \
+                 and the profile {profile} permits no AES-128 suite"
+            )));
+        }
+        Ok(data)
+    }
+
+    /// The classical groups in the resolved list of a profile, by canonical name.
+    pub fn classical_groups(
+        &self,
+        profile: &str,
+        fallback: Option<&[String]>,
+    ) -> Result<Vec<String>, ProfileError> {
+        Ok(self
+            .resolved_tiers(profile, fallback)?
+            .into_iter()
+            .flatten()
+            .filter(|g| self.class_of(g) == Some(GroupClass::Classical))
+            .filter_map(|g| self.canonical(&g).map(str::to_string))
+            .collect())
+    }
+
+    /// The group list of a profile in the spelling of one server.
+    ///
+    /// A group that the server does not support is omitted. The first tier
+    /// must keep one group or more. `first_tier` prints that tier only.
+    /// A server with no tuple syntax gets `:` between all groups.
+    pub fn server_groups(
+        &self,
+        profile: &str,
+        server: &str,
+        fallback: Option<&[String]>,
+        first_tier: bool,
+    ) -> Result<String, ProfileError> {
+        let data = self.check_server(profile, server)?;
+        let spell = |group: &str| self.canonical(group).and_then(|c| data.spell(c));
+        // An unknown name goes to `resolved_tiers`, which names it.
+        if let Some(group) = fallback
+            .unwrap_or_default()
+            .iter()
+            .find(|g| self.canonical(g).is_some() && spell(g).is_none())
+        {
+            return Err(ProfileError::Refused(format!(
+                "the server {server} does not support the group {group}"
+            )));
+        }
+        let tiers = self.resolved_tiers(profile, fallback)?;
+        let mut spelled: Vec<String> = Vec::new();
+        for (index, tier) in tiers.iter().enumerate() {
+            let names: Vec<&str> = tier.iter().filter_map(|g| spell(g)).collect();
+            if index == 0 && names.is_empty() {
+                return Err(ProfileError::Refused(format!(
+                    "the server {server} supports no group of the first tier of the profile \
+                     {profile} ({})",
+                    tier.join(", ")
+                )));
+            }
+            if !names.is_empty() {
+                spelled.push(names.join(":"));
+            }
+            if first_tier {
+                break;
+            }
+        }
+        Ok(spelled.join(if data.tiers { "/" } else { ":" }))
+    }
+
+    /// The cipher suites of a profile for one TLS version, in the spelling of one server.
+    pub fn server_ciphers(
+        &self,
+        profile: &str,
+        server: &str,
+        version: &str,
+    ) -> Result<String, ProfileError> {
+        let data = self.check_server(profile, server)?;
+        if data.cipher_names == CipherNames::Openssl {
+            return self.openssl_ciphers(profile, version);
+        }
+        let names: Vec<&str> = self
+            .profile(profile)?
+            .ciphers
+            .iter()
+            .filter(|c| self.ciphers.get(*c).is_some_and(|info| info.tls == version))
+            .map(String::as_str)
+            .collect();
+        Ok(names.join(":"))
     }
 
     /// The profile names in the file.
@@ -720,6 +875,157 @@ mod tests {
         let text = one_profile("", &["[\"H\"]"])
             .replace("hybrid_kex = [\"hy\"]", "hybrid_kex = [\"other\"]");
         assert!(invalid(&text).contains("not in client_kex"));
+    }
+
+    fn groups(profile: &str, server: &str) -> Result<String, ProfileError> {
+        Profiles::embedded()
+            .unwrap()
+            .server_groups(profile, server, None, false)
+    }
+
+    fn refusal(result: Result<String, ProfileError>) -> String {
+        match result {
+            Err(ProfileError::Refused(reason)) => reason,
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_openssl_server_gets_the_same_list_as_the_plain_command() {
+        let p = Profiles::embedded().unwrap();
+        for server in ["nginx", "haproxy"] {
+            for profile in p.profile_names() {
+                assert_eq!(
+                    groups(profile, server).unwrap(),
+                    p.openssl_groups(profile, None).unwrap()
+                );
+            }
+        }
+        assert_eq!(
+            groups("cnsa", "nginx").unwrap(),
+            "MLKEM1024/SecP384r1MLKEM1024"
+        );
+    }
+
+    #[test]
+    fn caddy_and_envoy_get_their_spelling_and_no_group_that_they_do_not_support() {
+        assert_eq!(
+            groups("compat", "caddy").unwrap(),
+            "x25519mlkem768:secp384r1"
+        );
+        assert_eq!(groups("compat", "envoy").unwrap(), "X25519MLKEM768:P-384");
+        assert_eq!(groups("pq-required", "caddy").unwrap(), "x25519mlkem768");
+        assert_eq!(groups("pq-required", "envoy").unwrap(), "X25519MLKEM768");
+    }
+
+    #[test]
+    fn the_first_tier_alone() {
+        let p = Profiles::embedded().unwrap();
+        let first = |profile, server| p.server_groups(profile, server, None, true).unwrap();
+        assert_eq!(first("compat", "nginx"), "X25519MLKEM768:SecP256r1MLKEM768");
+        assert_eq!(first("compat", "envoy"), "X25519MLKEM768");
+        assert_eq!(first("cnsa", "haproxy"), "MLKEM1024");
+    }
+
+    #[test]
+    fn cnsa_is_refused_on_a_server_that_cannot_limit_tls13_ciphers() {
+        let p = Profiles::embedded().unwrap();
+        for server in ["caddy", "envoy"] {
+            let reason = refusal(groups("cnsa", server));
+            assert!(
+                reason.contains("cannot limit the TLS 1.3 cipher suites"),
+                "{reason}"
+            );
+            let reason = refusal(p.server_ciphers("cnsa", server, "1.3"));
+            assert!(
+                reason.contains("cannot limit the TLS 1.3 cipher suites"),
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_first_tier_that_the_server_cannot_serve_is_refused() {
+        // A server with no hybrid group at all.
+        let text = EMBEDDED.replace(
+            "[servers.caddy]\ntls13_ciphers = false",
+            "[servers.old]\ncipher_names = \"openssl\"\ngroups = { secp384r1 = \"secp384r1\" }\n\n\
+             [servers.caddy]\ntls13_ciphers = false",
+        );
+        let p = Profiles::from_toml_str(&text).unwrap();
+        let reason = refusal(p.server_groups("compat", "old", None, false));
+        assert!(
+            reason.contains("supports no group of the first tier"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn a_fallback_group_that_the_server_does_not_support_is_refused() {
+        let p = Profiles::embedded().unwrap();
+        let x448 = ["X448".to_string()];
+        let reason = refusal(p.server_groups("compat", "caddy", Some(&x448), false));
+        assert!(
+            reason.contains("does not support the group X448"),
+            "{reason}"
+        );
+        let p521 = ["secp521r1".to_string()];
+        assert_eq!(
+            p.server_groups("compat", "envoy", Some(&p521), false)
+                .unwrap(),
+            "X25519MLKEM768:P-521"
+        );
+        let bogus = ["bogus".to_string()];
+        assert_eq!(
+            p.server_groups("compat", "caddy", Some(&bogus), false),
+            Err(ProfileError::UnknownGroup("bogus".to_string()))
+        );
+    }
+
+    #[test]
+    fn the_classical_groups_of_a_profile() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(p.classical_groups("compat", None).unwrap(), ["secp384r1"]);
+        let list = ["secp521r1".to_string(), "X25519".to_string()];
+        assert_eq!(
+            p.classical_groups("compat", Some(&list)).unwrap(),
+            ["secp521r1", "X25519"]
+        );
+        assert!(p.classical_groups("compat", Some(&[])).unwrap().is_empty());
+        assert!(p.classical_groups("pq-required", None).unwrap().is_empty());
+        assert!(p.classical_groups("cnsa", None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn server_cipher_names() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(
+            p.server_ciphers("compat", "caddy", "1.2").unwrap(),
+            "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384:\
+             TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256:TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+        );
+        assert_eq!(
+            p.server_ciphers("compat", "envoy", "1.2").unwrap(),
+            p.openssl_ciphers("compat", "1.2").unwrap()
+        );
+        assert_eq!(p.server_ciphers("pq-required", "caddy", "1.2").unwrap(), "");
+    }
+
+    #[test]
+    fn an_unknown_server_and_a_server_with_an_unknown_group_are_refused() {
+        let reason = refusal(groups("compat", "apache"));
+        assert!(reason.contains("unknown server: apache"), "{reason}");
+        let text = EMBEDDED.replace("secp521r1 = \"P-521\" }", "nope = \"nope\" }");
+        assert_ne!(text, EMBEDDED);
+        match Profiles::from_toml_str(&text) {
+            Err(ProfileError::Invalid(reason)) => {
+                assert!(
+                    reason.contains("nope is not a canonical group name"),
+                    "{reason}"
+                );
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

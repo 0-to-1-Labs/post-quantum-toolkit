@@ -23,7 +23,7 @@ from typing import Any, Self
 
 from dk_harness import names
 from dk_harness.openssl import SClientResult, parse_s_client
-from dk_harness.schema import validate_probe_result
+from dk_harness.schema import validate_access_log, validate_probe_result
 from dk_harness.versions import pinned
 
 CERT_DIR = "/certs"
@@ -33,7 +33,7 @@ STRICT_CIPHERS = (
     "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:"
     "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305"
 )
-# The uid of the `nginx` user in the official nginx image. The key file belongs to it.
+# Every proxy image runs as this uid. The key file belongs to it.
 SERVER_UID = 101
 
 _MAKE_CERT = (
@@ -166,6 +166,27 @@ class Container:
             return
         raise TimeoutError(f"{self.name}: no {text!r} in stderr:\n{self.logs()}")
 
+    def access_log(self) -> list[dict[str, Any]]:
+        """The access log: every stdout line is one JSON object that matches the schema."""
+        lines: list[dict[str, Any]] = []
+        for raw in self.stdout().splitlines():
+            if raw.strip():
+                line = json.loads(raw)
+                validate_access_log(line)
+                lines.append(line)
+        return lines
+
+    def log_line_for(self, path: str, timeout: float = 15) -> dict[str, Any]:
+        """Wait for the access log line of one request path."""
+        deadline = time.monotonic() + timeout
+        while True:
+            for entry in self.access_log():
+                if entry.get("path") == path:
+                    return entry
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{self.name}: no access log line for {path}")
+            time.sleep(0.25)
+
     def running(self) -> bool:
         """True while the container runs."""
         out = docker("inspect", "-f", "{{.State.Running}}", self.name).stdout.strip()
@@ -235,11 +256,13 @@ class Harness:
         env: Mapping[str, str] | None = None,
         files: Mapping[str, Path] | None = None,
         certs: bool = True,
+        entrypoint: str | None = None,
     ) -> Container:
         """Create a container on the network, copy files into it, and start it.
 
         ``alias`` is its host name on the network. ``files`` maps a container
         path to a local file; the harness copies it before the start.
+        ``entrypoint`` replaces the image entrypoint; an empty string removes it.
         """
         name = f"{names.PREFIX}t-{self.run_id}-{alias}"
         args = ["create", "--name", name, "--network", self.network, "--network-alias", alias]
@@ -247,6 +270,8 @@ class Harness:
             args += ["-v", f"{self.cert_volume}:{CERT_DIR}:ro"]
         for key, value in (env or {}).items():
             args += ["-e", f"{key}={value}"]
+        if entrypoint is not None:
+            args += ["--entrypoint", entrypoint]
         docker(*args, image, *command)
         container = Container(name=name, alias=alias)
         self._containers.append(container)
@@ -384,6 +409,35 @@ class Harness:
         if tls12:
             extra += ["-tls1_2"]
         return parse_s_client(self._s_client(host, port, extra).stdout)
+
+    def legacy_client(self, host: str, port: int, version: str) -> str:
+        """Offer one old TLS version with an OpenSSL 1.1.1 client. Return its output.
+
+        ``version`` is an ``s_client`` flag: ``-tls1``, ``-tls1_1``, or ``-tls1_2``.
+        The Debian config of that image turns the old versions off; the empty
+        config and security level 0 turn them on again, for this test client only.
+        """
+        return docker(
+            "run", "--rm", "-i", "--network", self.network, "-e", "OPENSSL_CONF=/dev/null",
+            pinned("OPENSSL_111_IMAGE"), "openssl", "s_client", "-connect", f"{host}:{port}",
+            version, "-cipher", "DEFAULT@SECLEVEL=0",
+            check=False,
+        ).stdout  # fmt: skip
+
+    def legacy_server(self, alias: str, port: int = 4433) -> Container:
+        """Start an OpenSSL 1.1.1 server that accepts TLS 1.0 and later: the control case."""
+        container = self.start(
+            pinned("OPENSSL_111_IMAGE"),
+            alias,
+            env={"OPENSSL_CONF": "/dev/null"},
+            command=[
+                "openssl", "s_server", "-accept", str(port), "-www",
+                "-cert", f"{CERT_DIR}/tls.crt", "-key", f"{CERT_DIR}/tls.key",
+                "-cipher", "DEFAULT@SECLEVEL=0",
+            ],
+        )  # fmt: skip
+        self.wait_tls(alias, port)
+        return container
 
     def probe(self, *args: str, timeout: float = 60, certs: bool = False) -> ProbeRun:
         """Run the probe CLI in a container on the network.

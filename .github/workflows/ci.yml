@@ -40,12 +40,12 @@ jobs:
       - name: mypy
         run: uv run mypy
       - name: shellcheck
-        run: shellcheck images/nginx/entrypoint.sh tools/cargo.sh tools/smoke.sh
+        run: shellcheck -x images/*/entrypoint.sh images/_shared/dk-lib.sh tools/*.sh
       - name: hadolint
         run: >
           docker run --rm -i
           hadolint/hadolint@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
-          < images/nginx/Dockerfile
+          < images/Dockerfile
       - name: hadolint (pqcscan)
         run: >
           docker run --rm -i
@@ -66,8 +66,9 @@ jobs:
           uv sync --locked
           uv run pytest tests/unit
 
-  # The handshake tests, on both Linux architectures (PRB-R8). Each runner
-  # builds the static musl probe and the image for its own architecture.
+  # The handshake tests and the profile matrix of every image, on both Linux
+  # architectures (PRB-R8, IMG-R8). Each runner builds the static musl probe
+  # and the images for its own architecture. No emulation.
   e2e:
     strategy:
       fail-fast: false

@@ -38,12 +38,12 @@ def _build(dockerfile: str, context: str, tag: str, *extra: str) -> str:
 
 @pytest.fixture(scope="session")
 def probe_image() -> str:
-    return _build("images/nginx/Dockerfile", ".", names.PROBE_IMAGE, "--target", "probe")
+    return _build("images/Dockerfile", ".", names.PROBE_IMAGE, "--target", "probe")
 
 
 @pytest.fixture(scope="session")
 def nginx_image(probe_image: str) -> str:
-    return _build("images/nginx/Dockerfile", ".", names.NGINX_IMAGE, "--target", "nginx")
+    return _build("images/Dockerfile", ".", names.NGINX_IMAGE, "--target", "nginx")
 
 
 @pytest.fixture(scope="session")

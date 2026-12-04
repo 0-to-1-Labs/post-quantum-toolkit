@@ -15,6 +15,8 @@ use dk_profiles::names::PROBE_BIN;
 const EXIT_POLICY: u8 = 1;
 const EXIT_CONNECTION: u8 = 2;
 const EXIT_USAGE: u8 = 64;
+/// `profile` with no `--server` prints OpenSSL syntax: the lists of this server.
+const DEFAULT_SERVER: &str = "nginx";
 
 #[derive(Parser)]
 #[command(name = PROBE_BIN, version, about = "Prove the negotiated TLS group of an endpoint.")]
@@ -77,8 +79,14 @@ enum Command {
         /// The profile name.
         name: String,
         /// The output syntax.
-        #[arg(long, value_enum, default_value_t = Syntax::Openssl)]
+        #[arg(long, value_enum, default_value_t = Syntax::Groups)]
         syntax: Syntax,
+        /// Print the lists for this server, in its spelling: nginx, haproxy, caddy, or envoy.
+        #[arg(long, value_name = "NAME")]
+        server: Option<String>,
+        /// Print the first tier of the group list only.
+        #[arg(long)]
+        first_tier: bool,
         /// Replace the classical fallback list. Groups separated by `:`. Empty removes the list.
         #[arg(long, value_name = "LIST")]
         fallback_groups: Option<String>,
@@ -138,12 +146,19 @@ enum RequireCert {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Syntax {
-    /// OpenSSL 3.5 group list: `:` between groups, `/` between tiers.
-    Openssl,
-    /// OpenSSL TLS 1.3 cipher suite list (`Ciphersuites`).
-    OpensslCiphersuites,
-    /// OpenSSL TLS 1.2 cipher string. Empty for a profile that needs TLS 1.3.
-    OpensslCiphers,
+    /// The group list. OpenSSL 3.5 syntax: `:` between groups, `/` between tiers.
+    #[value(alias = "openssl")]
+    Groups,
+    /// The TLS 1.3 cipher suite list (OpenSSL `Ciphersuites`).
+    #[value(alias = "openssl-ciphersuites")]
+    CiphersTls13,
+    /// The TLS 1.2 cipher list. Empty for a profile that needs TLS 1.3.
+    #[value(alias = "openssl-ciphers")]
+    CiphersTls12,
+    /// The minimum TLS version of the profile: `1.2` or `1.3`.
+    MinTls,
+    /// The classical groups in the list, by canonical name. Empty when there is none.
+    Classical,
 }
 
 fn usage(message: impl std::fmt::Display) -> ExitCode {
@@ -214,6 +229,7 @@ fn print_tls_text(result: &TlsResult) {
         show(&result.cert_key_algorithm),
         show(&result.cert_key_class)
     );
+    println!("cert_key_bits: {}", show(&result.cert_key_bits));
     println!("cert_strength: {}", show(&result.cert_strength));
     if let Some(error) = &result.error {
         println!("error: {error}");
@@ -407,6 +423,8 @@ fn run() -> ExitCode {
         Command::Profile {
             name,
             syntax,
+            server,
+            first_tier,
             fallback_groups,
         } => {
             let fallback: Option<Vec<String>> = fallback_groups.map(|list| {
@@ -415,13 +433,26 @@ fn run() -> ExitCode {
                     .map(str::to_string)
                     .collect()
             });
+            // With no server name the lists are in OpenSSL syntax, as for nginx.
+            let server = server.as_deref().unwrap_or(DEFAULT_SERVER);
             let rendered = match syntax {
-                Syntax::Openssl => profiles.openssl_groups(&name, fallback.as_deref()),
-                _ if fallback.is_some() => {
-                    return usage("--fallback-groups goes with --syntax openssl only");
+                Syntax::Groups => {
+                    profiles.server_groups(&name, server, fallback.as_deref(), first_tier)
                 }
-                Syntax::OpensslCiphersuites => profiles.openssl_ciphers(&name, "1.3"),
-                Syntax::OpensslCiphers => profiles.openssl_ciphers(&name, "1.2"),
+                Syntax::Classical if !first_tier => profiles
+                    .server_groups(&name, server, fallback.as_deref(), false)
+                    .and_then(|_| profiles.classical_groups(&name, fallback.as_deref()))
+                    .map(|groups| groups.join(":")),
+                _ if fallback.is_some() || first_tier => {
+                    return usage(
+                        "--fallback-groups goes with --syntax groups or classical only; \
+                         --first-tier goes with --syntax groups only",
+                    );
+                }
+                Syntax::MinTls => profiles.profile(&name).map(|p| p.min_tls.clone()),
+                Syntax::Classical => unreachable!("the arm above takes every other case"),
+                Syntax::CiphersTls13 => profiles.server_ciphers(&name, server, "1.3"),
+                Syntax::CiphersTls12 => profiles.server_ciphers(&name, server, "1.2"),
             };
             match rendered {
                 Ok(list) => {

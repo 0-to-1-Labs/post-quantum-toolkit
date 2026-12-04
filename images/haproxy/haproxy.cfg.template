@@ -1,0 +1,68 @@
+# Rendered by dk-entrypoint from the profile "${DK_PROFILE}". Do not edit the rendered file.
+# A line `@tag ...` and a block `@begin tag` to `@end tag` stay only when the feature is on.
+
+global
+    # Stdout carries the JSON access log only. Connection errors go to stderr.
+    log stdout format raw profile dk_access local0 info
+    log stderr format raw profile dk_errors local0 info
+
+    # TLS 1.0 and 1.1 are off in every profile.
+@tls12     ssl-default-bind-options ssl-min-ver TLSv1.2
+@tls13only     ssl-default-bind-options ssl-min-ver TLSv1.3
+    # The group list comes from profiles.toml. The "/" separates the tiers.
+    # With ":" only, a client that sends a classical key share gets a
+    # classical handshake.
+    ssl-default-bind-curves ${DK_GROUPS}
+    # The cipher suites come from the profile also: one list for TLS 1.3, one for TLS 1.2.
+    ssl-default-bind-ciphersuites ${DK_CIPHERSUITES}
+@tls12     ssl-default-bind-ciphers ${DK_CIPHERS}
+
+log-profile dk_access
+    on error drop
+
+log-profile dk_errors
+    on any drop
+    on error format "%ci:%cp %ft: %[fc_err_str] (status %ST)"
+
+crt-store dk
+    load crt "${DK_CERT}" key "${DK_KEY}" alias "main"
+
+defaults
+    log global
+    timeout connect 5s
+    timeout client 60s
+    timeout server 60s
+    # A connection that sends no data is not an error line (a port check, for example).
+    option dontlognull
+@tcp     timeout tunnel 1h
+
+frontend dk_tls
+    mode ${DK_MODE}
+    bind :${DK_LISTEN} ssl crt "@dk/main"
+@begin http
+    # One JSON object per request. `tls_group` is the negotiated group, in
+    # HAProxy spelling (upper case). The line has no query string and no header value.
+    http-request set-var(txn.dk_path) path
+    log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"${DK_SERVICE}","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","method":"%HM","path":"%[var(txn.dk_path),json(utf8s)]","status":%ST}'
+    option forwardfor
+    http-request set-header X-Forwarded-Proto https
+@end http
+@tcp     log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"${DK_SERVICE}","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc"}'
+    default_backend dk_backend
+
+backend dk_backend
+    mode ${DK_MODE}
+@bplain     server backend ${DK_BACKEND}
+    # The backend hop: TLS 1.3 and the first tier of the profile only.
+@bnoverify     server backend ${DK_BACKEND} ssl ssl-min-ver TLSv1.3 curves ${DK_BACKEND_GROUPS} sni str(${DK_BACKEND_HOST}) verify none
+@bverify     server backend ${DK_BACKEND} ssl ssl-min-ver TLSv1.3 curves ${DK_BACKEND_GROUPS} sni str(${DK_BACKEND_HOST}) verify required ca-file ${DK_BACKEND_CA} verifyhost ${DK_BACKEND_HOST}
+@begin metrics
+
+# Prometheus text format, from the built-in exporter. Plain HTTP.
+frontend dk_metrics
+    mode http
+    bind :${METRICS_PORT}
+    no log
+    http-request use-service prometheus-exporter if { path /metrics }
+    http-request deny deny_status 404
+@end metrics

@@ -196,7 +196,7 @@ dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--json] [commo
 dk-probe ssh <host:port> [--json] [--timeout SECONDS]
 dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check [--openssl PATH]] [--allow-aes128-tls13] [--require-cert interim|pq] [common options]
 common options: [--sni NAME] [--verify-cert [--ca-file PATH]] [--timeout SECONDS] [--starttls none]
-dk-probe profile <name> [--syntax openssl|openssl-ciphersuites|openssl-ciphers] [--fallback-groups LIST]
+dk-probe profile <name> [--server nginx|haproxy|caddy|envoy] [--syntax groups|ciphers-tls13|ciphers-tls12|min-tls|classical] [--first-tier] [--fallback-groups LIST]
 ```
 
 `check` runs the handshakes a profile needs and compares the results with the profile.
@@ -281,6 +281,11 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert interim|pq` fails on a weaker certificate. Without the flag, `check` reports a `weak` certificate as a finding.
 - **PRB-R20** `check` fails for a profile with `exclusive = true` when the server completes a handshake with a hybrid or PQ group, or with a cipher suite, that is not in the profile. (Added 2026-12-03.)
 - **PRB-R19** `dk-probe profile <name>` prints the group list of the profile in OpenSSL syntax, with `/` between tiers. `--fallback-groups` changes the fallback tier only. The command refuses a fallback group that is not a known classical group.
+  `--server <name>` prints each list in the spelling of that server, from the `[servers]` table in `profiles.toml`. It omits a group that the server does not support. A server with no tuple syntax gets `:` between all groups.
+  With `--server`, the command exits with code 64 and prints the reason in three cases: the server supports no group of the first tier; the fallback override names a group that the server does not support; the server cannot limit the TLS 1.3 cipher suites and the profile has `aes128_waiver = false`.
+  `--first-tier` prints the first tier only. The images use it for the backend hop.
+  `--syntax min-tls` prints the minimum TLS version of the profile. `--syntax classical` prints the classical groups in the list, by canonical name; the images use it for the fallback limit line.
+  The syntax names `openssl`, `openssl-ciphersuites`, and `openssl-ciphers` stay as aliases of `groups`, `ciphers-tls13`, and `ciphers-tls12`.
 
 ## Security requirements
 

@@ -1,8 +1,9 @@
 # Rendered by dk-entrypoint from the profile "${DK_PROFILE}". Do not edit the rendered file.
-# One `server` block only: nginx behavior for `ssl_ecdh_curve` in a second block is not verified.
+# One TLS `server` block only: nginx behavior for `ssl_ecdh_curve` in a second block is not verified.
+# A line `@tag ...` and a block `@begin tag` to `@end tag` stay only when the feature is on.
 
 worker_processes auto;
-pid /tmp/dk/nginx.pid;
+pid ${RUN_DIR}/nginx.pid;
 error_log /dev/stderr warn;
 
 events {
@@ -11,19 +12,20 @@ events {
 
 http {
     server_tokens off;
-    client_body_temp_path /tmp/dk/client_body;
-    proxy_temp_path /tmp/dk/proxy;
-    fastcgi_temp_path /tmp/dk/fastcgi;
-    uwsgi_temp_path /tmp/dk/uwsgi;
-    scgi_temp_path /tmp/dk/scgi;
+    access_log off;
+    client_body_temp_path ${RUN_DIR}/client_body;
+    proxy_temp_path ${RUN_DIR}/proxy;
+    fastcgi_temp_path ${RUN_DIR}/fastcgi;
+    uwsgi_temp_path ${RUN_DIR}/uwsgi;
+    scgi_temp_path ${RUN_DIR}/scgi;
 
+@begin http
     # One JSON object per request. `tls_group` is the negotiated group, in nginx spelling.
     # The line has no query string and no header value.
     log_format dk_json escape=json
-        '{"time":"$time_iso8601","service":"$hostname","client_addr":"$remote_addr",'
+        '{"time":"$time_iso8601","service":"${DK_SERVICE}","client_addr":"$remote_addr",'
         '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
         '"method":"$request_method","path":"$uri","status":$status}';
-    access_log /dev/stdout dk_json;
 
     upstream dk_backend {
         server ${DK_BACKEND};
@@ -31,25 +33,40 @@ http {
 
     server {
         listen ${DK_LISTEN} ssl;
+        access_log /dev/stdout dk_json;
 
         ssl_certificate ${DK_CERT};
         ssl_certificate_key ${DK_KEY};
 
         # TLS 1.0 and 1.1 are off in every profile.
-        ssl_protocols TLSv1.2 TLSv1.3;
+@tls12         ssl_protocols TLSv1.2 TLSv1.3;
+@tls13only         ssl_protocols TLSv1.3;
 
-        # The group list comes from profiles.toml. The "/" separates the hybrid tier
-        # from the classical fallback tier. With ":" only, a client that sends a
-        # classical key share gets a classical handshake.
+        # The group list comes from profiles.toml. The "/" separates the tiers.
+        # With ":" only, a client that sends a classical key share gets a
+        # classical handshake.
         ssl_ecdh_curve ${DK_GROUPS};
         # The cipher suites come from the profile also. TLS 1.3 needs
         # `Ciphersuites`; `ssl_ciphers` covers TLS 1.2 only.
         ssl_conf_command Ciphersuites ${DK_CIPHERSUITES};
-        ssl_ciphers ${DK_CIPHERS};
+@tls12         ssl_ciphers ${DK_CIPHERS};
         ssl_prefer_server_ciphers on;
 
         location / {
-            proxy_pass http://dk_backend;
+@bplain             proxy_pass http://dk_backend;
+@begin btls
+            # The backend hop: TLS 1.3 and the first tier of the profile only.
+            proxy_pass https://dk_backend;
+            proxy_ssl_protocols TLSv1.3;
+            proxy_ssl_conf_command Groups ${DK_BACKEND_GROUPS};
+            proxy_ssl_server_name on;
+            proxy_ssl_name ${DK_BACKEND_HOST};
+@end btls
+@begin bverify
+            proxy_ssl_verify on;
+            proxy_ssl_verify_depth 4;
+            proxy_ssl_trusted_certificate ${DK_BACKEND_CA};
+@end bverify
             proxy_http_version 1.1;
             proxy_set_header Connection "";
             proxy_set_header Host $host;
@@ -57,4 +74,60 @@ http {
             proxy_set_header X-Forwarded-Proto https;
         }
     }
+@end http
+@begin metrics
+
+    # Prometheus text format, from the stub_status variables. Plain HTTP.
+    server {
+        listen ${METRICS_PORT};
+        location = /metrics {
+            default_type text/plain;
+            return 200 '# TYPE dk_nginx_connections_active gauge\ndk_nginx_connections_active $connections_active\n# TYPE dk_nginx_connections_reading gauge\ndk_nginx_connections_reading $connections_reading\n# TYPE dk_nginx_connections_writing gauge\ndk_nginx_connections_writing $connections_writing\n# TYPE dk_nginx_connections_waiting gauge\ndk_nginx_connections_waiting $connections_waiting\n';
+        }
+        location / {
+            return 404;
+        }
+    }
+@end metrics
 }
+@begin tcp
+
+# Stream mode: nginx ends TLS and passes the byte stream to the backend.
+stream {
+    log_format dk_json escape=json
+        '{"time":"$time_iso8601","service":"${DK_SERVICE}","client_addr":"$remote_addr",'
+        '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher"}';
+
+    upstream dk_backend {
+        server ${DK_BACKEND};
+    }
+
+    server {
+        listen ${DK_LISTEN} ssl;
+        access_log /dev/stdout dk_json;
+
+        ssl_certificate ${DK_CERT};
+        ssl_certificate_key ${DK_KEY};
+@tls12         ssl_protocols TLSv1.2 TLSv1.3;
+@tls13only         ssl_protocols TLSv1.3;
+        ssl_ecdh_curve ${DK_GROUPS};
+        ssl_conf_command Ciphersuites ${DK_CIPHERSUITES};
+@tls12         ssl_ciphers ${DK_CIPHERS};
+        ssl_prefer_server_ciphers on;
+
+        proxy_pass dk_backend;
+@begin btls
+        proxy_ssl on;
+        proxy_ssl_protocols TLSv1.3;
+        proxy_ssl_conf_command Groups ${DK_BACKEND_GROUPS};
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${DK_BACKEND_HOST};
+@end btls
+@begin bverify
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 4;
+        proxy_ssl_trusted_certificate ${DK_BACKEND_CA};
+@end bverify
+    }
+}
+@end tcp

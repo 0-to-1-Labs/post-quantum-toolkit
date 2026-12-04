@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
-from dk_harness import Harness, names
+from dk_harness import Container, Harness, images, names
 from dk_harness.harness import docker
-from dk_harness.versions import REPO_ROOT
+from dk_harness.images import ImageSpec
+from dk_harness.versions import REPO_ROOT, pinned
 
 SKIP_BUILD = names.ENV_PREFIX + "SKIP_BUILD"
 
@@ -26,11 +27,12 @@ def harness() -> Iterator[Harness]:
         yield active
 
 
-def _build(target: str, tag: str) -> str:
+def _build(target: str, tag: str, *build_args: str) -> str:
     if os.environ.get(SKIP_BUILD) != "1":
+        extra = [part for arg in build_args for part in ("--build-arg", arg)]
         docker(
-            "build", "-q", "-f", str(REPO_ROOT / "images" / "nginx" / "Dockerfile"),
-            "--target", target, "-t", tag, str(REPO_ROOT),
+            "build", "-q", "-f", str(REPO_ROOT / "images" / "Dockerfile"),
+            "--target", target, *extra, "-t", tag, str(REPO_ROOT),
             timeout=1800,
         )  # fmt: skip
     return tag
@@ -43,6 +45,26 @@ def probe_image() -> str:
 
 
 @pytest.fixture(scope="session")
-def nginx_image(probe_image: str) -> str:
+def nginx_image(build_image: Callable[[ImageSpec], str]) -> str:
     """Build the dk-nginx image."""
-    return _build("nginx", os.environ.get(names.ENV_PREFIX + "NGINX_IMAGE", names.NGINX_IMAGE))
+    return build_image(images.NGINX)
+
+
+@pytest.fixture(scope="session")
+def build_image(probe_image: str) -> Callable[[ImageSpec], str]:
+    """Build one proxy image on demand, once per test session. Return its tag."""
+    built: dict[str, str] = {}
+
+    def build(spec: ImageSpec) -> str:
+        if spec.id not in built:
+            base = f"{spec.build_arg}={pinned(spec.base_pin)}"
+            built[spec.id] = _build(spec.proxy, spec.tag, base)
+        return built[spec.id]
+
+    return build
+
+
+@pytest.fixture(scope="module")
+def backend(harness: Harness) -> Iterator[Container]:
+    """The sample HTTP backend: the official nginx image with its default page."""
+    yield harness.start(pinned("NGINX_IMAGE"), "backend", certs=False)

@@ -42,6 +42,33 @@ TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 = { tls = "1.2", openssl = "ECDHE-RSA-AES2
 TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 = { tls = "1.2", openssl = "ECDHE-ECDSA-CHACHA20-POLY1305" }
 TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 = { tls = "1.2", openssl = "ECDHE-RSA-CHACHA20-POLY1305" }
 
+# Servers: how each proxy spells a group, and what it can enforce.
+#   tiers:         true when the group list takes the OpenSSL `/` tuple separator.
+#   tls13_ciphers: false when no setting changes the TLS 1.3 cipher suites.
+#   cipher_names:  the spelling of a TLS 1.2 suite: "openssl" or "iana".
+#   groups:        canonical name = the server's spelling. A group with no
+#                  entry is not supported. No table: every group, canonical spelling.
+# Source: tests on the official images (specs/00-context.md sections 4.2 and
+# 4.2.4): nginx 1.31.10, HAProxy 3.3.19 and 3.4.9, Caddy 2.11.9, Envoy 1.39.6.
+[servers.nginx]
+tiers = true
+cipher_names = "openssl"
+
+[servers.haproxy]
+tiers = true
+cipher_names = "openssl"
+
+[servers.caddy]
+tls13_ciphers = false
+cipher_names = "iana"
+groups = { X25519MLKEM768 = "x25519mlkem768", X25519 = "x25519", secp256r1 = "secp256r1", secp384r1 = "secp384r1", secp521r1 = "secp521r1" }
+
+# Envoy completes a handshake with `MLKEM1024` (tested 2026-12-04).
+[servers.envoy]
+tls13_ciphers = false
+cipher_names = "openssl"
+groups = { X25519MLKEM768 = "X25519MLKEM768", MLKEM1024 = "MLKEM1024", X25519 = "X25519", secp256r1 = "P-256", secp384r1 = "P-384", secp521r1 = "P-521" }
+
 # Certificate strength (probe field `cert_strength`). The value is the weaker
 # of the leaf key and the signature on the leaf.
 #   pq:      ML-DSA or SLH-DSA. The probe decides this from the algorithm class.
@@ -120,9 +147,9 @@ name = "hybrid"
 groups = ["X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"]
 
 # The `cnsa` profile makes no compliance claim (specs/00-context.md section 6).
-# OPEN DECISION: the CNSA 2.0 TLS draft accepts `MLKEM1024` only (section 6.1).
-# This order is the one in section 6 today. No tool builds or checks `cnsa`
-# before the user decides.
+# Decision (user, 2026-12-04): `MLKEM1024` is first, in its own tier. The
+# CNSA 2.0 TLS draft accepts `MLKEM1024` only (section 6.1). The hybrid
+# `SecP384r1MLKEM1024` is the second tier, for a client with no pure ML-KEM.
 # `exclusive`: a server must refuse every group that is not in the profile.
 [profiles.cnsa]
 min_tls = "1.3"
@@ -134,4 +161,8 @@ note = "The cnsa profile is a best effort. A pass is not a CNSA 2.0 compliance c
 
 [[profiles.cnsa.tiers]]
 name = "pq"
-groups = ["SecP384r1MLKEM1024", "MLKEM1024"]
+groups = ["MLKEM1024"]
+
+[[profiles.cnsa.tiers]]
+name = "hybrid"
+groups = ["SecP384r1MLKEM1024"]

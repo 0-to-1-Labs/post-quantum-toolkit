@@ -57,7 +57,7 @@ Rebuild a proxy from source only if a later decision selects a different TLS lib
 | `dk-nginx` | Full list | Full list | Yes | Yes |
 | `dk-haproxy` | Full list | Full list | Yes | Yes, in upper case |
 | `dk-caddy` | `X25519MLKEM768` + fallback | `X25519MLKEM768` only | No. The image exits non-zero. | No. Upstream gap. |
-| `dk-envoy` | `X25519MLKEM768` + fallback | `X25519MLKEM768` only | No in version 1. The image exits non-zero. | Yes, with BoringSSL names (`P-384`) |
+| `dk-envoy` | `X25519MLKEM768` + fallback | `X25519MLKEM768` only | No. The image exits non-zero. Envoy completes a handshake with `MLKEM1024` (tested 2026-12-04), but it cannot limit the TLS 1.3 cipher suites. | Yes, with BoringSSL names (`P-384`) |
 
 Cipher policy (tested 2026-12-03): `dk-nginx` and `dk-haproxy` refuse AES-128 in TLS 1.3 and TLS 1.2.
 `dk-caddy` and `dk-envoy` refuse AES-128 in TLS 1.2 only. In TLS 1.3 they accept `TLS_AES_128_GCM_SHA256`, and no setting changes that.
@@ -82,16 +82,26 @@ Environment variables, the same for every image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DK_BACKEND` | required | Upstream address, `host:port` or `unix:/path`. |
+| `DK_BACKEND` | required | Upstream address, `host:port`. (A `unix:` path is not in version 1; see open question 4.) |
 | `DK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. Protects the proxy-to-backend hop. |
+| `DK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | PEM file with the trust roots for `DK_BACKEND_TLS=verify`. |
 | `DK_PROFILE` | `compat` | `compat`, `pq-required`, or `cnsa`. See `00-context.md` section 6. |
 | `DK_CERT`, `DK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. |
 | `DK_LISTEN` | `8443` | TLS listen port. |
 | `DK_SELFTEST` | `on` | Run the startup self-test. |
-| `DK_METRICS` | `off` | Expose Prometheus metrics on port 9145. |
+| `DK_METRICS` | `off` | Expose Prometheus metrics on port 9145, path `/metrics`, plain HTTP. |
+| `DK_MODE` | `http` | `http` or `tcp`. `tcp` ends TLS and passes the byte stream to the backend (IMG-R17). `dk-caddy` and `dk-envoy` refuse `tcp`. |
+| `DK_SERVICE` | the container host name | The value of the `service` field in each access log line. |
+| `DK_CONFIG` | not set | Path of a full native config file that the user mounted. The image does not render a config. The self-test still runs (IMG-R26). |
 | `DK_FALLBACK_GROUPS` | from profile | Override the classical fallback list. Groups separated by `:`. An empty value removes the fallback. The value cannot change the hybrid tier. |
 
-A user can also mount a full native config file. The self-test still runs against it.
+A user can also mount a full native config file and name it in `DK_CONFIG`. The self-test still runs against it, on `DK_LISTEN`, with `DK_PROFILE`.
+With `DK_CONFIG`, the image ignores the variables that only change the rendered config (`DK_BACKEND`, `DK_BACKEND_TLS`, `DK_MODE`, `DK_METRICS`, `DK_FALLBACK_GROUPS`), and it says so.
+
+Every image runs as uid 101 and gid 101. The key file must be readable by that user. One rule for all images keeps one mount correct for all four.
+
+One shell library, `images/_shared/dk-lib.sh`, holds the startup sequence for all images. Each image adds its template and four small functions (check, start, version, TLS library version).
+A template line that begins with `@http `, `@tcp `, `@metrics `, `@btls `, `@bverify `, or `@bplain ` stays only when that feature is on.
 
 ### Startup sequence
 
@@ -103,7 +113,21 @@ A user can also mount a full native config file. The self-test still runs agains
 4. Run `dk-probe check 127.0.0.1:$DK_LISTEN --profile $DK_PROFILE`.
 5. If the check fails, print the reason, stop the proxy, and exit non-zero.
 6. Print one line: the proxy version, the TLS library version, the profile, the negotiated group, and the cipher suite.
+   `dk-caddy` names the Go version as its TLS library. `dk-envoy` prints `BoringSSL` with no version, because Envoy does not print one.
 7. Print one line per active limit. Under `compat`: "classical fallback is ON: old clients connect with no PQ protection". On `dk-caddy` and `dk-envoy`: the AES-128 limit. For a certificate with `cert_strength: weak`: the key type and a pointer to the docs.
+
+### Reload
+
+`SIGHUP` to the container reloads the proxy config and the certificate files, on `dk-nginx` (`nginx -s reload` behavior) and `dk-haproxy` (master-worker reload).
+The image does not render the config again. After the reload it runs the self-test again. If that self-test fails, the image stops the proxy and exits non-zero.
+`dk-caddy` and `dk-envoy` have no reload in version 1: a `SIGHUP` prints one line and changes nothing. Restart the container.
+
+### Metrics
+
+`DK_METRICS=on` opens port 9145 with plain HTTP. `GET /metrics` returns the Prometheus text format; every other path is refused.
+`dk-haproxy` uses the built-in Prometheus exporter. `dk-envoy` passes `/metrics` to the admin interface path `/stats/prometheus`; the admin interface itself listens on a Unix socket only. `dk-caddy` uses the `metrics` handler.
+`dk-nginx` prints four connection gauges from the `stub_status` variables. The official nginx image has no Prometheus module; this is the limit.
+The port has no TLS and no login. Publish it on a private network only. The README says so.
 
 ### Logging
 
@@ -112,12 +136,18 @@ The field names are the same for every image. Spec 06 reads this format.
 Stdout carries access log lines only. Status lines, limit lines, and errors go to stderr.
 A line can also carry `time`, `method`, `path`, and `status`. It never carries a query string or a header value.
 The value of `tls_group` is the proxy's own spelling (`secp384r1`, `SECP384R1`, `P-384`). `profiles.toml` holds the alias table. Readers map the value to the canonical name.
+The value of `tls_version` is the proxy's own spelling also: `TLSv1.3` (nginx, HAProxy, Envoy) or `tls1.3` (Caddy). Readers map it. (Tested 2026-12-04.)
+`schemas/access-log.v1.json` is the JSON Schema of the line. In `tcp` mode the line has no `method`, `path`, or `status`.
+`dk-haproxy` writes a failed handshake and a malformed request to stderr as a text line. They are not access log objects. `dk-nginx`, `dk-caddy`, and `dk-envoy` do not log a failed handshake.
 `dk-caddy` cannot fill `tls_group` until Caddy exposes the negotiated group. Its log line carries `"tls_group": null`.
 
 ### Backend hop
 
 `DK_BACKEND_TLS=off` sends plain traffic to the backend. That is safe only on a private link, such as a shared network namespace.
 The README states this limit. For a remote backend, the image offers the same hybrid groups to the backend when `DK_BACKEND_TLS` is `on` or `verify`.
+The proxy offers the first tier of the profile only, and TLS 1.3 only. A backend with no group of that tier fails the connection; there is no classical fallback on this hop.
+`on` encrypts and accepts every certificate. It does not stop an active attacker. `verify` checks the chain against `DK_BACKEND_CA` and the name against the host part of `DK_BACKEND`.
+The startup self-test does not test the backend hop. The proof is the backend's own log or a probe run against the backend.
 
 ## Requirements
 
@@ -127,17 +157,17 @@ The README states this limit. For a remote backend, the image offers the same hy
 - **IMG-R4** The startup self-test runs by default and exits non-zero on failure.
 - **IMG-R5** Each access log line records the negotiated group by name. Exception: `dk-caddy`, until the upstream gap in `upstream-gaps.md` (UG-1) closes. Its README states this limit.
 - **IMG-R6** All images accept the same environment variables with the same meaning.
-- **IMG-R7** The image runs as a non-root user and binds a port above 1024.
+- **IMG-R7** The image runs as a non-root user (uid 101 in every image) and binds a port above 1024.
 - **IMG-R8** The image supports `linux/amd64` and `linux/arm64`.
 - **IMG-R9** Base images are pinned by digest. Source tarballs are verified by signature or checksum.
 - **IMG-R10** Release images are signed with cosign and carry an SBOM and build provenance, in each registry (GHCR and Docker Hub).
 - **IMG-R11** A scheduled job detects a new upstream proxy or TLS library release and opens a rebuild pull request within 24 hours.
 - **IMG-R12** A critical upstream security fix produces a new image within 48 hours.
-- **IMG-R13** The image supports a config reload without dropped connections, where the proxy supports it.
+- **IMG-R13** The image supports a config reload without dropped connections, where the proxy supports it: `SIGHUP` on `dk-nginx` and `dk-haproxy`. The self-test runs again after the reload and fails closed.
 - **IMG-R14** Each image ships a Compose example that puts it in front of a sample HTTP backend.
 - **IMG-R15** The README states the limits from `00-context.md` section 7.
 - **IMG-R16** Tags are `<proxy-version>-<tls-lib-version>-dk<n>`. No mutable `latest` tag for production use.
-- **IMG-R17** The image supports TCP pass-through with TLS termination (stream mode) for non-HTTP backends, at least in nginx and HAProxy.
+- **IMG-R17** The image supports TCP pass-through with TLS termination (stream mode, `DK_MODE=tcp`) for non-HTTP backends, in `dk-nginx` and `dk-haproxy`. `dk-caddy` and `dk-envoy` refuse `DK_MODE=tcp` before they listen.
 - **IMG-R18** Under `compat`, a client that offers a hybrid group and sends a key share for a classical group only still negotiates the hybrid group.
 - **IMG-R19** An image that cannot apply the selected profile (for example, `cnsa` on `dk-caddy`) exits non-zero before it listens, and names the reason.
 - **IMG-R20** A FIPS variant exists for `dk-nginx` and `dk-haproxy`. Its tag carries the suffix `-fips`. Its startup line names the module and whether the module runs in FIPS mode. It passes the same handshake tests as the standard image, with one permitted difference: where the module cannot offer `X25519MLKEM768` in FIPS mode, the variant negotiates `SecP256r1MLKEM768` with a client that offers it.
@@ -145,7 +175,8 @@ The README states this limit. For a remote backend, the image offers the same hy
 - **IMG-R22** Each image applies the profile's cipher list. `dk-nginx` and `dk-haproxy` refuse a client that offers only AES-128 suites, in TLS 1.3 and TLS 1.2. `dk-caddy` and `dk-envoy` refuse it in TLS 1.2 and state the TLS 1.3 limit at startup and in the README.
 - **IMG-R23** The startup output names each active limit in plain words: classical fallback under `compat`, the AES-128 limit, and a weak certificate.
 - **IMG-R24** Each line on stdout is one JSON access log object. The image writes status lines and errors to stderr.
-- **IMG-R25** `DK_FALLBACK_GROUPS` changes the fallback tier only. The image exits non-zero before it listens when the value names a group that is not a known classical group.
+- **IMG-R25** `DK_FALLBACK_GROUPS` changes the fallback tier only. The image exits non-zero before it listens when the value names a group that is not a known classical group, or a group that the proxy does not support.
+- **IMG-R26** With `DK_CONFIG`, the image starts the proxy with the user's native config file and runs the same self-test. A config that fails the profile stops the container with a non-zero exit code.
 
 ## Security requirements
 
@@ -178,11 +209,12 @@ Answered on 2026-12-02 and moved into Design: the HAProxy source-build question 
 1. Which ACME client does the sidecar example use? Choose one that has a pinned official image and a reload hook. Not researched.
 2. Which FIPS module does the FIPS variant use: the OpenSSL 3.5 FIPS provider or AWS-LC FIPS? It depends on which one has a validation certificate that covers ML-KEM. Not verified. This blocks IMG-R20.
 3. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. The image uses one `server` block, so the image is not affected. Spec 02 is.
+4. A Unix socket backend (`DK_BACKEND=unix:/path`). The first draft of this spec had it. No test covers it, and each proxy has its own syntax. Version 1 refuses it with a clear message. Add it when a user needs it.
 
 ## Facts to verify
 
 `00-context.md` section 10, items 1 to 6, are done for the current official images. Still open:
 
 - The linux/amd64 images. All tests ran on linux/arm64.
-- Envoy with `MLKEM1024` and with a `cnsa` list.
+- Envoy with `MLKEM1024`: done (T, 2026-12-04). Envoy 1.39.6 negotiates `MLKEM1024` and rejects the name `SecP384r1MLKEM1024` at config load.
 - TLS 1.2 session resumption: the logged group is not tested. (A resumed TLS 1.3 session logs the group in nginx, HAProxy, and Envoy; tested 2026-12-02.)

@@ -269,7 +269,7 @@ All tools in this project use the same three profiles.
 |---|---|---|---|---|
 | `compat` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `secp384r1` | 1.2 (1.3 preferred) | AES-256-GCM, ChaCha20-Poly1305 | Default. PQ for modern clients, service for old clients. |
 | `pq-required` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | 1.3 | AES-256-GCM, ChaCha20-Poly1305 | Refuse every classical handshake. |
-| `cnsa` | `SecP384r1MLKEM1024`, `MLKEM1024` | 1.3 | AES-256-GCM only | Nearest match to CNSA 2.0. Verify library support first. |
+| `cnsa` | `MLKEM1024`, then `SecP384r1MLKEM1024` (two tiers) | 1.3 | AES-256-GCM only | Nearest match to CNSA 2.0. Verify library support first. |
 
 Cipher suite names in `profiles.toml`: `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` for TLS 1.3; the ECDHE suites with AES-256-GCM or ChaCha20-Poly1305 for TLS 1.2.
 No profile permits AES-128, CBC suites, or a suite with SHA-1.
@@ -298,8 +298,9 @@ What the draft requires for a CNSA-compliant TLS 1.3 connection:
 | TLS version | 1.3 only. A TLS 1.2 connection "cannot be CNSA compliant". |
 | Early data | Forbidden. |
 
-**Conflict with the `cnsa` profile in section 6.** The profile puts the hybrid `SecP384r1MLKEM1024` first and pure `MLKEM1024` second. The draft accepts only `MLKEM1024`.
-The profile name suggests a match that the group order does not give. This is an open decision for the user (see `plans/m1-report.md`). M3.2 must not build `cnsa` before the decision.
+**Decision (user, 2026-12-04).** The `cnsa` profile puts pure `MLKEM1024` first, in its own tier. The hybrid `SecP384r1MLKEM1024` is the second tier.
+A client that offers `MLKEM1024` gets it, also when it sends a key share for the hybrid group only. A client with no pure ML-KEM gets the hybrid group; that connection does not match the draft.
+Before this date the profile had the hybrid group first.
 Two facts do not change: the profile makes no compliance claim, and a public CA cannot issue an ML-DSA-87 certificate (section 4.6), so no public site can meet the draft today.
 
 ## 7. Known limits (state these in every user-facing README)

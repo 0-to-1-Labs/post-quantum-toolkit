@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0-to-1-Labs/dark-knight/schemas/access-log.v1.json",
+  "title": "Access log line of the proxy images",
+  "description": "One JSON object per line on stdout (specs/01-pq-proxy-images.md, Logging). The values of tls_group and tls_version are in the proxy's own spelling; a reader maps them with the alias table in profiles.toml. The line never holds a query string or a header value.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["service", "client_addr", "tls_version", "tls_group", "tls_cipher"],
+  "properties": {
+    "time": { "type": "string", "minLength": 1 },
+    "service": { "type": "string", "minLength": 1 },
+    "client_addr": { "type": "string", "minLength": 1 },
+    "tls_version": { "type": "string", "minLength": 1 },
+    "tls_group": {
+      "description": "The negotiated group. null: the proxy cannot report it (dk-caddy).",
+      "type": ["string", "null"]
+    },
+    "tls_cipher": { "type": "string", "minLength": 1 },
+    "method": { "type": "string" },
+    "path": { "type": "string" },
+    "status": { "type": "integer", "minimum": 0, "maximum": 599 }
+  }
+}

@@ -5,6 +5,7 @@ name: release-images
 # publishes to a test namespace only and makes no GitHub release (IMG-R31).
 # python/pqtk_release holds the rules; tools/release/publish-image.sh holds
 # the publish steps. Every action is pinned by commit SHA.
+# Start a rehearsal: gh workflow run release-images.yml -f proxy=nginx -f n=1
 #
 # Repository settings that a person must make:
 #   variable DOCKERHUB_NAMESPACE    the Docker Hub organization

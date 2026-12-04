@@ -240,7 +240,6 @@ pub fn check(
 ) -> Result<CheckResult, ProfileError> {
     let profile = profiles.profile(profile_name)?;
     let plan = plan(profile, profiles);
-    let timeout = options.timeout;
     let mut findings = Vec::new();
     let mut handshakes = Vec::new();
 
@@ -249,14 +248,14 @@ pub fn check(
             target,
             &TlsOptions {
                 mode: Mode::Default,
-                timeout,
+                ..options.clone()
             },
             profiles,
         ),
         Some(groups) => one_handshake(
             target,
             &Offer::Groups(PROFILE_GROUPS_MODE, groups.clone()),
-            timeout,
+            options,
             profiles,
         ),
     };
@@ -266,7 +265,7 @@ pub fn check(
     handshakes.push(main);
 
     if reached && plan.refuse_classical {
-        let handshake = one_handshake(target, &Offer::Mode(Mode::ClassicalOnly), timeout, profiles);
+        let handshake = one_handshake(target, &Offer::Mode(Mode::ClassicalOnly), options, profiles);
         findings.extend(judge_refusal(
             profile_name,
             &handshake,
@@ -278,7 +277,7 @@ pub fn check(
         let handshake = one_handshake(
             target,
             &Offer::Groups(OUTSIDE_PROFILE_MODE, plan.outside_groups.clone()),
-            timeout,
+            options,
             profiles,
         );
         findings.extend(judge_refusal(

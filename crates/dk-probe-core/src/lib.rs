@@ -13,7 +13,8 @@ pub use cert::CertClass;
 pub use check::{CheckResult, check};
 pub use target::{StartTls, Target, TargetError};
 pub use tls::{
-    DEFAULT_TIMEOUT, Mode, Preference, TlsOptions, TlsResult, offerable_groups, probe_tls,
+    CertCheck, DEFAULT_TIMEOUT, Mode, Preference, TlsOptions, TlsResult, offerable_groups,
+    probe_tls, valid_server_name,
 };
 
 /// The version of the JSON result format.

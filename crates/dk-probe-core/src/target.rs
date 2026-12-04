@@ -49,6 +49,13 @@ impl fmt::Display for TargetError {
 
 impl std::error::Error for TargetError {}
 
+impl TargetError {
+    /// An error with a reason.
+    pub fn new(reason: impl Into<String>) -> Self {
+        TargetError(reason.into())
+    }
+}
+
 impl Target {
     /// Parses `host:port` or `[ipv6]:port`.
     pub fn parse(text: &str) -> Result<Self, TargetError> {

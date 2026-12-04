@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use dk_probe_core::{
-    CheckResult, Mode, StartTls, Target, TargetError, TlsOptions, TlsResult, check, probe_tls,
+    CertCheck, CheckResult, Mode, StartTls, Target, TargetError, TlsOptions, TlsResult, check,
+    probe_tls, valid_server_name,
 };
 use dk_profiles::Profiles;
 use dk_profiles::names::PROBE_BIN;
@@ -62,6 +63,15 @@ struct Common {
     /// Print one JSON document.
     #[arg(long)]
     json: bool,
+    /// The server name to send and to check, in place of the target host.
+    #[arg(long, value_name = "NAME")]
+    sni: Option<String>,
+    /// Validate the certificate chain and the name. Without it the probe accepts every chain.
+    #[arg(long)]
+    verify_cert: bool,
+    /// A PEM file with the trust roots for --verify-cert, in place of the system roots.
+    #[arg(long, value_name = "PATH", requires = "verify_cert")]
+    ca_file: Option<std::path::PathBuf>,
     /// The plain-text protocol before TLS. Only `none` works in this version.
     #[arg(long, value_name = "PROTOCOL", default_value = "none")]
     starttls: String,
@@ -105,7 +115,28 @@ fn usage(message: impl std::fmt::Display) -> ExitCode {
 /// Parses the target and the STARTTLS protocol of a command.
 fn parse_target(target: &str, common: &Common) -> Result<Target, TargetError> {
     let starttls = StartTls::parse(&common.starttls)?;
+    if let Some(name) = &common.sni
+        && !valid_server_name(name)
+    {
+        return Err(TargetError::new(format!(
+            "--sni {name:?} is not a DNS name or an IP address"
+        )));
+    }
     Ok(Target::parse(target)?.with_starttls(starttls))
+}
+
+/// The probe options of a command.
+fn options(mode: Mode, common: &Common) -> TlsOptions {
+    TlsOptions {
+        mode,
+        timeout: Duration::from_secs(common.timeout),
+        sni: common.sni.clone(),
+        cert_check: match (&common.ca_file, common.verify_cert) {
+            (Some(path), _) => CertCheck::CaFile(path.clone()),
+            (None, true) => CertCheck::SystemRoots,
+            (None, false) => CertCheck::Off,
+        },
+    }
 }
 
 fn show<T: std::fmt::Display>(value: &Option<T>) -> String {
@@ -228,10 +259,7 @@ fn run() -> ExitCode {
                 Ok(t) => t,
                 Err(e) => return usage(e),
             };
-            let options = TlsOptions {
-                mode: mode.into(),
-                timeout: Duration::from_secs(common.timeout),
-            };
+            let options = options(mode.into(), &common);
             let result = probe_tls(&target, &options, &profiles);
             if common.json {
                 print_json(&result);
@@ -253,10 +281,7 @@ fn run() -> ExitCode {
                 Ok(t) => t,
                 Err(e) => return usage(e),
             };
-            let options = TlsOptions {
-                mode: Mode::Default,
-                timeout: Duration::from_secs(common.timeout),
-            };
+            let options = options(Mode::Default, &common);
             let result = match check(&target, &profile, &options, &profiles) {
                 Ok(r) => r,
                 Err(e) => {

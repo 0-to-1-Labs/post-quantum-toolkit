@@ -2,17 +2,20 @@
 
 use std::io::{self, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use dk_profiles::{GroupClass, Profiles};
+use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
 use rustls::crypto::{SupportedKxGroup, WebPkiSupportedAlgorithms};
+use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{
     ClientConfig, ClientConnection, DigitallySignedStruct, HandshakeKind, NamedGroup,
-    ProtocolVersion, SignatureScheme,
+    ProtocolVersion, RootCertStore, SignatureScheme,
 };
 use serde::Serialize;
 
@@ -105,6 +108,18 @@ impl From<&str> for Failure {
     }
 }
 
+/// How the probe treats the certificate chain.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CertCheck {
+    /// Accept every chain. The handshake signature is still checked.
+    #[default]
+    Off,
+    /// Validate the chain and the name against the trust roots of the system.
+    SystemRoots,
+    /// Validate the chain and the name against the certificates in a PEM file.
+    CaFile(PathBuf),
+}
+
 /// Options for one probe.
 #[derive(Clone, Debug)]
 pub struct TlsOptions {
@@ -112,6 +127,10 @@ pub struct TlsOptions {
     pub mode: Mode,
     /// The limit for each network step, and for the handshake as a whole.
     pub timeout: Duration,
+    /// The server name to send and to check, in place of the target host.
+    pub sni: Option<String>,
+    /// Certificate chain validation (`--verify-cert`).
+    pub cert_check: CertCheck,
 }
 
 impl Default for TlsOptions {
@@ -119,8 +138,46 @@ impl Default for TlsOptions {
         TlsOptions {
             mode: Mode::Default,
             timeout: DEFAULT_TIMEOUT,
+            sni: None,
+            cert_check: CertCheck::Off,
         }
     }
+}
+
+/// True when rustls takes the text as a server name: a DNS name or an IP address.
+pub fn valid_server_name(name: &str) -> bool {
+    ServerName::try_from(name.to_string()).is_ok()
+}
+
+/// Loads the trust roots for chain validation. An empty set is an error:
+/// the probe never validates against nothing.
+fn trust_roots(cert_check: &CertCheck) -> Result<RootCertStore, String> {
+    let mut roots = RootCertStore::empty();
+    match cert_check {
+        CertCheck::Off => return Err("certificate validation is off".to_string()),
+        CertCheck::SystemRoots => {
+            let loaded = rustls_native_certs::load_native_certs();
+            roots.add_parsable_certificates(loaded.certs);
+            if roots.is_empty() {
+                return Err("certificate validation: this system has no trust roots. \
+                     Give a PEM file with --ca-file"
+                    .to_string());
+            }
+        }
+        CertCheck::CaFile(path) => {
+            let certs = CertificateDer::pem_file_iter(path)
+                .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+                .map_err(|e| format!("cannot read the CA file {}: {e}", path.display()))?;
+            roots.add_parsable_certificates(certs);
+            if roots.is_empty() {
+                return Err(format!(
+                    "the CA file {} holds no certificate that the probe can use",
+                    path.display()
+                ));
+            }
+        }
+    }
+    Ok(roots)
 }
 
 /// The result of one TLS probe. The field names are the JSON contract.
@@ -336,16 +393,30 @@ impl ServerCertVerifier for NoChainValidation {
     }
 }
 
-fn client_config(groups: Vec<&'static dyn SupportedKxGroup>) -> Result<ClientConfig, String> {
+fn client_config(
+    groups: Vec<&'static dyn SupportedKxGroup>,
+    cert_check: &CertCheck,
+) -> Result<ClientConfig, String> {
     // Set the offered groups through a copy of the default provider (spec 11).
     let mut provider = default_provider();
     provider.kx_groups = groups;
     let algorithms = provider.signature_verification_algorithms;
-    let config = ClientConfig::builder_with_provider(Arc::new(provider))
+    let provider = Arc::new(provider);
+    let verifier: Arc<dyn ServerCertVerifier> = match cert_check {
+        CertCheck::Off => Arc::new(NoChainValidation { algorithms }),
+        // rustls and webpki validate the chain and the name.
+        _ => WebPkiServerVerifier::builder_with_provider(
+            Arc::new(trust_roots(cert_check)?),
+            provider.clone(),
+        )
+        .build()
+        .map_err(|e| format!("certificate validation setup failed: {e}"))?,
+    };
+    let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| format!("TLS client setup failed: {e}"))?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(NoChainValidation { algorithms }))
+        .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
     Ok(config)
 }
@@ -463,11 +534,13 @@ struct Facts {
 fn run(
     target: &Target,
     groups: Vec<&'static dyn SupportedKxGroup>,
-    timeout: Duration,
+    options: &TlsOptions,
 ) -> Result<Facts, Failure> {
-    let config = client_config(groups)?;
-    let server_name = ServerName::try_from(target.host().to_string())
-        .map_err(|e| format!("{} is not a valid server name: {e}", target.host()))?;
+    let timeout = options.timeout;
+    let config = client_config(groups, &options.cert_check)?;
+    let name = options.sni.as_deref().unwrap_or(target.host());
+    let server_name = ServerName::try_from(name.to_string())
+        .map_err(|e| format!("{name} is not a valid server name: {e}"))?;
     let addrs = resolve(target, timeout)?;
     let mut stream = connect(&addrs, timeout)?;
     let _ = stream.set_nodelay(true);
@@ -508,10 +581,11 @@ fn run(
 }
 
 /// Makes one handshake with one group list. It runs no preference test.
+/// `options.mode` has no effect here: `offer` sets the group list.
 pub(crate) fn one_handshake(
     target: &Target,
     offer: &Offer,
-    timeout: Duration,
+    options: &TlsOptions,
     profiles: &Profiles,
 ) -> TlsResult {
     let start = Instant::now();
@@ -522,7 +596,7 @@ pub(crate) fn one_handshake(
         .unwrap_or_default();
     let outcome = groups
         .map_err(Failure::from)
-        .and_then(|groups| run(target, groups, timeout));
+        .and_then(|groups| run(target, groups, options));
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut result = TlsResult {
         schema: RESULT_SCHEMA,
@@ -618,7 +692,7 @@ fn judge_preference(handshakes: Vec<TlsResult>) -> Preference {
 }
 
 /// Runs the preference test: one handshake per classical group (PRB-R13).
-fn preference_test(target: &Target, timeout: Duration, profiles: &Profiles) -> Preference {
+fn preference_test(target: &Target, options: &TlsOptions, profiles: &Profiles) -> Preference {
     let groups = match offerable_classical(profiles) {
         Ok(groups) => groups,
         Err(reason) => {
@@ -633,7 +707,7 @@ fn preference_test(target: &Target, timeout: Duration, profiles: &Profiles) -> P
     judge_preference(
         groups
             .into_iter()
-            .map(|group| one_handshake(target, &Offer::ClassicalKeyShare(group), timeout, profiles))
+            .map(|group| one_handshake(target, &Offer::ClassicalKeyShare(group), options, profiles))
             .collect(),
     )
 }
@@ -644,18 +718,13 @@ fn preference_test(target: &Target, timeout: Duration, profiles: &Profiles) -> P
 /// preference test. The function does not return an error. A failure gives
 /// `ok: false` and a reason in `error`, with no group.
 pub fn probe_tls(target: &Target, options: &TlsOptions, profiles: &Profiles) -> TlsResult {
-    let mut result = one_handshake(
-        target,
-        &Offer::Mode(options.mode),
-        options.timeout,
-        profiles,
-    );
+    let mut result = one_handshake(target, &Offer::Mode(options.mode), options, profiles);
     let pq = matches!(
         result.group_class,
         Some(GroupClass::Hybrid | GroupClass::Pq)
     );
     if options.mode == Mode::Default && result.ok && pq {
-        result.preference = Some(preference_test(target, options.timeout, profiles));
+        result.preference = Some(preference_test(target, options, profiles));
     }
     result
 }

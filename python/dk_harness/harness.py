@@ -267,6 +267,30 @@ class Harness:
             f"chown {SERVER_UID}:{SERVER_UID} {CERT_DIR}/{name}.key {CERT_DIR}/{name}.crt",
         )  # fmt: skip
 
+    def make_chain(self, name: str, dns_name: str) -> None:
+        """Make a CA and a leaf that it signed: ``<name>-ca.crt``, ``<name>.crt``, ``<name>.key``.
+
+        The leaf is valid for ``dns_name`` only. The CA key is deleted after use.
+        """
+        script = (
+            "set -eu; umask 077; cd /certs; "
+            "ec='-newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes'; "
+            f"openssl req -x509 $ec -keyout {name}-ca.key -out {name}-ca.crt -days 2 "
+            f"-subj /CN={names.PREFIX}-test-ca 2>/dev/null; "
+            f"openssl req -new $ec -keyout {name}.key -out {name}.csr "
+            f"-subj /CN={dns_name} 2>/dev/null; "
+            f"printf 'subjectAltName=DNS:{dns_name}\nbasicConstraints=CA:FALSE\n' > {name}.ext; "
+            f"openssl x509 -req -in {name}.csr -CA {name}-ca.crt -CAkey {name}-ca.key "
+            f"-CAcreateserial -days 2 -extfile {name}.ext -out {name}.crt 2>/dev/null; "
+            f"rm {name}-ca.key {name}.csr {name}.ext; "
+            f"chmod 0444 {name}.crt {name}-ca.crt; chmod 0400 {name}.key; "
+            f"chown {SERVER_UID}:{SERVER_UID} {name}.key {name}.crt"
+        )
+        docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}",
+            self.toolbox_image, "sh", "-c", script,
+        )  # fmt: skip
+
     def cert_text(self, name: str = "tls") -> str:
         """The ``openssl x509 -text`` form of a certificate in the volume."""
         return docker(
@@ -332,10 +356,14 @@ class Harness:
             extra += ["-tls1_2"]
         return parse_s_client(self._s_client(host, port, extra).stdout)
 
-    def probe(self, *args: str, timeout: float = 60) -> ProbeRun:
-        """Run the probe CLI in a container on the network."""
+    def probe(self, *args: str, timeout: float = 60, certs: bool = False) -> ProbeRun:
+        """Run the probe CLI in a container on the network.
+
+        ``certs`` mounts the certificate volume read-only, for ``--ca-file``.
+        """
+        mount = ["-v", f"{self.cert_volume}:{CERT_DIR}:ro"] if certs else []
         result = subprocess.run(
-            ["docker", "run", "--rm", "--network", self.network, self.probe_image, *args],
+            ["docker", "run", "--rm", "--network", self.network, *mount, self.probe_image, *args],
             capture_output=True,
             text=True,
             timeout=timeout,

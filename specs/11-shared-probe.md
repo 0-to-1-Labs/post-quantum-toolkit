@@ -82,7 +82,7 @@ Consequences:
 - `classical-only` mode cannot detect a server that accepts only `secp521r1` or finite-field groups. `--cross-check` covers this (PRB-R15). Without the flag, the result says so in `not_tested`.
 - The probe reads the leaf certificate with `peer_certificates()`. It carries its own OID table for signature algorithm names, because the parser crates do not name ML-DSA.
 The probe does not validate the certificate chain by default, because its purpose is the key exchange.
-A `--verify-cert` flag turns validation on.
+A `--verify-cert` flag turns validation on (see "CLI").
 With validation off, the probe accepts every certificate chain. It still checks the handshake signature through rustls, so the server must hold the key of the certificate that it sends.
 
 ### SSH method
@@ -154,9 +154,10 @@ Not tested yet: the rustls API for a per-connection cipher suite list.
 ### CLI
 
 ```
-dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--sni NAME] [--json] [--verify-cert] [--timeout SECONDS] [--starttls none]
+dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--json] [common options]
 dk-probe ssh <host:port> [--json]
-dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [--timeout SECONDS] [--starttls none]
+dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [common options]
+common options: [--sni NAME] [--verify-cert [--ca-file PATH]] [--timeout SECONDS] [--starttls none]
 dk-probe profile <name> [--syntax openssl] [--fallback-groups LIST]
 ```
 
@@ -180,6 +181,11 @@ A policy failure takes priority: when a result has both a failure and an error, 
 `note` holds the profile's `note` from `profiles.toml`, or `null`. For `cnsa` it says that a pass is not a compliance claim. The text output prints it.
 `not_tested` holds every group of the profile, and every classical group in `profiles.toml`, that the probe cannot offer.
 Each TLS result carries `offered_groups`, the client group list in order.
+
+`--sni` sets the server name that the probe sends and, with `--verify-cert`, checks. The default is the target host.
+`--verify-cert` validates the chain and the name with rustls and webpki. The trust roots come from the system (the `rustls-native-certs` crate), or from the PEM file of `--ca-file`.
+With no trust root, `--verify-cert` is an error (exit code 2). The static probe image holds no trust roots; use `--ca-file` there.
+A certificate that fails validation gives exit code 2 in `tls` and in `check`.
 
 `--starttls` takes `none` only in this version. `smtp` and `postgres` are known names: the probe answers "not supported yet" with exit code 64 (PRB-R9).
 The JSON output matches `schemas/probe-result-v1.schema.json` (PRB-R5). The schema is strict: every field is required, and no other field is permitted.

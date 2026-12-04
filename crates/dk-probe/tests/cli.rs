@@ -116,6 +116,8 @@ fn usage_errors_give_exit_64() {
         vec!["tls", "h:1", "--mode", "classical-key-share"],
         vec!["check", "h:1"],
         vec!["tls", "h:1", "--starttls", "smtp"],
+        vec!["tls", "h:1", "--ca-file", "/tmp/x.pem"],
+        vec!["tls", "h:1", "--sni", "not a name"],
         vec!["tls", "h:1", "--starttls", "imap"],
         vec![
             "check",

@@ -8,6 +8,7 @@ use dk_profiles::{GroupClass, Profile, ProfileError, Profiles};
 use serde::Serialize;
 
 use crate::RESULT_SCHEMA;
+use crate::cert::CertStrength;
 use crate::target::Target;
 use crate::tls::{
     Mode, OUTSIDE_PROFILE_MODE, Offer, PROFILE_GROUPS_MODE, TlsOptions, TlsResult, TlsVersions,
@@ -257,12 +258,51 @@ pub struct CheckOptions {
     /// Report an AES-128 handshake in TLS 1.3 as a finding, not a failure
     /// (`--allow-aes128-tls13`). No effect when the profile has no waiver.
     pub allow_aes128_tls13: bool,
+    /// The lowest certificate strength that passes (`--require-cert`).
+    /// `None`: a weak certificate is a finding, not a failure.
+    pub require_cert: Option<CertStrength>,
 }
 
-/// What a handshake with cipher suites outside the profile showed.
+/// Judges the leaf certificate of the main handshake (PRB-R18).
+///
+/// A certificate below `required` is a failure. With no requirement, a weak
+/// certificate is a finding: public CAs issue such certificates by default.
+/// It fails closed: a certificate that the probe did not read has no strength.
+fn judge_cert(handshake: &TlsResult, required: Option<CertStrength>) -> Verdict {
+    let describe_cert = || {
+        format!(
+            "key {}, signature {}",
+            handshake.cert_key_algorithm.as_deref().unwrap_or("unknown"),
+            handshake
+                .cert_signature_algorithm
+                .as_deref()
+                .unwrap_or("unknown"),
+        )
+    };
+    match (handshake.cert_strength, required) {
+        (None, Some(required)) => Verdict::Failure(format!(
+            "the probe read no leaf certificate, so it cannot prove the strength {required} \
+             that --require-cert needs"
+        )),
+        (None, None) => Verdict::Refused,
+        (Some(strength), Some(required)) if strength < required => Verdict::Failure(format!(
+            "the certificate strength is {strength} ({}); --require-cert needs {required}",
+            describe_cert()
+        )),
+        (Some(CertStrength::Weak), None) => Verdict::Finding(format!(
+            "the certificate strength is weak ({}): it is below RSA 3072 or P-384 with SHA-384",
+            describe_cert()
+        )),
+        (Some(_), _) => Verdict::Refused,
+    }
+}
+
+/// The verdict on one fact that the profile does not permit: a handshake with
+/// cipher suites outside the profile, or a certificate below the requirement.
 #[derive(Debug, PartialEq, Eq)]
-enum CipherVerdict {
-    /// The server refused it with an alert.
+enum Verdict {
+    /// The fact is absent: the server refused the handshake with an alert, or
+    /// the certificate is strong enough.
     Refused,
     /// The server completed it, and the profile or the user does not permit that.
     Failure(String),
@@ -274,7 +314,7 @@ enum CipherVerdict {
 
 /// Judges a handshake that offers only cipher suites outside the profile.
 /// `waiver` is true when the user and the profile accept a completed handshake.
-fn judge_ciphers(name: &str, handshake: &TlsResult, waiver: bool) -> CipherVerdict {
+fn judge_ciphers(name: &str, handshake: &TlsResult, waiver: bool) -> Verdict {
     let what = describe(handshake);
     if handshake.ok {
         let text = format!(
@@ -284,15 +324,15 @@ fn judge_ciphers(name: &str, handshake: &TlsResult, waiver: bool) -> CipherVerdi
             handshake.tls_version.as_deref().unwrap_or("none"),
         );
         return if waiver {
-            CipherVerdict::Finding(format!("{text}. Accepted by --allow-aes128-tls13"))
+            Verdict::Finding(format!("{text}. Accepted by --allow-aes128-tls13"))
         } else {
-            CipherVerdict::Failure(text)
+            Verdict::Failure(text)
         };
     }
     if handshake.alert.is_some() {
-        return CipherVerdict::Refused;
+        return Verdict::Refused;
     }
-    CipherVerdict::Error(format!(
+    Verdict::Error(format!(
         "{what} gave no proof that the server refuses it: {}",
         handshake.error.as_deref().unwrap_or("no reason")
     ))
@@ -361,9 +401,17 @@ pub fn check(
         handshakes.push(handshake);
     }
 
+    let mut notes = Vec::new();
+    if let Some(main) = handshakes.first().filter(|h| h.ok) {
+        match judge_cert(main, check_options.require_cert) {
+            Verdict::Failure(text) => findings.push(Finding::Failure(text)),
+            Verdict::Finding(text) => notes.push(text),
+            Verdict::Refused | Verdict::Error(_) => {}
+        }
+    }
+
     // Cipher policy (PRB-R17). Each handshake offers the groups of the main
     // handshake, and only cipher suites that the profile does not permit.
-    let mut notes = Vec::new();
     let mut accepts_aes128 = None;
     if reached {
         // (mode, suites, versions, is it an AES-128 test, can the flag waive it)
@@ -420,18 +468,18 @@ pub fn check(
                 profiles,
             );
             match judge_ciphers(profile_name, &handshake, waiver) {
-                CipherVerdict::Refused => {}
-                CipherVerdict::Failure(text) => {
+                Verdict::Refused => {}
+                Verdict::Failure(text) => {
                     findings.push(Finding::Failure(text));
                     if is_aes128 {
                         aes128 = Some(true);
                     }
                 }
-                CipherVerdict::Finding(text) => {
+                Verdict::Finding(text) => {
                     notes.push(text);
                     aes128 = Some(true);
                 }
-                CipherVerdict::Error(text) => {
+                Verdict::Error(text) => {
                     findings.push(Finding::Error(text));
                     if is_aes128 && aes128 == Some(false) {
                         aes128 = None;
@@ -507,6 +555,7 @@ mod tests {
             cert_key_algorithm: None,
             cert_key_bits: None,
             cert_key_class: None,
+            cert_strength: Some(CertStrength::Interim),
             key_share: None,
             preference: (mode == "default").then(|| preference(Some(true), &[])),
             error: None,
@@ -674,26 +723,23 @@ mod tests {
         h.cipher_suite = Some("TLS_AES_128_GCM_SHA256".into());
         assert!(matches!(
             judge_ciphers("compat", &h, false),
-            CipherVerdict::Failure(f) if f.contains("TLS_AES_128_GCM_SHA256")
+            Verdict::Failure(f) if f.contains("TLS_AES_128_GCM_SHA256")
         ));
         // With the waiver it is a finding.
         assert!(matches!(
             judge_ciphers("compat", &h, true),
-            CipherVerdict::Finding(f) if f.contains("--allow-aes128-tls13")
+            Verdict::Finding(f) if f.contains("--allow-aes128-tls13")
         ));
     }
 
     #[test]
     fn a_cipher_refusal_needs_an_alert() {
         let refused = failed(AES128_TLS13_MODE, Some("HandshakeFailure"));
-        assert_eq!(
-            judge_ciphers("compat", &refused, false),
-            CipherVerdict::Refused
-        );
+        assert_eq!(judge_ciphers("compat", &refused, false), Verdict::Refused);
         let silent = failed(AES128_TLS13_MODE, None);
         assert!(matches!(
             judge_ciphers("compat", &silent, true),
-            CipherVerdict::Error(_)
+            Verdict::Error(_)
         ));
     }
 
@@ -711,6 +757,42 @@ mod tests {
                 "{cipher}"
             );
         }
+    }
+
+    #[test]
+    fn a_weak_certificate_is_a_finding_and_a_failure_with_require_cert() {
+        use CertStrength::{Interim, Pq, Weak};
+        let cert = |strength: Option<CertStrength>| {
+            let mut h = handshake("default", "X25519MLKEM768");
+            h.cert_strength = strength;
+            h
+        };
+        assert!(matches!(
+            judge_cert(&cert(Some(Weak)), None),
+            Verdict::Finding(_)
+        ));
+        assert_eq!(judge_cert(&cert(Some(Interim)), None), Verdict::Refused);
+        assert_eq!(judge_cert(&cert(Some(Pq)), None), Verdict::Refused);
+        assert!(matches!(
+            judge_cert(&cert(Some(Weak)), Some(Interim)),
+            Verdict::Failure(f) if f.contains("weak") && f.contains("interim")
+        ));
+        assert_eq!(
+            judge_cert(&cert(Some(Interim)), Some(Interim)),
+            Verdict::Refused
+        );
+        assert_eq!(judge_cert(&cert(Some(Pq)), Some(Interim)), Verdict::Refused);
+        assert!(matches!(
+            judge_cert(&cert(Some(Interim)), Some(Pq)),
+            Verdict::Failure(_)
+        ));
+        assert_eq!(judge_cert(&cert(Some(Pq)), Some(Pq)), Verdict::Refused);
+        // No certificate: a requirement cannot pass.
+        assert!(matches!(
+            judge_cert(&cert(None), Some(Interim)),
+            Verdict::Failure(_)
+        ));
+        assert_eq!(judge_cert(&cert(None), None), Verdict::Refused);
     }
 
     #[test]

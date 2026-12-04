@@ -7,6 +7,7 @@
 //! OID source: `openssl list -signature-algorithms`, OpenSSL 3.5.9, read on
 //! 2026-12-03, and RFC 5480, RFC 8410, and RFC 8017 for the classical OIDs.
 
+use dk_profiles::CertStrengthRules;
 use serde::Serialize;
 use x509_cert::certificate::{CertificateInner, Raw};
 use x509_cert::der::asn1::{ObjectIdentifier, UintRef};
@@ -35,6 +36,77 @@ impl CertClass {
 impl std::fmt::Display for CertClass {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
+    }
+}
+
+/// The strength of a certificate. The order is weak, interim, pq.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CertStrength {
+    /// Below the CNSA 1.0 choice, or not known.
+    Weak,
+    /// The CNSA 1.0 choice: RSA 3072 or more, or ECDSA P-384 or P-521, with SHA-384 or SHA-512.
+    Interim,
+    /// An ML-DSA or SLH-DSA key and signature.
+    Pq,
+}
+
+impl CertStrength {
+    /// The lower-case name, as in the JSON and the CLI.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CertStrength::Weak => "weak",
+            CertStrength::Interim => "interim",
+            CertStrength::Pq => "pq",
+        }
+    }
+}
+
+impl std::fmt::Display for CertStrength {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl CertFacts {
+    /// The strength of the leaf key alone.
+    fn key_strength(&self, rules: &CertStrengthRules) -> CertStrength {
+        match self.key_class {
+            Some(Pq) => CertStrength::Pq,
+            Some(Classical) => {
+                let rsa = self.key_algorithm == "RSA"
+                    && self
+                        .key_bits
+                        .is_some_and(|bits| bits >= rules.rsa_interim_min_bits);
+                let ecdsa = self
+                    .key_algorithm
+                    .strip_prefix("ECDSA ")
+                    .is_some_and(|curve| rules.ecdsa_interim_curves.iter().any(|c| c == curve));
+                if rsa || ecdsa {
+                    CertStrength::Interim
+                } else {
+                    CertStrength::Weak
+                }
+            }
+            // An algorithm that the table does not hold is not known to be strong.
+            None => CertStrength::Weak,
+        }
+    }
+
+    /// The strength of the signature on the leaf alone.
+    fn signature_strength(&self, rules: &CertStrengthRules) -> CertStrength {
+        match self.signature_class {
+            Some(Pq) => CertStrength::Pq,
+            Some(Classical) if rules.interim_signatures.contains(&self.signature_algorithm) => {
+                CertStrength::Interim
+            }
+            _ => CertStrength::Weak,
+        }
+    }
+
+    /// The certificate strength: the weaker of the key and the signature.
+    pub fn strength(&self, rules: &CertStrengthRules) -> CertStrength {
+        self.key_strength(rules).min(self.signature_strength(rules))
     }
 }
 
@@ -284,6 +356,73 @@ mod tests {
         assert_eq!(rsa_bits(&[0x30, 0x00]), None);
         assert_eq!(rsa_bits(b"not DER"), None);
         assert_eq!(key_facts(RSA_KEY, None, Some(b"junk")).1, None);
+    }
+
+    fn facts(signature: &str, key: &str, bits: Option<u32>) -> CertFacts {
+        let class = |name: &str| {
+            if name.starts_with("ML-DSA") || name.starts_with("SLH-DSA") {
+                Some(Pq)
+            } else if name.starts_with("1.") {
+                None
+            } else {
+                Some(Classical)
+            }
+        };
+        CertFacts {
+            signature_algorithm: signature.to_string(),
+            signature_class: class(signature),
+            key_algorithm: key.to_string(),
+            key_bits: bits,
+            key_class: class(key),
+        }
+    }
+
+    #[test]
+    fn certificate_strength() {
+        let profiles = dk_profiles::Profiles::embedded().unwrap();
+        let rules = profiles.cert_strength();
+        use CertStrength::{Interim, Weak};
+        let cases = [
+            ("sha256WithRSAEncryption", "RSA", Some(2048), Weak),
+            ("sha384WithRSAEncryption", "RSA", Some(3071), Weak),
+            ("sha384WithRSAEncryption", "RSA", Some(3072), Interim),
+            ("sha512WithRSAEncryption", "RSA", Some(4096), Interim),
+            // A strong key with a SHA-256 signature is weak: the weaker part decides.
+            ("sha256WithRSAEncryption", "RSA", Some(4096), Weak),
+            ("sha384WithRSAEncryption", "RSA", None, Weak),
+            ("ecdsa-with-SHA256", "ECDSA P-256", Some(256), Weak),
+            ("ecdsa-with-SHA384", "ECDSA P-256", Some(256), Weak),
+            ("ecdsa-with-SHA384", "ECDSA P-384", Some(384), Interim),
+            ("ecdsa-with-SHA512", "ECDSA P-521", Some(521), Interim),
+            ("ecdsa-with-SHA256", "ECDSA P-384", Some(384), Weak),
+            ("ED25519", "ED25519", None, Weak),
+            ("RSASSA-PSS", "RSA", Some(4096), Weak),
+            ("sha1WithRSAEncryption", "RSA", Some(4096), Weak),
+            ("ML-DSA-65", "ML-DSA-65", None, CertStrength::Pq),
+            ("SLH-DSA-SHA2-128s", "ML-DSA-87", None, CertStrength::Pq),
+            // A PQ signature on a classical key: the key decides.
+            ("ML-DSA-65", "ECDSA P-384", Some(384), Interim),
+            ("ML-DSA-65", "ECDSA P-256", Some(256), Weak),
+            // A classical signature on a PQ key: the signature decides.
+            ("ecdsa-with-SHA384", "ML-DSA-65", None, Interim),
+            ("ecdsa-with-SHA256", "ML-DSA-65", None, Weak),
+            // An algorithm that the table does not hold is weak, not strong.
+            ("1.2.3.4", "ML-DSA-65", None, Weak),
+            ("ML-DSA-65", "1.2.3.4", None, Weak),
+        ];
+        for (signature, key, bits, expected) in cases {
+            assert_eq!(
+                facts(signature, key, bits).strength(rules),
+                expected,
+                "{signature} on {key} {bits:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn strength_order() {
+        assert!(CertStrength::Weak < CertStrength::Interim);
+        assert!(CertStrength::Interim < CertStrength::Pq);
     }
 
     #[test]

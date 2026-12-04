@@ -129,6 +129,14 @@ fn usage_errors_give_exit_64() {
         ],
         vec!["check", "h:1", "--profile", "no-such-profile"],
         vec!["profile", "nope"],
+        vec![
+            "check",
+            "h:1",
+            "--profile",
+            "compat",
+            "--require-cert",
+            "weak",
+        ],
         vec!["profile", "nope", "--syntax", "openssl-ciphers"],
         vec![
             "profile",

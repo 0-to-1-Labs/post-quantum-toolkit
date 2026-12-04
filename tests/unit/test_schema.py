@@ -31,6 +31,7 @@ def tls_result() -> dict[str, Any]:
         "cert_key_algorithm": "ECDSA P-384",
         "cert_key_bits": 384,
         "cert_key_class": "classical",
+        "cert_strength": "interim",
         "key_share": None,
         "preference": {
             "server_prefers_hybrid": True,
@@ -80,6 +81,7 @@ def test_good_results_pass() -> None:
         ("mode", "fast"),
         ("ok", "yes"),
         ("cert_key_class", "hybrid"),
+        ("cert_strength", "strong"),
     ],
 )
 def test_a_wrong_value_fails(field: str, value: object) -> None:

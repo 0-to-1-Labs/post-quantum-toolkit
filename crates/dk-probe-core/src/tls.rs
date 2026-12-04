@@ -21,7 +21,7 @@ use rustls::{
 use serde::Serialize;
 
 use crate::RESULT_SCHEMA;
-use crate::cert::{CertClass, CertFacts, read_leaf};
+use crate::cert::{CertClass, CertFacts, CertStrength, read_leaf};
 use crate::target::Target;
 
 /// The default timeout for each network step (PRB-R10).
@@ -306,6 +306,9 @@ pub struct TlsResult {
     pub cert_key_bits: Option<u32>,
     /// The class of the leaf certificate key: `classical` or `pq`.
     pub cert_key_class: Option<CertClass>,
+    /// `weak`, `interim`, or `pq`: the weaker of the leaf key and the leaf
+    /// signature (PRB-R18). `None` when the probe read no certificate.
+    pub cert_strength: Option<CertStrength>,
     /// The classical group of the one key share, in a preference test handshake.
     pub key_share: Option<String>,
     /// The preference test. `default` mode only, after a hybrid or PQ handshake.
@@ -719,6 +722,7 @@ pub(crate) fn one_handshake(
         cert_key_algorithm: None,
         cert_key_bits: None,
         cert_key_class: None,
+        cert_strength: None,
         key_share: offer.key_share().map(str::to_string),
         preference: None,
         error: None,
@@ -733,6 +737,7 @@ pub(crate) fn one_handshake(
             result.cipher_suite = Some(facts.cipher_suite);
             result.hello_retry = Some(facts.hello_retry);
             if let Some(cert) = facts.cert {
+                result.cert_strength = Some(cert.strength(profiles.cert_strength()));
                 result.cert_signature_algorithm = Some(cert.signature_algorithm);
                 result.cert_signature_class = cert.signature_class;
                 result.cert_key_algorithm = Some(cert.key_algorithm);
@@ -866,6 +871,7 @@ mod tests {
             cert_key_algorithm: None,
             cert_key_bits: None,
             cert_key_class: None,
+            cert_strength: None,
             key_share: Some(share.into()),
             preference: None,
             error: group.is_none().then(|| "timeout".to_string()),

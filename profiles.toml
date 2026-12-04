@@ -42,6 +42,24 @@ TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 = { tls = "1.2", openssl = "ECDHE-RSA-AES2
 TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 = { tls = "1.2", openssl = "ECDHE-ECDSA-CHACHA20-POLY1305" }
 TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 = { tls = "1.2", openssl = "ECDHE-RSA-CHACHA20-POLY1305" }
 
+# Certificate strength (probe field `cert_strength`). The value is the weaker
+# of the leaf key and the signature on the leaf.
+#   pq:      ML-DSA or SLH-DSA. The probe decides this from the algorithm class.
+#   interim: the CNSA 1.0 choice: RSA 3072 bits or more, ECDSA P-384, and SHA-384.
+#            P-521 and SHA-512 are stronger, so they count also.
+#   weak:    everything else.
+# Source: NSA advisory PP-26-4956, CNSA 1.0 table (specs/00-context.md sections
+# 1.2 and 1.3), read 2026-12-03.
+[cert_strength]
+rsa_interim_min_bits = 3072
+ecdsa_interim_curves = ["P-384", "P-521"]
+interim_signatures = [
+    "sha384WithRSAEncryption",
+    "sha512WithRSAEncryption",
+    "ecdsa-with-SHA384",
+    "ecdsa-with-SHA512",
+]
+
 # A profile is an ordered list of tiers. A server must use a group from the
 # first tier that has a common group with the client.
 [profiles.compat]

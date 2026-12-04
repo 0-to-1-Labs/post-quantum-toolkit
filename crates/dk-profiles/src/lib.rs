@@ -63,6 +63,18 @@ struct CipherInfo {
     openssl: Option<String>,
 }
 
+/// The thresholds for the `interim` certificate strength.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CertStrengthRules {
+    /// The smallest RSA modulus, in bits, that counts as `interim`.
+    pub rsa_interim_min_bits: u32,
+    /// The ECDSA curves that count as `interim`, by NIST name.
+    pub ecdsa_interim_curves: Vec<String>,
+    /// The classical signature algorithms that count as `interim`, by OpenSSL name.
+    pub interim_signatures: Vec<String>,
+}
+
 fn yes() -> bool {
     true
 }
@@ -109,6 +121,7 @@ struct File {
     data_date: String,
     groups: BTreeMap<String, GroupInfo>,
     ciphers: BTreeMap<String, CipherInfo>,
+    cert_strength: CertStrengthRules,
     profiles: BTreeMap<String, Profile>,
 }
 
@@ -144,6 +157,7 @@ pub struct Profiles {
     data_date: String,
     groups: BTreeMap<String, GroupInfo>,
     ciphers: BTreeMap<String, CipherInfo>,
+    cert_strength: CertStrengthRules,
     profiles: BTreeMap<String, Profile>,
     /// Lower-case spelling to canonical name, for every name and alias.
     spellings: BTreeMap<String, String>,
@@ -169,6 +183,7 @@ impl Profiles {
             data_date: file.data_date,
             groups: file.groups,
             ciphers: file.ciphers,
+            cert_strength: file.cert_strength,
             profiles: file.profiles,
             spellings,
         };
@@ -311,6 +326,11 @@ impl Profiles {
             }
         }
         Ok(names.join(":"))
+    }
+
+    /// The thresholds for the `interim` certificate strength.
+    pub fn cert_strength(&self) -> &CertStrengthRules {
+        &self.cert_strength
     }
 
     /// A profile by name.
@@ -596,6 +616,16 @@ mod tests {
     }
 
     #[test]
+    fn the_interim_thresholds_are_the_cnsa_1_0_choice() {
+        let p = Profiles::embedded().unwrap();
+        let rules = p.cert_strength();
+        assert_eq!(rules.rsa_interim_min_bits, 3072);
+        assert_eq!(rules.ecdsa_interim_curves, ["P-384", "P-521"]);
+        assert!(!rules.interim_signatures.iter().any(|s| s.contains("256")));
+        assert!(!rules.interim_signatures.iter().any(|s| s.contains("sha1")));
+    }
+
+    #[test]
     fn pq_required_renders_as_one_tier() {
         let p = Profiles::embedded().unwrap();
         assert_eq!(
@@ -650,6 +680,10 @@ C = { class = "classical" }
 [ciphers]
 S13 = { tls = "1.3" }
 S12 = { tls = "1.2" }
+[cert_strength]
+rsa_interim_min_bits = 3072
+ecdsa_interim_curves = ["P-384"]
+interim_signatures = ["ecdsa-with-SHA384"]
 "#;
 
     /// A file with one profile `p`. Only the fault under test makes it invalid.

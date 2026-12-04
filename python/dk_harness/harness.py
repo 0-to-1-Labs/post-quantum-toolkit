@@ -37,7 +37,7 @@ SERVER_UID = 101
 
 _MAKE_CERT = (
     "set -eu; umask 077; "
-    "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes "
+    "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 -nodes "
     "-keyout /certs/tls.key -out /certs/tls.crt -days 2 -subj /CN=dk-test "
     "-addext subjectAltName=DNS:localhost 2>/dev/null; "
     "chmod 0444 /certs/tls.crt; chmod 0400 /certs/tls.key; "
@@ -280,14 +280,14 @@ class Harness:
         """
         script = (
             "set -eu; umask 077; cd /certs; "
-            "ec='-newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes'; "
+            "ec='-newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 -nodes'; "
             f"openssl req -x509 $ec -keyout {name}-ca.key -out {name}-ca.crt -days 2 "
             f"-subj /CN={names.PREFIX}-test-ca 2>/dev/null; "
             f"openssl req -new $ec -keyout {name}.key -out {name}.csr "
             f"-subj /CN={dns_name} 2>/dev/null; "
             f"printf 'subjectAltName=DNS:{dns_name}\nbasicConstraints=CA:FALSE\n' > {name}.ext; "
             f"openssl x509 -req -in {name}.csr -CA {name}-ca.crt -CAkey {name}-ca.key "
-            f"-CAcreateserial -days 2 -extfile {name}.ext -out {name}.crt 2>/dev/null; "
+            f"-CAcreateserial -days 2 -sha384 -extfile {name}.ext -out {name}.crt 2>/dev/null; "
             f"rm {name}-ca.key {name}.csr {name}.ext; "
             f"chmod 0444 {name}.crt {name}-ca.crt; chmod 0400 {name}.key; "
             f"chown {SERVER_UID}:{SERVER_UID} {name}.key {name}.crt"

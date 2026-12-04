@@ -9,7 +9,7 @@ mod check;
 mod target;
 mod tls;
 
-pub use cert::CertClass;
+pub use cert::{CertClass, CertStrength};
 pub use check::{CheckOptions, CheckResult, check};
 pub use target::{StartTls, Target, TargetError};
 pub use tls::{

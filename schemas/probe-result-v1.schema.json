@@ -139,6 +139,15 @@
             null
           ]
         },
+        "cert_strength": {
+          "enum": [
+            "weak",
+            "interim",
+            "pq",
+            null
+          ],
+          "description": "The weaker of the leaf key and the signature on the leaf. interim: RSA 3072 or more, or ECDSA P-384 or P-521, with SHA-384 or SHA-512. pq: ML-DSA or SLH-DSA."
+        },
         "key_share": {
           "type": [
             "string",
@@ -187,6 +196,7 @@
         "cert_key_algorithm",
         "cert_key_bits",
         "cert_key_class",
+        "cert_strength",
         "key_share",
         "preference",
         "error",

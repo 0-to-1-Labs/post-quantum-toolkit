@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use dk_probe_core::{
-    CertCheck, CheckOptions, CheckResult, Mode, StartTls, Target, TargetError, TlsOptions,
-    TlsResult, check, probe_tls, valid_server_name,
+    CertCheck, CertStrength, CheckOptions, CheckResult, Mode, StartTls, Target, TargetError,
+    TlsOptions, TlsResult, check, probe_tls, valid_server_name,
 };
 use dk_profiles::Profiles;
 use dk_profiles::names::PROBE_BIN;
@@ -46,6 +46,10 @@ enum Command {
         /// For servers that cannot refuse it. No effect under cnsa.
         #[arg(long)]
         allow_aes128_tls13: bool,
+        /// Fail when the certificate is weaker than this. Without it, a weak
+        /// certificate is a finding.
+        #[arg(long, value_enum, value_name = "STRENGTH")]
+        require_cert: Option<RequireCert>,
         #[command(flatten)]
         common: Common,
     },
@@ -103,6 +107,14 @@ impl From<ModeArg> for Mode {
             ModeArg::ClassicalOnly => Mode::ClassicalOnly,
         }
     }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum RequireCert {
+    /// RSA 3072 or more, or ECDSA P-384 or P-521, with SHA-384 or SHA-512.
+    Interim,
+    /// ML-DSA or SLH-DSA.
+    Pq,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -183,6 +195,7 @@ fn print_tls_text(result: &TlsResult) {
         show(&result.cert_key_algorithm),
         show(&result.cert_key_class)
     );
+    println!("cert_strength: {}", show(&result.cert_strength));
     if let Some(error) = &result.error {
         println!("error: {error}");
     }
@@ -289,6 +302,7 @@ fn run() -> ExitCode {
             target,
             profile,
             allow_aes128_tls13,
+            require_cert,
             common,
         } => {
             let target = match parse_target(&target, &common) {
@@ -298,6 +312,10 @@ fn run() -> ExitCode {
             let options = CheckOptions {
                 tls: options(Mode::Default, &common),
                 allow_aes128_tls13,
+                require_cert: require_cert.map(|r| match r {
+                    RequireCert::Interim => CertStrength::Interim,
+                    RequireCert::Pq => CertStrength::Pq,
+                }),
             };
             let result = match check(&target, &profile, &options, &profiles) {
                 Ok(r) => r,

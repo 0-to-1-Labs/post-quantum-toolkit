@@ -142,8 +142,12 @@ The parser is the `x509-cert` crate (RustCrypto). The probe completes a handshak
 - `pq`: ML-DSA or SLH-DSA key and signature.
 - `interim`: RSA 3072 bits or more, or ECDSA P-384 or P-521. RSA 3072 and P-384 are the CNSA 1.0 choice in the NSA advisory (`00-context.md` sections 1.2 and 1.3). P-521 is in the advisory's inventory line only, not in its CNSA 1.0 table.
 - `weak`: everything else, for example RSA 2048, ECDSA P-256, Ed25519.
-The value uses the weaker of the leaf key and the leaf signature. The thresholds live in `profiles.toml`, because the facts can change.
+The value uses the weaker of the leaf key and the leaf signature. The thresholds live in `profiles.toml` (`[cert_strength]`), because the facts can change.
+The signature on the leaf has its own strength (decided 2026-12-03): `pq` for ML-DSA or SLH-DSA; `interim` for RSA or ECDSA with SHA-384 or SHA-512, the CNSA 1.0 hash; `weak` for everything else, for example SHA-256.
+So an RSA 4096 leaf with a `sha256WithRSAEncryption` signature is `weak`. The probe does not read the issuer's key size; the signature algorithm is all that the leaf shows.
+An algorithm that the probe's table does not hold is `weak`.
 `weak` is a finding, not a failure: public CAs issue such certificates by default. `check --require-cert interim|pq` makes it a failure.
+With `--require-cert`, a handshake in which the probe read no certificate is a failure also.
 
 Cipher check. The cipher lists come from `profiles.toml`. `tls` offers every suite that rustls has. `check` does this:
 
@@ -163,7 +167,7 @@ The probe cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite; rus
 ```
 dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--json] [common options]
 dk-probe ssh <host:port> [--json]
-dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [--allow-aes128-tls13] [common options]
+dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [--allow-aes128-tls13] [--require-cert interim|pq] [common options]
 common options: [--sni NAME] [--verify-cert [--ca-file PATH]] [--timeout SECONDS] [--starttls none]
 dk-probe profile <name> [--syntax openssl|openssl-ciphersuites|openssl-ciphers] [--fallback-groups LIST]
 ```
@@ -232,7 +236,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R15** `check --cross-check` tests each group in `not_tested` with a local `openssl s_client` and merges the results. Under `pq-required`, the check fails when a classical group that only the cross-check can offer (`secp521r1`, a finite-field group) completes a handshake.
 - **PRB-R16** Every `check` result carries a `not_tested` list. It is empty only when the probe, with or without the cross-check, offered every group that the profile decision needs.
 - **PRB-R17** `check` fails when the server completes a handshake with a client that offers only AES-128 cipher suites. `--allow-aes128-tls13` reports it as a finding under `compat` and `pq-required`, for TLS 1.3 only. Under `cnsa` it always fails.
-- **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert interim|pq` fails on a weaker certificate.
+- **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert interim|pq` fails on a weaker certificate. Without the flag, `check` reports a `weak` certificate as a finding.
 - **PRB-R20** `check` fails for a profile with `exclusive = true` when the server completes a handshake with a hybrid or PQ group, or with a cipher suite, that is not in the profile. (Added 2026-12-03.)
 - **PRB-R19** `dk-probe profile <name>` prints the group list of the profile in OpenSSL syntax, with `/` between tiers. `--fallback-groups` changes the fallback tier only. The command refuses a fallback group that is not a known classical group.
 

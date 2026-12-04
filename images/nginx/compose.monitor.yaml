@@ -1,0 +1,96 @@
+# Example: pqtk-nginx with the fallback monitor as a sidecar.
+# pqtk-nginx writes a second copy of its access log to a shared volume.
+# pqtk-monitor reads that file, keeps daily counts, and serves metrics.
+#
+#   docker compose -f images/nginx/compose.monitor.yaml up -d
+#   tools/mix.sh pqtk-nginx-monitor-example_default pqtk-nginx:8443 70 30
+#   docker compose -f images/nginx/compose.monitor.yaml exec pqtk-monitor \
+#     /pqtk-monitor report --db /data/monitor.db --since 1h
+#   curl -s localhost:9145/metrics | grep pqtk_tls_handshakes_total
+#
+# The `setup` service makes a self-signed test certificate and gives each
+# volume to the user of its container. For real use, mount your own certificate.
+# The metrics port has no TLS and no login: it is on 127.0.0.1 only.
+# The image pins equal images/_shared/versions.env.
+
+name: pqtk-nginx-monitor-example
+
+services:
+  setup:
+    image: nginx:mainline@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3
+    user: "0:0"
+    network_mode: none
+    volumes:
+      - certs:/certs
+      - logs:/logs
+      - data:/data
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ ! -s /certs/tls.key ]; then
+          umask 077
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 -nodes \
+            -keyout /certs/tls.key -out /certs/tls.crt -days 30 \
+            -subj /CN=localhost -addext subjectAltName=DNS:localhost 2>/dev/null
+          chmod 0444 /certs/tls.crt
+          chmod 0400 /certs/tls.key
+          chown 101:101 /certs/tls.crt /certs/tls.key
+        fi
+        # pqtk-nginx (uid 101) writes the log. pqtk-monitor (uid 65534) writes the store.
+        chown 101:101 /logs
+        chown 65534:65534 /data
+
+  # The sample backend: the official nginx image with its default page, on plain HTTP.
+  backend:
+    image: nginx:mainline@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3
+
+  pqtk-nginx:
+    image: pqtk-nginx:dev
+    build:
+      context: ../..
+      dockerfile: images/Dockerfile
+      target: nginx
+    environment:
+      PQTK_BACKEND: backend:80
+      PQTK_PROFILE: compat
+      PQTK_SERVICE: web
+      PQTK_ACCESS_LOG_FILE: /logs/access.log
+    ports:
+      - "127.0.0.1:${PQTK_EXAMPLE_PORT:-8443}:8443"
+    volumes:
+      - certs:/certs:ro
+      - logs:/logs
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      backend:
+        condition: service_started
+
+  pqtk-monitor:
+    image: pqtk-monitor:dev
+    build:
+      context: ../..
+      dockerfile: images/Dockerfile
+      target: monitor
+    command:
+      - run
+      - --input=/logs/access.log
+      - --db=/data/monitor.db
+      # Inside the container the endpoint must listen on all addresses. The
+      # port mapping below keeps it on 127.0.0.1 of the host.
+      - --listen=0.0.0.0:9145
+    ports:
+      - "127.0.0.1:${PQTK_MONITOR_PORT:-9145}:9145"
+    volumes:
+      - logs:/logs:ro
+      - data:/data
+    restart: unless-stopped
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+volumes:
+  certs:
+  logs:
+  data:

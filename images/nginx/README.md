@@ -3,24 +3,26 @@
 The official nginx image with one added layer: a TLS policy, and a proof at startup.
 The image ends TLS with a hybrid group and sends the request to your backend. Your application does not change.
 
-Status: milestone M1. The `dk-` name is a placeholder.
+Status: milestone M3. The `dk-` name is a placeholder. The image is not signed yet. Do not use it in production.
 
 ## What you get
 
-- nginx and OpenSSL from the official `nginx:mainline` image, pinned by digest. The image does not rebuild or patch them.
-- The `compat` profile: hybrid groups first, then a classical fallback for old clients.
-- A self-test at each start. It makes real TLS handshakes against the local listener and reads the negotiated group. It also proves that the server selects a hybrid group when a client sends a classical key share only.
-  If the group is not a hybrid or PQ group, the container prints the reason and exits with a non-zero code.
-- A JSON access log. Each line records the negotiated group of that connection.
+- nginx and OpenSSL 3.5 from the official image `nginx:mainline` and `nginx:stable`, pinned by digest. The image does not rebuild or patch them.
+- Three profiles from one data file (`profiles.toml`). This image supports `compat`, `pq-required`, and `cnsa`.
+- A self-test at each start. It makes real TLS handshakes against the local listener and reads the negotiated group.
+  It also proves that the server selects a hybrid group when a client sends a classical key share only.
+  If the test cannot prove the profile, the container prints the reason and exits with a non-zero code.
+- A JSON access log on stdout, with the same field names in every image.
+- One line at startup for each active limit.
 
 ## Quick start
 
 ```
 docker compose -f images/nginx/compose.yaml up -d
-docker compose -f images/nginx/compose.yaml logs dk-nginx | grep self-test
+docker compose -f images/nginx/compose.yaml logs dk-nginx | grep -E 'self-test|limit'
 ```
 
-Expected line:
+Expected first line:
 
 ```
 dk-nginx: self-test PASS: nginx/1.31.10, OpenSSL 3.5.9, profile compat, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
@@ -33,55 +35,110 @@ dk-probe tls localhost:8443 --json
 openssl s_client -connect localhost:8443 -brief </dev/null 2>&1 | grep -E 'Negotiated TLS1.3 group|Peer Temp Key'
 ```
 
-`openssl` must be version 3.5 or later. An older client cannot offer a hybrid group, and it gets the classical fallback.
+`openssl` must be version 3.5 or later. An older client cannot offer a hybrid group; under `compat` it gets the classical fallback.
 
 The Compose example makes a self-signed test certificate. For real use, mount your own certificate and key.
 
 ## Settings
 
+The variables are the same in every image.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `DK_BACKEND` | required | The backend address: `host:port`. |
-| `DK_PROFILE` | `compat` | Only `compat` is available in this version. |
+| `DK_PROFILE` | `compat` | `compat`, `pq-required`, and `cnsa`. See "Profiles". |
 | `DK_CERT`, `DK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. The user with uid 101 must be able to read both. |
 | `DK_LISTEN` | `8443` | The TLS port. It must be above 1024. |
 | `DK_SELFTEST` | `on` | `off` skips the self-test. The container then has no proof, and it says so. |
-| `DK_FALLBACK_GROUPS` | `secp384r1` | Replaces the classical fallback list. Groups separated by `:`. An empty value removes the fallback. It cannot remove the hybrid groups. |
+| `DK_FALLBACK_GROUPS` | `secp384r1` | `compat` only. Replaces the classical fallback list. Groups separated by `:`. An empty value removes the fallback. It cannot remove the hybrid groups. |
+| `DK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. See "The backend hop". |
+| `DK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | The trust roots for `DK_BACKEND_TLS=verify`, as a PEM file. |
+| `DK_MODE` | `http` | This image supports `http` and `tcp`. `tcp` ends TLS and passes the byte stream to the backend. |
+| `DK_METRICS` | `off` | `on` opens port 9145 with Prometheus metrics. See "Metrics". |
+| `DK_SERVICE` | the container host name | The value of `service` in each access log line. |
+| `DK_CONFIG` | not set | The path of your own native config file. See "Your own config file". |
 
-The group list comes from `profiles.toml`. The image renders it for OpenSSL as
-`X25519MLKEM768:SecP256r1MLKEM768/secp384r1`. The `/` matters: with `:` only, a client that sends a
-classical key share gets a classical connection, although both sides support the hybrid group.
+The image runs as uid 101 and gid 101. It needs no root rights and no Linux capability.
+It runs with `--cap-drop ALL`, `--security-opt no-new-privileges`, and a read-only root file system; it writes below `/tmp` only, so give it a `tmpfs` there.
+
+## Profiles
+
+| Profile | What the server accepts |
+|---|---|
+| `compat` | Hybrid groups first. A classical fallback (`secp384r1`) for old clients. TLS 1.3 and TLS 1.2. |
+| `pq-required` | Hybrid groups only. TLS 1.3 only. A client with classical groups only gets a handshake failure. |
+| `cnsa` | `MLKEM1024` first, then `SecP384r1MLKEM1024`. TLS 1.3 and `TLS_AES_256_GCM_SHA384` only. A best effort; not a compliance claim. Available in `dk-nginx` and `dk-haproxy` only. |
+
+The group list comes from `profiles.toml`. For `compat` this image renders it as `X25519MLKEM768:SecP256r1MLKEM768/secp384r1` (`ssl_ecdh_curve`).
+No profile permits AES-128, a CBC suite, TLS 1.0, or TLS 1.1.
 
 ## The access log
 
-Stdout carries one JSON object per request. Status messages go to stderr.
+Stdout carries one JSON object per request. Status messages and errors go to stderr.
 
 ```
-{"time":"2026-12-03T19:20:11+00:00","service":"3f2a9c1d7b1e","client_addr":"172.18.0.1","tls_version":"TLSv1.3","tls_group":"X25519MLKEM768","tls_cipher":"TLS_AES_256_GCM_SHA384","method":"GET","path":"/","status":200}
+{"time":"2026-12-04T05:10:11+00:00","service":"web","client_addr":"172.18.0.1","tls_version":"TLSv1.3","tls_group":"X25519MLKEM768","tls_cipher":"TLS_AES_256_GCM_SHA384","method":"GET","path":"/","status":200}
 ```
 
-`tls_group` is the negotiated group in nginx spelling. A value such as `secp384r1` means that the connection had no PQ protection.
-The line has no query string and no header value. A TLS handshake with no HTTP request writes no line.
+`tls_group` is the negotiated group, in nginx spelling: `secp384r1`, and `prime256v1` for `secp256r1`.
+The alias table in `profiles.toml` maps each spelling to one name. `schemas/access-log.v1.json` is the schema of the line.
+The line has no query string and no header value. In `tcp` mode it has no `method`, `path`, or `status`.
+
+## The backend hop
+
+With `DK_BACKEND_TLS=off` the proxy sends plain traffic to the backend. Keep that hop on a private network.
+
+`on` and `verify` use TLS 1.3 to the backend and offer the first tier of the profile only (the hybrid groups).
+A backend with no hybrid group fails the connection; this hop has no classical fallback.
+
+- `on` encrypts and accepts every certificate. It does not stop an active attacker.
+- `verify` checks the certificate chain against `DK_BACKEND_CA` and the name against the host part of `DK_BACKEND`.
+
+The startup self-test does not test this hop. Read the backend's own log, or run `dk-probe` against the backend.
+
+## Reload
+
+Send `SIGHUP` to the container (`docker kill -s HUP <container>`). The proxy reads its config and the certificate files again.
+The project's tests make 500 requests during three reloads and see no failed request.
+The image runs the self-test again after the reload. If that self-test fails, the container stops with a non-zero exit code.
+If the proxy does not accept the new certificate or key, the image refuses the reload and the old state stays.
+
+## Metrics
+
+`DK_METRICS=on` opens port 9145. `GET /metrics` returns the Prometheus text format; every other path returns 404.
+Four connection gauges from the `stub_status` variables. The official nginx image has no Prometheus module.
+The port has no TLS and no login. Publish it on a private network only.
+
+## Your own config file
+
+Mount your file and set `DK_CONFIG` to its path. A full `nginx.conf`. It must write its PID file and its temporary files below `/tmp`.
+The image does not render a config then. It ignores `DK_BACKEND`, `DK_BACKEND_TLS`, `DK_MODE`, `DK_METRICS`, and `DK_FALLBACK_GROUPS`.
+The self-test still runs against `DK_LISTEN` with `DK_PROFILE`. A config that fails the profile stops the container.
 
 ## Limits
 
 Read these before you rely on the image.
 
 1. PQ key exchange protects confidentiality. It does not protect authentication. Your certificate stays classical.
-2. The image protects the client-to-proxy hop only. The proxy sends plain HTTP to the backend. Keep that hop on a private network.
+2. The image protects the client-to-proxy hop only. The proxy-to-backend hop needs its own protection: a private network, or `DK_BACKEND_TLS`.
 3. The `compat` profile permits classical connections for old clients. Those connections have no PQ protection. The startup output says so, and the access log shows each one.
 4. Hybrid handshakes are larger. Some old network devices drop them.
-5. This image does not make a system compliant with CNSA 2.0, FIPS 140-3, or any other standard.
+5. This image does not make a system compliant with CNSA 2.0, FIPS 140-3, or any other standard. That includes the `cnsa` profile.
 6. A classical certificate can be forged if its signature algorithm fails. PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live.
 7. A secret that crossed a classical connection before the change stays exposed. Rotate such secrets.
 
-Limits of this version (M1):
+Limits of `dk-nginx`:
+
+- The self-test uses one client library (rustls). It cannot offer `secp521r1`, `X448`, a finite-field group, or `SecP384r1MLKEM1024`. Under `cnsa` it proves `MLKEM1024` only. `dk-probe check --cross-check` tests the other groups with a local `openssl`; the image holds both programs.
+- The metrics are four connection gauges only.
+- The image has no IPv6 listener.
+
+Limits of every image in this version:
 
 - The self-test proves the local listener only. A load balancer in front of the container can still end TLS with a classical group. Run the probe from outside also.
-- The self-test uses one client library (rustls). It makes four handshakes: one that offers hybrid groups first, and one per classical group (`X25519`, `secp256r1`, `secp384r1`) that sends a key share for that group only. It cannot offer `secp521r1` or a finite-field group, so it does not test a key share for those.
-- The self-test cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite. The cipher setting excludes them. The project's tests prove that with OpenSSL for a CBC suite. A suite with RSA key exchange is not tested.
-- `linux/arm64` and `linux/amd64` are tested, each on its own CI runner. No multi-arch image exists yet. Only the `compat` profile exists.
-- The image has no IPv6 listener.
+- The self-test cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite. The cipher setting excludes them. The project's tests prove a CBC refusal with OpenSSL. A suite with RSA key exchange is not tested.
 - Session tickets and session resumption follow the nginx defaults.
-- The image has a shell, because the entrypoint is a shell script and the official nginx image is based on Debian.
-- The image is not signed. Do not use it in production.
+- TLS 1.0 and TLS 1.1 are off. The project's tests prove that with an OpenSSL 1.1.1 client.
+- `linux/arm64` and `linux/amd64` are tested, each on its own CI runner. No multi-arch image is published yet.
+- The image has a shell, because the entrypoint is a shell script.
+- A weak certificate (for example RSA 2048, or a SHA-256 signature) does not stop the container. The startup output names it. See `docs/certificates.md`.

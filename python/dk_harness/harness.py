@@ -257,12 +257,14 @@ class Harness:
         files: Mapping[str, Path] | None = None,
         certs: bool = True,
         entrypoint: str | None = None,
+        docker_args: Sequence[str] = (),
     ) -> Container:
         """Create a container on the network, copy files into it, and start it.
 
         ``alias`` is its host name on the network. ``files`` maps a container
         path to a local file; the harness copies it before the start.
         ``entrypoint`` replaces the image entrypoint; an empty string removes it.
+        ``docker_args`` are more ``docker create`` arguments.
         """
         name = f"{names.PREFIX}t-{self.run_id}-{alias}"
         args = ["create", "--name", name, "--network", self.network, "--network-alias", alias]
@@ -272,7 +274,7 @@ class Harness:
             args += ["-e", f"{key}={value}"]
         if entrypoint is not None:
             args += ["--entrypoint", entrypoint]
-        docker(*args, image, *command)
+        docker(*args, *docker_args, image, *command)
         container = Container(name=name, alias=alias)
         self._containers.append(container)
         for target, source in (files or {}).items():

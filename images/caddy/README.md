@@ -1,0 +1,145 @@
+# dk-caddy
+
+The official Caddy image with one added layer: a TLS policy, and a proof at startup.
+The image ends TLS with a hybrid group and sends the request to your backend. Your application does not change.
+
+Status: milestone M3. The `dk-` name is a placeholder. The image is not signed yet. Do not use it in production.
+
+## What you get
+
+- Caddy and Go `crypto/tls` from the official image `caddy:2`, pinned by digest. The image does not rebuild or patch them.
+- Three profiles from one data file (`profiles.toml`). This image supports `compat` and `pq-required`.
+- A self-test at each start. It makes real TLS handshakes against the local listener and reads the negotiated group.
+  It also proves that the server selects a hybrid group when a client sends a classical key share only.
+  If the test cannot prove the profile, the container prints the reason and exits with a non-zero code.
+- A JSON access log on stdout, with the same field names in every image.
+- One line at startup for each active limit.
+
+## Quick start
+
+```
+docker compose -f images/caddy/compose.yaml up -d
+docker compose -f images/caddy/compose.yaml logs dk-caddy | grep -E 'self-test|limit'
+```
+
+Expected first line:
+
+```
+dk-caddy: self-test PASS: Caddy 2.11.9, Go 1.27.3 crypto/tls, profile compat, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
+```
+
+Check it from outside the container, with two different clients:
+
+```
+dk-probe tls localhost:8443 --json
+openssl s_client -connect localhost:8443 -brief </dev/null 2>&1 | grep -E 'Negotiated TLS1.3 group|Peer Temp Key'
+```
+
+`openssl` must be version 3.5 or later. An older client cannot offer a hybrid group; under `compat` it gets the classical fallback.
+
+The Compose example makes a self-signed test certificate. For real use, mount your own certificate and key.
+
+## Settings
+
+The variables are the same in every image.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DK_BACKEND` | required | The backend address: `host:port`. |
+| `DK_PROFILE` | `compat` | `compat` and `pq-required`. See "Profiles". |
+| `DK_CERT`, `DK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. The user with uid 101 must be able to read both. |
+| `DK_LISTEN` | `8443` | The TLS port. It must be above 1024. |
+| `DK_SELFTEST` | `on` | `off` skips the self-test. The container then has no proof, and it says so. |
+| `DK_FALLBACK_GROUPS` | `secp384r1` | `compat` only. Replaces the classical fallback list. Groups separated by `:`. An empty value removes the fallback. It cannot remove the hybrid groups. |
+| `DK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. See "The backend hop". |
+| `DK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | The trust roots for `DK_BACKEND_TLS=verify`, as a PEM file. |
+| `DK_MODE` | `http` | This image supports `http` only. `tcp` ends TLS and passes the byte stream to the backend. |
+| `DK_METRICS` | `off` | `on` opens port 9145 with Prometheus metrics. See "Metrics". |
+| `DK_SERVICE` | the container host name | The value of `service` in each access log line. |
+| `DK_CONFIG` | not set | The path of your own native config file. See "Your own config file". |
+
+The image runs as uid 101 and gid 101. It needs no root rights and no Linux capability.
+It runs with `--cap-drop ALL`, `--security-opt no-new-privileges`, and a read-only root file system; it writes below `/tmp` only, so give it a `tmpfs` there.
+
+## Profiles
+
+| Profile | What the server accepts |
+|---|---|
+| `compat` | Hybrid groups first. A classical fallback (`secp384r1`) for old clients. TLS 1.3 and TLS 1.2. |
+| `pq-required` | Hybrid groups only. TLS 1.3 only. A client with classical groups only gets a handshake failure. |
+| `cnsa` | `MLKEM1024` first, then `SecP384r1MLKEM1024`. TLS 1.3 and `TLS_AES_256_GCM_SHA384` only. A best effort; not a compliance claim. Available in `dk-nginx` and `dk-haproxy` only. |
+
+The group list comes from `profiles.toml`. For `compat` this image renders it as `curves x25519mlkem768 secp384r1`.
+No profile permits AES-128, a CBC suite, TLS 1.0, or TLS 1.1.
+
+## The access log
+
+Stdout carries one JSON object per request. Status messages and errors go to stderr.
+
+```
+{"time":"2026-12-04T05:10:11.123Z","status":200,"path":"/","method":"GET","tls_cipher":"TLS_AES_128_GCM_SHA256","tls_group":null,"tls_version":"tls1.3","client_addr":"172.18.0.1","service":"web"}
+```
+
+`tls_group` is the negotiated group, in always `null`: Caddy cannot report the negotiated group.
+The alias table in `profiles.toml` maps each spelling to one name. `schemas/access-log.v1.json` is the schema of the line.
+The line has no query string and no header value. In `tcp` mode it has no `method`, `path`, or `status`.
+
+## The backend hop
+
+With `DK_BACKEND_TLS=off` the proxy sends plain traffic to the backend. Keep that hop on a private network.
+
+`on` and `verify` use TLS 1.3 to the backend and offer the first tier of the profile only (the hybrid groups).
+A backend with no hybrid group fails the connection; this hop has no classical fallback.
+
+- `on` encrypts and accepts every certificate. It does not stop an active attacker.
+- `verify` checks the certificate chain against `DK_BACKEND_CA` and the name against the host part of `DK_BACKEND`.
+
+The startup self-test does not test this hop. Read the backend's own log, or run `dk-probe` against the backend.
+
+## Reload
+
+`dk-caddy` has no reload. A `SIGHUP` prints one line and changes nothing. Restart the container to read a new certificate.
+
+## Metrics
+
+`DK_METRICS=on` opens port 9145. `GET /metrics` returns the Prometheus text format; every other path returns 404.
+The `metrics` handler of Caddy.
+The port has no TLS and no login. Publish it on a private network only.
+
+## Your own config file
+
+Mount your file and set `DK_CONFIG` to its path. A Caddyfile, or native JSON when the file name ends with `.json`.
+The image does not render a config then. It ignores `DK_BACKEND`, `DK_BACKEND_TLS`, `DK_MODE`, `DK_METRICS`, and `DK_FALLBACK_GROUPS`.
+The self-test still runs against `DK_LISTEN` with `DK_PROFILE`. A config that fails the profile stops the container.
+
+## Limits
+
+Read these before you rely on the image.
+
+1. PQ key exchange protects confidentiality. It does not protect authentication. Your certificate stays classical.
+2. The image protects the client-to-proxy hop only. The proxy-to-backend hop needs its own protection: a private network, or `DK_BACKEND_TLS`.
+3. The `compat` profile permits classical connections for old clients. Those connections have no PQ protection. The startup output says so.
+4. Hybrid handshakes are larger. Some old network devices drop them.
+5. This image does not make a system compliant with CNSA 2.0, FIPS 140-3, or any other standard. That includes the `cnsa` profile.
+6. A classical certificate can be forged if its signature algorithm fails. PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live.
+7. A secret that crossed a classical connection before the change stays exposed. Rotate such secrets.
+
+Limits of `dk-caddy`:
+
+- **Caddy cannot log the negotiated group.** Each access log line has `"tls_group": null`. Caddy 2.11.9 has no log field and no placeholder for it (upstream gap UG-1). To see the group of a connection, use `dk-probe` from the client side.
+- **Caddy accepts `TLS_AES_128_GCM_SHA256` in TLS 1.3, and no setting changes that.** Go `crypto/tls` fixes the TLS 1.3 cipher suites. A default OpenSSL client gets AES-128 from this image. The image applies the profile's cipher list in TLS 1.2 only. For the full cipher policy, use `dk-nginx` or `dk-haproxy`.
+- **Caddy supports one hybrid group only: `X25519MLKEM768`.** It rejects `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`.
+- **The `cnsa` profile is not available.** The image exits with a non-zero code and names the reason.
+- **No stream mode.** `DK_MODE=tcp` stops the container before it listens.
+- **No reload.** The admin endpoint is off. A `SIGHUP` prints one line and changes nothing. Restart the container to read a new certificate.
+- **No automatic certificates.** This image turns off Caddy's ACME client (`auto_https off`) and HTTP/3. It serves the certificate that you mount.
+
+Limits of every image in this version:
+
+- The self-test proves the local listener only. A load balancer in front of the container can still end TLS with a classical group. Run the probe from outside also.
+- The self-test cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite. The cipher setting excludes them. The project's tests prove a CBC refusal with OpenSSL. A suite with RSA key exchange is not tested.
+- Session tickets and session resumption follow the Caddy defaults.
+- TLS 1.0 and TLS 1.1 are off. The project's tests prove that with an OpenSSL 1.1.1 client.
+- `linux/arm64` and `linux/amd64` are tested, each on its own CI runner. No multi-arch image is published yet.
+- The image has a shell, because the entrypoint is a shell script.
+- A weak certificate (for example RSA 2048, or a SHA-256 signature) does not stop the container. The startup output names it. See `docs/certificates.md`.

@@ -1,0 +1,58 @@
+# Example: dk-envoy in front of a sample HTTP backend.
+#
+#   docker compose -f images/envoy/compose.yaml up -d
+#   docker compose -f images/envoy/compose.yaml logs dk-envoy | grep self-test
+#
+# The `certs` service makes a self-signed test certificate at the first start.
+# For real use, remove it and mount your own certificate and key at /certs.
+# The image pins equal images/_shared/versions.env.
+
+name: dk-envoy-example
+
+services:
+  certs:
+    image: nginx:mainline@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3
+    user: "0:0"
+    network_mode: none
+    volumes:
+      - certs:/certs
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ ! -s /certs/tls.key ]; then
+          umask 077
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
+            -keyout /certs/tls.key -out /certs/tls.crt -days 30 \
+            -subj /CN=localhost -addext subjectAltName=DNS:localhost 2>/dev/null
+          chmod 0444 /certs/tls.crt
+          chmod 0400 /certs/tls.key
+          chown 101:101 /certs/tls.crt /certs/tls.key
+          echo "certs: made a self-signed test certificate (ECDSA P-384, 30 days)"
+        fi
+
+  # The sample backend: the official nginx image with its default page, on plain HTTP.
+  backend:
+    image: nginx:mainline@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3
+
+  dk-envoy:
+    image: dk-envoy:dev
+    build:
+      context: ../..
+      dockerfile: images/Dockerfile
+      target: envoy
+    environment:
+      DK_BACKEND: backend:80
+      DK_PROFILE: compat
+    ports:
+      - "127.0.0.1:${DK_EXAMPLE_PORT:-8443}:8443"
+    volumes:
+      - certs:/certs:ro
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+      backend:
+        condition: service_started
+
+volumes:
+  certs:

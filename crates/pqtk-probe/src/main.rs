@@ -37,6 +37,11 @@ enum Command {
         #[command(flatten)]
         common: Common,
     },
+    /// Read a certificate file and print its algorithms and its strength.
+    Cert {
+        /// A PEM file. The first certificate is the leaf.
+        file: std::path::PathBuf,
+    },
     /// Read the SSH key exchange list of a server and predict the negotiated algorithm.
     Ssh {
         /// The target, as host:port.
@@ -343,6 +348,42 @@ fn run() -> ExitCode {
             } else {
                 EXIT_CONNECTION
             })
+        }
+        Command::Cert { file } => {
+            let text = match std::fs::read_to_string(&file) {
+                Ok(text) => text,
+                Err(e) => {
+                    eprintln!("{PROBE_BIN}: cannot read {}: {e}", file.display());
+                    return ExitCode::from(EXIT_CONNECTION);
+                }
+            };
+            let facts = match pqtk_probe_core::cert::read_pem(&text) {
+                Ok(facts) => facts,
+                Err(e) => {
+                    eprintln!("{PROBE_BIN}: {}: {e}", file.display());
+                    return ExitCode::from(EXIT_CONNECTION);
+                }
+            };
+            let class = |c: Option<pqtk_probe_core::cert::CertClass>| c.map_or("-", |c| c.as_str());
+            println!(
+                "cert_signature_algorithm: {} ({})",
+                facts.signature_algorithm,
+                class(facts.signature_class)
+            );
+            println!(
+                "cert_key_algorithm: {} ({})",
+                facts.key_algorithm,
+                class(facts.key_class)
+            );
+            println!(
+                "cert_key_bits: {}",
+                facts.key_bits.map_or("-".to_string(), |b| b.to_string())
+            );
+            println!(
+                "cert_strength: {}",
+                facts.strength(profiles.cert_strength()).as_str()
+            );
+            ExitCode::SUCCESS
         }
         Command::Ssh {
             target,

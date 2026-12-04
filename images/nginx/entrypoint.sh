@@ -24,6 +24,9 @@ tls_lib_version() {
     printf '%s' "$lib"
 }
 
+# The proxy can write a second copy of the access log to a file.
+LOG_FILE=yes
+
 # shellcheck source=images/_shared/pqtk-lib.sh
 . /usr/share/pqtk/pqtk-lib.sh
 pqtk_main

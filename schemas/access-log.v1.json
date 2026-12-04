@@ -16,6 +16,11 @@
       "type": ["string", "null"]
     },
     "tls_cipher": { "type": "string", "minLength": 1 },
+    "tls_cert_sig": {
+      "description": "The signature algorithm of the server certificate, as pqtk-probe prints it. Absent when the image does not know the certificate file.",
+      "type": "string",
+      "minLength": 1
+    },
     "method": { "type": "string" },
     "path": { "type": "string" },
     "status": { "type": "integer", "minimum": 0, "maximum": 599 }

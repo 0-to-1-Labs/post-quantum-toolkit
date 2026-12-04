@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -250,6 +251,59 @@ def test_a_native_config_with_classical_groups_only_stops_the_container(
     assert "self-test PASS" not in stderr
 
 
+# -- The certificate signature in the log line, and the log file ---------------
+
+
+def test_the_log_line_names_the_certificate_signature_algorithm(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container
+) -> None:
+    """The harness certificate is ECDSA P-384 with SHA-384."""
+    host = f"certsig-{spec.id}"
+    container = harness.start_proxy(image, host, BACKEND)
+    assert harness.curl(f"https://{host}:{PORT}/certsig").status == 404
+    assert container.log_line_for("/certsig")["tls_cert_sig"] == "ecdsa-with-SHA384"
+
+
+def test_an_ml_dsa_certificate_gives_a_pq_signature_name(
+    harness: Harness, nginx_image: str, backend: Container
+) -> None:
+    """Only OpenSSL 3.5 serves an ML-DSA certificate here; the client must know ML-DSA."""
+    harness.make_cert("mldsa65", "-newkey", "ML-DSA-65")
+    env = {**BACKEND, "PQTK_CERT": "/certs/mldsa65.crt", "PQTK_KEY": "/certs/mldsa65.key"}
+    container = harness.start_proxy(nginx_image, "certsig-mldsa", env)
+    assert harness.curl(f"https://certsig-mldsa:{PORT}/mldsa").status == 404
+    assert container.log_line_for("/mldsa")["tls_cert_sig"] == "ML-DSA-65"
+
+
+def test_the_access_log_file_gets_the_same_lines(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container
+) -> None:
+    volume = harness.make_volume(f"logs-{spec.id}")
+    # A new volume belongs to root. The image user must write to it.
+    docker(
+        "run", "--rm", "-v", f"{volume}:/logs", harness.toolbox_image,
+        "chown", "101:101", "/logs",
+    )  # fmt: skip
+    env = {**BACKEND, "PQTK_ACCESS_LOG_FILE": "/logs/access.log"}
+    host = f"logfile-{spec.id}"
+    if spec.proxy in ("haproxy", "caddy"):
+        # These two proxies cannot write a second copy of the access log.
+        container = harness.start(image, host, env=env, docker_args=["-v", f"{volume}:/logs"])
+        assert container.wait(timeout=60) == 1
+        assert f"PQTK_ACCESS_LOG_FILE is not available in {spec.name}" in container.stderr()
+        return
+    container = harness.start_proxy(image, host, env, docker_args=["-v", f"{volume}:/logs"])
+    assert harness.curl(f"https://{host}:{PORT}/to-file").status == 404
+    entry = container.log_line_for("/to-file")
+    for _ in range(60):
+        text = container.exec("cat", "/logs/access.log", check=False).stdout
+        if "/to-file" in text:
+            break
+        time.sleep(0.25)
+    lines = [json.loads(line) for line in text.splitlines() if "/to-file" in line]
+    assert lines == [entry]
+
+
 # -- Reload (IMG-R13) ---------------------------------------------------------
 
 REQUESTS = 500
@@ -280,7 +334,17 @@ def test_a_reload_drops_no_connection_and_reads_the_new_certificate(
 
     container.wait_for_stderr("self-test PASS after the reload")
     assert container.running()
+    # IMG-R24 holds after a reload also: `access_log` fails on a line that is not JSON.
+    assert len(container.access_log()) >= REQUESTS
     assert harness.served_cert_fingerprint(host, PORT) != before
+    assert container.access_log()[-1]["tls_cert_sig"] == "ecdsa-with-SHA384"
+
+    # A certificate with another signature algorithm: the log field follows it.
+    harness.make_cert(name, "-newkey", "rsa:3072", "-sha256")
+    docker("kill", "-s", "HUP", container.name)
+    time.sleep(4)
+    assert harness.curl(f"https://{host}:{PORT}/after-rsa").status == 404
+    assert container.log_line_for("/after-rsa")["tls_cert_sig"] == "sha256WithRSAEncryption"
     run = harness.probe("check", f"{host}:{PORT}", "--profile", "compat", "--json")
     assert run.exit_code == 0, run.stdout + run.stderr
 
@@ -347,6 +411,7 @@ def test_stream_mode_passes_bytes_and_logs_the_group(
             "tls_version",
             "tls_group",
             "tls_cipher",
+            "tls_cert_sig",
         }
         assert line["service"] == host
     assert any(canonical_group(line["tls_group"]) == HYBRID for line in served)

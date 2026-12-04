@@ -69,6 +69,7 @@
 	# A placeholder that Caddy does not know gives `null`.
 	log_append tls_group {http.request.tls.group}
 	log_append tls_cipher {http.request.tls.cipher_suite}
+@certsig 	log_append tls_cert_sig ${PQTK_CERT_SIG}
 	log_append method {http.request.method}
 	log_append path {http.request.uri.path}
 

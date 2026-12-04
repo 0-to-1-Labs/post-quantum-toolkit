@@ -15,6 +15,7 @@
 #   CHECK_FLAGS    more arguments for the self-test; empty for most images
 #   UNIX_PREFIX    what the proxy writes before the path of a Unix socket backend
 #   ACME           "yes" when the proxy has its own ACME client (PQTK_ACME=on)
+#   LOG_FILE       "yes" when the proxy can write the access log to a file also
 # The entrypoint defines:
 #   proxy_check FILE    validate a config file; non-zero on error
 #   proxy_start FILE    start the proxy in the background; set `pid`
@@ -80,6 +81,20 @@ pqtk_settings() {
     PQTK_CONFIG=${PQTK_CONFIG:-}
     PQTK_SERVICE=${PQTK_SERVICE:-$(cat /proc/sys/kernel/hostname 2>/dev/null || echo unknown)}
 
+    PQTK_ACCESS_LOG_FILE=${PQTK_ACCESS_LOG_FILE:-}
+    if [ -n "$PQTK_ACCESS_LOG_FILE" ]; then
+        [ "${LOG_FILE:-no}" = yes ] ||
+            fail "PQTK_ACCESS_LOG_FILE is not available in $NAME: the proxy cannot write a log file. Read the container output in place of a file."
+        safe PQTK_ACCESS_LOG_FILE "$PQTK_ACCESS_LOG_FILE"
+        case $PQTK_ACCESS_LOG_FILE in
+            /*) ;;
+            *) fail "PQTK_ACCESS_LOG_FILE must be an absolute path. It is '$PQTK_ACCESS_LOG_FILE'." ;;
+        esac
+        log_dir=${PQTK_ACCESS_LOG_FILE%/*}
+        if ! { [ -d "${log_dir:-/}" ] && [ -w "${log_dir:-/}" ]; }; then
+            fail "cannot write to the directory of PQTK_ACCESS_LOG_FILE ($PQTK_ACCESS_LOG_FILE). Mount a volume there that uid $(id -u) can write."
+        fi
+    fi
     PQTK_ACME=${PQTK_ACME:-off}
     one_of PQTK_ACME "$PQTK_ACME" on off
     one_of PQTK_SELFTEST "$PQTK_SELFTEST" on off
@@ -239,6 +254,8 @@ tag_on() {
         bverify) [ "$PQTK_BACKEND_TLS" = verify ] ;;
         bnoverify) [ "$PQTK_BACKEND_TLS" = on ] ;;
         bplain) [ "$PQTK_BACKEND_TLS" = off ] ;;
+        logfile) [ -n "$PQTK_ACCESS_LOG_FILE" ] ;;
+        certsig) [ -n "${PQTK_CERT_SIG-}" ] ;;
         acme) [ "$PQTK_ACME" = on ] ;;
         noacme) [ "$PQTK_ACME" = off ] ;;
         acmeroot) [ -n "${PQTK_ACME_CA_ROOT-}" ] ;;
@@ -257,7 +274,7 @@ pqtk_render() { # TEMPLATE OUTPUT
     template=$1 output=$2
     [ -r "$template" ] || fail "cannot read the template $template"
     set --
-    for tag in http tcp metrics acme noacme acmeroot btls bverify bnoverify bplain bunix bhost \
+    for tag in http tcp metrics logfile certsig acme noacme acmeroot btls bverify bnoverify bplain bunix bhost \
         tls12 tls13only; do
         if tag_on "$tag"; then
             set -- "$@" -e "/^@begin $tag\$/d" -e "/^@end $tag\$/d" -e "s|^@$tag ||"
@@ -270,7 +287,7 @@ pqtk_render() { # TEMPLATE OUTPUT
         PQTK_GROUPS PQTK_GROUPS_SPACE PQTK_GROUPS_COMMA \
         PQTK_BACKEND_GROUPS PQTK_BACKEND_GROUPS_SPACE PQTK_BACKEND_GROUPS_COMMA \
         PQTK_CIPHERSUITES PQTK_CIPHERS PQTK_CIPHERS_SPACE PQTK_CIPHERS_COMMA \
-        PQTK_DOMAIN PQTK_ACME_EMAIL PQTK_ACME_SERVER PQTK_ACME_CA_ROOT PQTK_ACME_DIR PQTK_ACME_HTTP_PORT; do
+        PQTK_ACCESS_LOG_FILE PQTK_CERT_SIG PQTK_DOMAIN PQTK_ACME_EMAIL PQTK_ACME_SERVER PQTK_ACME_CA_ROOT PQTK_ACME_DIR PQTK_ACME_HTTP_PORT; do
         eval "value=\${$var-}"
         # shellcheck disable=SC1003  # a literal backslash
         case $value in
@@ -283,6 +300,18 @@ pqtk_render() { # TEMPLATE OUTPUT
     if grep -n -e '^@' -e '\${[A-Z_]*}' "$output" >&2; then
         fail "the template $template has a tag or a variable that the image does not know (see the lines above)"
     fi
+}
+
+# The signature algorithm of the certificate file, for the `tls_cert_sig` log
+# field. No proxy has a log variable for it. Empty with ACME: no file then.
+read_cert_sig() {
+    PQTK_CERT_SIG=
+    [ "$PQTK_ACME" = off ] || return 0
+    PQTK_CERT_SIG=$("$PROBE" cert "$PQTK_CERT" | sed -n 's/^cert_signature_algorithm: \(.*\) (.*/\1/p') ||
+        fail "cannot read the certificate file $PQTK_CERT (see the line above)"
+    case $PQTK_CERT_SIG in
+        '' | *[!A-Za-z0-9._-]*) fail "the certificate file $PQTK_CERT has no signature algorithm that the probe can read" ;;
+    esac
 }
 
 stop_proxy() {
@@ -358,7 +387,16 @@ do_reload() {
         log "SIGHUP: $NAME has no reload. Restart the container."
         return 0
     fi
-    if ! proxy_check "$CONF"; then
+    if [ -z "$PQTK_CONFIG" ]; then
+        # Render again: the log field `tls_cert_sig` follows the certificate file.
+        # A subshell: a failure in it must not stop the container.
+        if ! (read_cert_sig && pqtk_render "$TEMPLATE_DIR/$CONF_NAME.template" "$CONF.new" && proxy_check "$CONF.new"); then
+            rm -f "$CONF.new"
+            log "reload REFUSED: the proxy does not accept the config or the certificate. The old state stays."
+            return 0
+        fi
+        mv -f "$CONF.new" "$CONF"
+    elif ! proxy_check "$CONF"; then
         log "reload REFUSED: the proxy does not accept the config or the certificate. The old state stays."
         return 0
     fi
@@ -386,6 +424,7 @@ pqtk_main() {
         log "PQTK_CONFIG is set: $NAME uses your config file $CONF. It ignores PQTK_BACKEND, PQTK_BACKEND_TLS, PQTK_MODE, PQTK_METRICS, and PQTK_FALLBACK_GROUPS."
     else
         CONF=$RUN_DIR/$CONF_NAME
+        read_cert_sig
         pqtk_render "$TEMPLATE_DIR/$CONF_NAME.template" "$CONF"
     fi
 

@@ -47,9 +47,28 @@ static_resources:
                           tls_version: "%DOWNSTREAM_TLS_VERSION%"
                           tls_group: "%DOWNSTREAM_TLS_GROUP%"
                           tls_cipher: "%DOWNSTREAM_TLS_CIPHER%"
+                          tls_cert_sig: "${PQTK_CERT_SIG}"
                           method: "%REQ(:METHOD)%"
                           path: "%PATH(NQ)%"
                           status: "%RESPONSE_CODE%"
+@begin logfile
+                  - name: envoy.access_loggers.file
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.access_loggers.file.v3.FileAccessLog
+                      path: ${PQTK_ACCESS_LOG_FILE}
+                      log_format:
+                        json_format:
+                          time: "%START_TIME(%Y-%m-%dT%H:%M:%SZ)%"
+                          service: "${PQTK_SERVICE}"
+                          client_addr: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+                          tls_version: "%DOWNSTREAM_TLS_VERSION%"
+                          tls_group: "%DOWNSTREAM_TLS_GROUP%"
+                          tls_cipher: "%DOWNSTREAM_TLS_CIPHER%"
+                          tls_cert_sig: "${PQTK_CERT_SIG}"
+                          method: "%REQ(:METHOD)%"
+                          path: "%PATH(NQ)%"
+                          status: "%RESPONSE_CODE%"
+@end logfile
                 route_config:
                   virtual_hosts:
                     - name: all

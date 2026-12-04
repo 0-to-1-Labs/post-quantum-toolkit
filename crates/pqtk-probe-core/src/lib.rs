@@ -4,7 +4,7 @@
 //! the handshake. The crate reads the negotiated group from the completed
 //! handshake; it never infers it from a list of supported groups.
 
-mod cert;
+pub mod cert;
 mod check;
 mod cross;
 mod ssh;

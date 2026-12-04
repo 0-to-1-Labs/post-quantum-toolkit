@@ -96,6 +96,7 @@ Environment variables, the same for every image:
 | `PQTK_MODE` | `http` | `http` or `tcp`. `tcp` ends TLS and passes the byte stream to the backend (IMG-R17). `pqtk-caddy` and `pqtk-envoy` refuse `tcp`. |
 | `PQTK_SERVICE` | the container host name | The value of the `service` field in each access log line. |
 | `PQTK_ACME` | `off` | `pqtk-caddy` only. `on` makes Caddy obtain and renew its certificate with ACME. See "ACME in `pqtk-caddy`". Every other image refuses `on`. |
+| `PQTK_ACCESS_LOG_FILE` | not set | A file that gets a second copy of each access log line, for a log reader such as `pqtk-monitor`. `pqtk-nginx` and `pqtk-envoy` only. HAProxy cannot write a log file, and Caddy sends its access log to one target only (tested 2026-12-04: a second `log` directive takes the lines away from the first). `pqtk-haproxy` and `pqtk-caddy` refuse the variable. The image does not rotate the file. |
 | `PQTK_CONFIG` | not set | Path of a full native config file that the user mounted. The image does not render a config. The self-test still runs (IMG-R26). |
 | `PQTK_FALLBACK_GROUPS` | from profile | Override the classical fallback list. Groups separated by `:`. An empty value removes the fallback. The value cannot change the hybrid tier. |
 
@@ -142,7 +143,7 @@ Before the first certificate, Caddy answers each handshake with an alert, and th
 ### Reload
 
 `SIGHUP` to the container reloads the proxy config and the certificate files, on `pqtk-nginx` (`nginx -s reload` behavior) and `pqtk-haproxy` (master-worker reload).
-The image does not render the config again. After the reload it runs the self-test again. If that self-test fails, the image stops the proxy and exits non-zero.
+The image renders the config again from the same variables, so that `tls_cert_sig` follows a new certificate. The proxy's own check must accept the new config before the reload; if not, the old state stays. After the reload it runs the self-test again. If that self-test fails, the image stops the proxy and exits non-zero.
 `pqtk-caddy` and `pqtk-envoy` have no reload in version 1: a `SIGHUP` prints one line and changes nothing. Restart the container.
 
 ### Metrics
@@ -155,12 +156,14 @@ The port has no TLS and no login. Publish it on a private network only. The READ
 ### Logging
 
 Each access log line is JSON and includes `tls_version`, `tls_group`, `tls_cipher`, `client_addr`, and `service` (the value of `PQTK_SERVICE`, default: the container host name).
+It also has `tls_cert_sig`: the signature algorithm of the server certificate, as `pqtk-probe cert` prints it (for example `ecdsa-with-SHA384` or `ML-DSA-65`). No proxy has a log variable for this (checked 2026-12-04: nginx, HAProxy, Envoy, Caddy), so the entrypoint reads the certificate file at startup and at each reload and writes the value into the log format. The field is absent with `PQTK_ACME=on` and with `PQTK_CONFIG`.
 The field names are the same for every image. Spec 06 reads this format.
 Stdout carries access log lines only. Status lines, limit lines, and errors go to stderr.
 A line can also carry `time`, `method`, `path`, and `status`. It never carries a query string or a header value.
 The value of `tls_group` is the proxy's own spelling (`secp384r1`, `SECP384R1`, `P-384`). `profiles.toml` holds the alias table. Readers map the value to the canonical name.
 The value of `tls_version` is the proxy's own spelling also: `TLSv1.3` (nginx, HAProxy, Envoy) or `tls1.3` (Caddy). Readers map it. (Tested 2026-12-04.)
 `schemas/access-log.v1.json` is the JSON Schema of the line. In `tcp` mode the line has no `method`, `path`, or `status`.
+HAProxy writes its own process messages to the log target also (tested 2026-12-04: "Proxy pqtk_tls stopped" at each reload). The `pqtk-haproxy` entrypoint passes HAProxy's stdout through a filter: a line that does not start with `{` goes to stderr.
 `pqtk-haproxy` writes a failed handshake and a malformed request to stderr as a text line. They are not access log objects. `pqtk-nginx`, `pqtk-caddy`, and `pqtk-envoy` do not log a failed handshake.
 `pqtk-caddy` cannot fill `tls_group` until Caddy exposes the negotiated group. Its log line carries `"tls_group": null`.
 

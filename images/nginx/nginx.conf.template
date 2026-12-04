@@ -25,6 +25,7 @@ http {
     log_format pqtk_json escape=json
         '{"time":"$time_iso8601","service":"${PQTK_SERVICE}","client_addr":"$remote_addr",'
         '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
+        '"tls_cert_sig":"${PQTK_CERT_SIG}",'
         '"method":"$request_method","path":"$uri","status":$status}';
 
     upstream pqtk_backend {
@@ -34,6 +35,7 @@ http {
     server {
         listen ${PQTK_LISTEN} ssl;
         access_log /dev/stdout pqtk_json;
+@logfile         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json;
 
         ssl_certificate ${PQTK_CERT};
         ssl_certificate_key ${PQTK_KEY};
@@ -96,7 +98,8 @@ http {
 stream {
     log_format pqtk_json escape=json
         '{"time":"$time_iso8601","service":"${PQTK_SERVICE}","client_addr":"$remote_addr",'
-        '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher"}';
+        '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
+        '"tls_cert_sig":"${PQTK_CERT_SIG}"}';
 
     upstream pqtk_backend {
         server ${PQTK_BACKEND_ADDR};
@@ -105,6 +108,7 @@ stream {
     server {
         listen ${PQTK_LISTEN} ssl;
         access_log /dev/stdout pqtk_json;
+@logfile         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json;
 
         ssl_certificate ${PQTK_CERT};
         ssl_certificate_key ${PQTK_KEY};

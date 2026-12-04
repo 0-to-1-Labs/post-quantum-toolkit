@@ -45,6 +45,12 @@ def probe_image() -> str:
 
 
 @pytest.fixture(scope="session")
+def monitor_image(probe_image: str) -> str:
+    """Build the monitor image (a static binary in an empty image)."""
+    return _build("monitor", names.MONITOR_IMAGE)
+
+
+@pytest.fixture(scope="session")
 def nginx_image(build_image: Callable[[ImageSpec], str]) -> str:
     """Build the pqtk-nginx image."""
     return build_image(images.NGINX)

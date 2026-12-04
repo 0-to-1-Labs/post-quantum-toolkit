@@ -12,8 +12,15 @@ UNIX_PREFIX=unix@
 
 proxy_check() { haproxy -c -q -f "$1"; }
 
+# HAProxy writes its own messages to the log target also, for example
+# "Proxy pqtk_tls stopped" at a reload. Stdout must hold JSON access log lines
+# only, so a filter sends every other line to stderr.
 proxy_start() {
-    haproxy -W -db -f "$1" &
+    fifo=$RUN_DIR/stdout.fifo
+    rm -f "$fifo"
+    mkfifo "$fifo"
+    sed -u -n -e '/^{/p' -e '/^{/!w /dev/stderr' <"$fifo" &
+    haproxy -W -db -f "$1" >"$fifo" &
     pid=$!
 }
 

@@ -29,6 +29,9 @@ proxy_version() { envoy --version | sed -n 's|.*version: [0-9a-f]*/\([0-9.]*\)/.
 # Envoy prints the library name and no version.
 tls_lib_version() { envoy --version | sed -n 's|.*/\([A-Za-z]*SSL\)[^/]*$|\1|p'; }
 
+# The proxy can write a second copy of the access log to a file.
+LOG_FILE=yes
+
 # shellcheck source=images/_shared/pqtk-lib.sh
 . /usr/share/pqtk/pqtk-lib.sh
 pqtk_main

@@ -240,6 +240,22 @@ fn key_facts(
 }
 
 /// Reads the facts of one DER certificate. `None` when it does not parse.
+/// Reads the first certificate of a PEM text: the leaf of a certificate file.
+///
+/// The probe reads the file and reports. It does not validate the chain.
+pub fn read_pem(text: &str) -> Result<CertFacts, String> {
+    const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    let start = text
+        .find(BEGIN)
+        .ok_or_else(|| "the file holds no PEM certificate".to_string())?;
+    let (label, der) = x509_cert::der::pem::decode_vec(&text.as_bytes()[start..])
+        .map_err(|e| format!("the PEM text is not valid: {e}"))?;
+    if label != "CERTIFICATE" {
+        return Err(format!("the first PEM block is {label}, not CERTIFICATE"));
+    }
+    read_leaf(&der).ok_or_else(|| "the certificate does not parse".to_string())
+}
+
 pub fn read_leaf(der: &[u8]) -> Option<CertFacts> {
     // The `Raw` profile reads a certificate as it is. The probe reports; it does not validate.
     let cert = CertificateInner::<Raw>::from_der(der).ok()?;

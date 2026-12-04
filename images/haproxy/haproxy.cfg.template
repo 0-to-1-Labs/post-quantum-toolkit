@@ -43,11 +43,11 @@ frontend pqtk_tls
     # One JSON object per request. `tls_group` is the negotiated group, in
     # HAProxy spelling (upper case). The line has no query string and no header value.
     http-request set-var(txn.pqtk_path) path
-    log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"${PQTK_SERVICE}","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","method":"%HM","path":"%[var(txn.pqtk_path),json(utf8s)]","status":%ST}'
+    log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"${PQTK_SERVICE}","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","tls_cert_sig":"${PQTK_CERT_SIG}","method":"%HM","path":"%[var(txn.pqtk_path),json(utf8s)]","status":%ST}'
     option forwardfor
     http-request set-header X-Forwarded-Proto https
 @end http
-@tcp     log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"${PQTK_SERVICE}","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc"}'
+@tcp     log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"${PQTK_SERVICE}","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","tls_cert_sig":"${PQTK_CERT_SIG}"}'
     default_backend pqtk_backend
 
 backend pqtk_backend

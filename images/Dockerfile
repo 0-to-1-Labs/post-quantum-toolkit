@@ -2,8 +2,8 @@
 # the official image: the probe, profiles.toml, the entrypoint, and a template.
 # Build context: the repository root.
 #   docker build -f images/Dockerfile --target nginx -t pqtk-nginx:dev .
-# Targets: `probe` (the static probe binary alone), `nginx`, `haproxy`,
-# `caddy`, and `envoy`.
+# Targets: `probe` and `monitor` (one static binary each, in an empty image),
+# `nginx`, `haproxy`, `caddy`, and `envoy`.
 # The other release line of a proxy takes a build argument, for example:
 #   --build-arg NGINX_IMAGE=<the NGINX_STABLE_IMAGE pin>
 # The pins equal images/_shared/versions.env; a unit test checks that.
@@ -22,8 +22,9 @@ COPY Cargo.toml Cargo.lock profiles.toml ./
 COPY crates ./crates
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p pqtk-probe \
-    && cp target/release/pqtk-probe /pqtk-probe \
+    cargo build --release --locked -p pqtk-probe -p pqtk-monitor \
+    && cp target/release/pqtk-probe target/release/pqtk-monitor / \
+    && /pqtk-monitor --version \
     && /pqtk-probe --version \
     && /pqtk-probe profile compat \
     && mkdir /acme
@@ -34,6 +35,16 @@ COPY --from=probe-build /pqtk-probe /pqtk-probe
 COPY LICENSE /LICENSE
 USER 65534:65534
 ENTRYPOINT ["/pqtk-probe"]
+
+# -- The monitor: a static binary in an empty image. --------------------------
+# It reads an access log file and serves Prometheus metrics. The store goes to
+# a volume at /data. Port 9145 is the metrics endpoint.
+FROM scratch AS monitor
+COPY --from=probe-build /pqtk-monitor /pqtk-monitor
+COPY LICENSE /LICENSE
+USER 65534:65534
+EXPOSE 9145
+ENTRYPOINT ["/pqtk-monitor"]
 
 # Every proxy image gets the same three additions: the probe, the shared
 # files (license, profiles.toml, the entrypoint library), and its own

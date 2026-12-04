@@ -131,7 +131,7 @@ The page is a local file in `docs/`. Hosting is the user's decision.
 - **GEN-R8** `--format json` gives structured output for other tools.
 - **GEN-R9** The fragment includes a logging directive for the negotiated group, where the server supports one.
 - **GEN-R10** The tool is a pure Python package with no network access at run time. Exception: `detect --ssh` starts the system `ssh` client for the host the user names.
-- **GEN-R11** A scheduled CI job re-tests every matrix entry against current upstream releases and opens an issue on a change.
+- **GEN-R11** A scheduled CI job re-tests every matrix entry against current upstream releases and opens an issue on a change. The job runs weekly. It pulls each upstream tag with no digest pin, runs the generator tests on a real server, and opens one issue per failed run.
 - **GEN-R12** The tool has a library API: `generate(server, version, lib, lib_version, profile) -> Fragment`.
 - **GEN-R13** A fragment for an OpenSSL-based server keeps the profile tiers: a server that loads it prefers a hybrid group over a fallback group for which the client sent a key share. CI proves it with a handshake.
 - **GEN-R14** The tool omits a profile group that the server does not support, lists the omission as a warning, and refuses when the hybrid tier is empty.

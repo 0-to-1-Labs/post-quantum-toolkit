@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from pqtk_harness.versions import REPO_ROOT, load_versions
+from pqtk_harness.versions import REPO_ROOT, load_versions, pinned
 
 ARG_DEFAULT = re.compile(r"^ARG (\w+_IMAGE)=(\S+)$", re.MULTILINE)
 
@@ -60,3 +60,15 @@ def test_compose_examples_use_the_pinned_images() -> None:
             stripped = line.strip()
             if stripped.startswith("image:") and not stripped.endswith(":dev"):
                 assert stripped.removeprefix("image:").strip() in pins, f"{compose}: {stripped}"
+
+
+def test_the_scheduled_retest_reads_each_pin_with_no_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GEN-R11: the weekly job pulls the current upstream image of each tag."""
+    monkeypatch.setenv("PQTK_UNPINNED", "1")
+    assert pinned("NGINX_IMAGE") == "nginx:mainline"
+    monkeypatch.setenv("PQTK_UNPINNED", "0")
+    assert "@sha256:" in pinned("NGINX_IMAGE")
+    monkeypatch.delenv("PQTK_UNPINNED")
+    assert "@sha256:" in pinned("NGINX_IMAGE")

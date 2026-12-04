@@ -1,0 +1,79 @@
+# M6 report: release, signing, and automation (part 1: nothing published)
+
+Date: 2026-12-04. Branch: `m1-thin-path`.
+
+This part holds every step of M6 that publishes nothing. The steps that publish need the user; section 5 lists them.
+
+## 1. What exists now
+
+| Task | Built | Proof so far | Still open |
+|---|---|---|---|
+| M6.1 image release | `.github/workflows/release-images.yml`, `tools/release/publish-image.sh`, `python/pqtk_release` | Local rehearsal passes (section 2). 28 unit tests. `actionlint` and `zizmor` pass. | The workflow has not run in GitHub. No image is in GHCR or Docker Hub. |
+| M6.2 binaries, Python package, Homebrew | `.github/workflows/release-binaries.yml`; the formula generator | A formula made from real archives passes `brew style` and `ruby -c`. The Linux export of the probe from the build stage works. | The workflow has not run. `cosign verify-blob`, `gh attestation verify`, and `brew install` are not tested. No tap repository exists. |
+| M6.3 update automation | `renovate.json`, `.github/workflows/renovate.yml` (every 6 hours) | Renovate 45.15.1 local dry run on a copy with a stale `caddy:2` digest: it proposes the current digest for `versions.env` and `Dockerfile` on one branch. | No pull request was opened; that needs a GitHub App. Two rules that use update types cannot be seen in a local dry run. |
+| M6.4 runbook and drill | `docs/security-fix-runbook.md` | — | The drill is not run. It needs a rehearsal run in GitHub. |
+| M6.5 scheduled re-test | `.github/workflows/retest.yml` (weekly), `PQTK_UNPINNED` in the harness | A unit test for the unpinned mode. | The forced failure and the issue are not tested. |
+| M6.6 rename | Done before. | | The GitHub repository name and the schema `$id` still say `dark-knight`. |
+
+Also new: `docs/release.md` (how to release, how to verify, limits), a CI job `release-rehearsal`, and the pin `REGISTRY_IMAGE`.
+
+## 2. The local rehearsal
+
+`tools/release/rehearse.sh nginx` on macOS arm64 with Colima, cosign 3.1.6, and crane 0.22.1:
+
+1. Two registries (distribution 3.1.3) on the loopback address.
+2. Buildx builds `pqtk-nginx` with `--provenance=mode=max --sbom=true` and pushes by digest, with no tag.
+3. `pqtk_release image-tag` reads the versions from the pulled digest: `1.31.10-openssl3.5.9-pqtk1`.
+4. `publish-image.sh` joins the digest under the tag, copies it with `crane copy`, and compares the digests: equal.
+5. It signs with `cosign sign --recursive`, attests the SPDX SBOM that BuildKit made, and verifies both in each registry.
+6. A second key fails the verify step. So the verify step is a real check.
+
+Result: PASS, 75 seconds with a warm cache.
+
+Differences from the real release: one platform, not two; a local key, not keyless; no transparency log; plain HTTP registries; no GitHub provenance step. Each difference is a place where the first real run can fail.
+
+## 3. Spec and plan changes
+
+- `specs/01-pq-proxy-images.md`: new section "Release". IMG-R16 changed (the workflow reads the versions). New: IMG-R29 (test the pushed digest before the tag), IMG-R30 (stop on different digests), IMG-R31 (a manual run reaches the test namespace only). New open question 6 (the second channel for the digest).
+- `specs/02-config-generator.md`: GEN-R11 changed (weekly, no digest pin, one issue).
+- `plans/phase-1.md`: fact 19 partly done.
+
+## 4. Facts
+
+| Fact | Level | Source |
+|---|---|---|
+| Cosign 3.1.6 signs with ECDSA P-256 by default; it offers ECDSA and RSA only. | P | `doc/cosign_sign-blob.md` at tag `v3.1.6` |
+| Cosign 3 signs with no transparency log only through a signing config with no service; `--tlog-upload=false` alone is refused. | T | The rehearsal |
+| With one platform, `docker buildx imagetools inspect` gives `.SBOM.SPDX`; with more, `.SBOM` has a key per platform. | T for one platform; the other form is not tested | The rehearsal |
+| Renovate 45 needs a newer Node.js than 22; the container image works. | T | Local run |
+| On 2026-12-04 upstream has HAProxy 3.5 and Envoy 1.40 tags. | T (Renovate lookup) | The dry run |
+| Sigstore's plans for a PQ signature. | Not verified | — |
+
+## 5. What needs the user
+
+Each item publishes something or needs an account.
+
+1. **A rehearsal run in GitHub** (`workflow_dispatch` of `release-images` and `release-binaries`). It pushes test images to GHCR and Docker Hub, and it writes the repository name to the public Sigstore log.
+2. **Docker Hub**: an organization, a token with push scope, and the three repository settings in `docs/release.md`.
+3. **Visibility**: the repository is private. Homebrew and anonymous `docker pull` need public release files and public packages.
+4. **A tap repository** for Homebrew, and its token.
+5. **A GitHub App for Renovate.**
+6. **The second channel for the digest** (spec 01, open question 6). The plan named the Git tag message. That cannot work: the tag exists before the build.
+7. **New upstream lines**: HAProxy 3.5 and Envoy 1.40 exist. Decide when to move the pins; the tests decide if they pass.
+
+## 6. Review (`crypto-change-review`)
+
+- No new cryptography; cosign and Sigstore do the signing. Pass.
+- No change to a profile, a template, or a self-test. Pass.
+- Proof: the release tests the pushed digest (IMG-R29). The workflow has not run. Open.
+- Keys: the rehearsal key is made per run in a temporary directory and deleted. No key is in the repository. Pass.
+- Supply chain: each action is pinned by commit SHA. Open: the Renovate container is pinned by version, not by digest; the crane installer action does not state a checksum check (not verified).
+- Claims: the release notes and `docs/release.md` state that the signature is classical and that the digest has one channel. Pass.
+
+## 7. Not verified
+
+- Every GitHub workflow of this milestone: none has run.
+- Docker Hub with cosign 3 signatures and attestations (OCI referrers).
+- `gh attestation verify` for an image in Docker Hub.
+- `brew install` from a tap.
+- The 48-hour target of IMG-R12, and the upstream part of that time.

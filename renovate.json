@@ -1,0 +1,120 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Update automation (plan M6.3; IMG-R9, IMG-R11).",
+    "Every image pin is `name:tag@sha256:digest`. One regex manager reads each file that holds a pin, so a pin gets the same digest in each file, in one pull request.",
+    "A person merges. Nothing merges by itself."
+  ],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":disableDependencyDashboard"
+  ],
+  "enabledManagers": [
+    "cargo",
+    "pep621",
+    "github-actions",
+    "custom.regex"
+  ],
+  "automerge": false,
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 20,
+  "labels": [
+    "dependencies"
+  ],
+  "rangeStrategy": "bump",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Image pins with a tag and a digest",
+      "managerFilePatterns": [
+        "/^images/_shared/versions\\.env$/",
+        "/(^|/)Dockerfile$/",
+        "/(^|/)compose[^/]*\\.ya?ml$/",
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>[a-z0-9][a-z0-9./-]*[a-z0-9]):(?<currentValue>[A-Za-z0-9][A-Za-z0-9._-]*)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The Rust image and the OpenSSH images keep their tag; only the digest follows. The Rust image must equal rust-toolchain.toml, so a person changes both. The OpenSSH images are the three tested server versions.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "linuxserver/openssh-server",
+        "rust"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "nginx:1.22 is the OpenSSL 1.1.1 client for the TLS 1.0 and TLS 1.1 tests. It must stay old.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "nginx"
+      ],
+      "matchCurrentValue": "1.22",
+      "allowedVersions": "<=1.22"
+    },
+    {
+      "description": "A new digest or a new release line of a proxy base image is a rebuild pull request (IMG-R11).",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "nginx",
+        "haproxy",
+        "caddy",
+        "envoyproxy/envoy"
+      ],
+      "addLabels": [
+        "rebuild"
+      ],
+      "commitMessageTopic": "base image {{depName}}:{{currentValue}}"
+    },
+    {
+      "description": "TLS libraries of the probe and the monitor: one pull request, with the crypto review label.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "rustls",
+        "aws-lc-rs",
+        "aws-lc-sys",
+        "rustls-webpki",
+        "x509-cert"
+      ],
+      "groupName": "TLS libraries (Rust)",
+      "addLabels": [
+        "crypto-change-review"
+      ]
+    },
+    {
+      "description": "A runner version is a choice of the project. No automatic change.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "github-runner"
+      ],
+      "enabled": false
+    }
+  ]
+}

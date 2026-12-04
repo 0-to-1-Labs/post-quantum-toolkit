@@ -1,0 +1,100 @@
+name: retest
+
+# The scheduled re-test of the support matrix (GEN-R11, plan M6.5).
+# Each week it pulls the current upstream image of each tag, with no digest
+# pin, and runs the generator tests and the image profile matrix on real
+# servers. A failure opens an issue, or adds a comment to the open one.
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      force_failure:
+        description: "Fail on purpose, to test that the job opens an issue"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: retest
+  cancel-in-progress: false
+
+jobs:
+  retest:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    outputs:
+      outcome: ${{ steps.test.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: re-test with the current upstream images
+        id: test
+        continue-on-error: true
+        env:
+          PQTK_UNPINNED: "1"
+          FORCE_FAILURE: ${{ inputs.force_failure }}
+        run: |
+          set -o pipefail
+          uv sync --locked
+          if [ "$FORCE_FAILURE" = true ]; then
+            echo "FAILED forced failure: a test of the issue step" | tee test.log
+            exit 1
+          fi
+          uv run pytest tests/e2e/test_config_real.py tests/e2e/test_image_matrix.py 2>&1 | tee test.log
+      - name: summary
+        if: always()
+        run: |
+          { grep -E "^(FAILED|ERROR) " test.log || true; tail -n 1 test.log; } | head -n 60 > summary.txt
+          cat summary.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: retest
+          path: |
+            test.log
+            summary.txt
+          retention-days: 30
+
+  # A separate job holds the permission to write an issue. It runs no test code.
+  report:
+    needs: retest
+    if: needs.retest.outputs.outcome == 'failure'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: retest
+      - name: open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "The scheduled re-test of the support matrix failed with the current upstream images."
+            echo "An entry of \`support.toml\` or an image can be wrong for a new upstream release."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo '```'
+            cat summary.txt
+            echo '```'
+          } > body.md
+          number=$(gh issue list --state open --search "in:title \"Scheduled re-test failed\"" \
+            --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --title "Scheduled re-test failed" --body-file body.md
+          fi
+          exit 1

@@ -256,6 +256,8 @@ curl -s localhost:9145/metrics | grep pqtk_tls_handshakes_total
 | M6.5 Scheduled re-test of every `support.toml` entry against current upstream releases; open an issue on a change. | GEN-R11 | A forced failure opens an issue in a test repository. |
 | M6.6 Rename task. **Done 2026-12-04:** the user chose Post Quantum Toolkit; the prefix `dk-` became `pqtk-`. | Decision | `grep` finds no old name in a tracked file. |
 
+**Status (2026-12-04):** every step that publishes nothing is built and tested locally; see `plans/m6-report.md`. No workflow has run in GitHub, and nothing is published.
+
 **Demo:** `cosign verify ghcr.io/<org>/pqtk-nginx:<tag>` and the same for Docker Hub, then `cosign verify-blob` on a probe binary.
 
 ### M7. FIPS variant
@@ -444,7 +446,7 @@ Not a requirement, and not in Phase 1: the Pyodide web form. M4.10 ships a pre-r
 16. Which ACME client fits the sidecar example. **Done (T, 2026-12-04, M3.15):** lego 5.8.2.
 17. The rustls API for a per-connection cipher suite list. **Done (T, 2026-12-03, M2.13).**
 18. Cipher directives for Apache httpd and Traefik; Traefik TLS 1.3 behavior with AES-128. **Done (T, 2026-12-04, M4.3):** see `00-context.md` section 4.2.5.
-19. The signature algorithm of cosign keyless signing, and Sigstore's PQ plans. (M6.1)
+19. The signature algorithm of cosign keyless signing, and Sigstore's PQ plans. **Partly done (P, 2026-12-04):** cosign 3.1.6 signs with ECDSA P-256 by default and offers ECDSA and RSA only (`doc/cosign_sign-blob.md` at tag `v3.1.6`). Sigstore's PQ plans are not verified.
 20. Every fact in spec 12. Phase 2.
 21. The public claims in `00-context.md` section 1.5.
 22. Reports from the agents that I did not re-run myself: the pqcscan and tlsref source reads, and the rustls test matrix. The test sources are in the session scratchpad, not in the repository.

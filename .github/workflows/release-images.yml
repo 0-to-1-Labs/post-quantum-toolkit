@@ -1,0 +1,268 @@
+name: release-images
+
+# The release of one proxy image (specs/01-pq-proxy-images.md, "Release").
+# A tag images/<proxy>/v<n> is a release. A manual run is a rehearsal: it
+# publishes to a test namespace only and makes no GitHub release (IMG-R31).
+# python/pqtk_release holds the rules; tools/release/publish-image.sh holds
+# the publish steps. Every action is pinned by commit SHA.
+#
+# Repository settings that a person must make:
+#   variable DOCKERHUB_NAMESPACE    the Docker Hub organization
+#   secret   DOCKERHUB_USERNAME     a Docker Hub user
+#   secret   DOCKERHUB_TOKEN        an access token with push scope only
+
+on:
+  push:
+    tags: ["images/*/v*"]
+  workflow_dispatch:
+    inputs:
+      proxy:
+        description: "The proxy to rehearse: nginx, haproxy, caddy, or envoy"
+        required: true
+        type: choice
+        options: [nginx, haproxy, caddy, envoy]
+      n:
+        description: "The release number for the rehearsal tag"
+        required: true
+        default: "1"
+
+permissions: {}
+
+concurrency:
+  group: release-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      lines: ${{ steps.plan.outputs.lines }}
+      rehearsal: ${{ steps.plan.outputs.rehearsal }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: plan
+        id: plan
+        env:
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+          OWNER: ${{ github.repository_owner }}
+          DOCKERHUB: ${{ vars.DOCKERHUB_NAMESPACE }}
+          PROXY: ${{ inputs.proxy }}
+          N: ${{ inputs.n }}
+        run: |
+          uv sync --locked
+          plan=$(uv run python -m pqtk_release plan --ref "$REF" --event "$EVENT" \
+            --owner "$OWNER" --dockerhub "$DOCKERHUB" --proxy "$PROXY" --n "$N")
+          {
+            echo "plan=$plan"
+            echo "lines=$(echo "$plan" | jq -c .lines)"
+            echo "rehearsal=$(echo "$plan" | jq -r .rehearsal)"
+          } >> "$GITHUB_OUTPUT"
+          echo "$plan" | jq .
+
+  # Build on a native runner, push by digest with no tag, and test that digest
+  # (IMG-R29). No tag exists until both platforms pass.
+  build:
+    needs: plan
+    strategy:
+      fail-fast: true
+      matrix:
+        line: ${{ fromJSON(needs.plan.outputs.lines) }}
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: images/Dockerfile
+          target: ${{ fromJSON(needs.plan.outputs.plan).proxy }}
+          build-args: ${{ matrix.line.build_arg }}
+          provenance: mode=max
+          sbom: true
+          outputs: type=image,name=${{ matrix.line.ghcr }},push-by-digest=true,name-canonical=true,push=true
+      - name: test the pushed digest
+        env:
+          IMAGE: ${{ matrix.line.ghcr }}@${{ steps.build.outputs.digest }}
+          DEV_TAG: ${{ matrix.line.dev_tag }}
+          LINE: ${{ matrix.line.id }}
+          TEST_FILTER: ${{ matrix.line.test_filter }}
+        run: |
+          docker pull "$IMAGE"
+          docker tag "$IMAGE" "$DEV_TAG"
+          uv sync --locked
+          PQTK_PREBUILT="$LINE" uv run pytest tests/e2e/test_image_matrix.py \
+            tests/e2e/test_image_security.py -k "$TEST_FILTER" | tee test.log
+          tail -n 1 test.log > result.txt
+      - name: record the digest, the tag, and the result
+        env:
+          IMAGE: ${{ matrix.line.ghcr }}@${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PROXY: ${{ fromJSON(needs.plan.outputs.plan).proxy }}
+          N: ${{ fromJSON(needs.plan.outputs.plan).n }}
+        run: |
+          mkdir out
+          echo "$DIGEST" > out/digest.txt
+          uv run python -m pqtk_release image-tag --image "$IMAGE" --proxy "$PROXY" --n "$N" > out/tag.txt
+          cp result.txt out/result.txt
+          cat out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-${{ matrix.line.id }}-${{ runner.arch }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Join, copy, compare, sign, attest, verify. Nothing is built here.
+  publish:
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        line: ${{ fromJSON(needs.plan.outputs.lines) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless signing
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: built-${{ matrix.line.id }}-*
+          path: built
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+        with:
+          version: v0.22.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: the two platforms agree on the tag
+        id: tag
+        run: |
+          test "$(find built -name tag.txt | wc -l)" -eq 2
+          test "$(cat built/*/tag.txt | sort -u | wc -l)" -eq 1
+          {
+            echo "tag=$(cat built/*/tag.txt | sort -u)"
+            echo "digests=$(cat built/*/digest.txt | tr '\n' ' ')"
+            echo "result=$(cat built/*/result.txt | tr '\n' ' ')"
+          } >> "$GITHUB_OUTPUT"
+      - name: publish
+        id: publish
+        env:
+          GHCR_REPO: ${{ matrix.line.ghcr }}
+          HUB_REPO: ${{ matrix.line.dockerhub }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          DIGESTS: ${{ steps.tag.outputs.digests }}
+          OUT: published
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release-images.yml@${{ github.ref }}
+          ISSUER: https://token.actions.githubusercontent.com
+        run: echo "digest=$(tools/release/publish-image.sh)" >> "$GITHUB_OUTPUT"
+      - name: build provenance (GHCR)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ matrix.line.ghcr }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+      - name: build provenance (Docker Hub)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.${{ matrix.line.dockerhub }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+      - name: release notes
+        env:
+          IMAGE: ${{ matrix.line.image }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+          GHCR_REPO: ${{ matrix.line.ghcr }}
+          HUB_REPO: ${{ matrix.line.dockerhub }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          RESULT: ${{ steps.tag.outputs.result }}
+        run: |
+          uv sync --locked
+          uv run python -m pqtk_release image-notes --image "$IMAGE" --tag "$TAG" \
+            --digest "$DIGEST" --ghcr "$GHCR_REPO" --dockerhub "$HUB_REPO" \
+            --repository "$REPOSITORY" --ref "$REF" --test-result "$RESULT" | tee notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: published-${{ matrix.line.id }}
+          path: |
+            notes.md
+            published/
+          if-no-files-found: error
+          retention-days: 30
+
+  # One GitHub release per Git tag, with the notes of each release line.
+  release:
+    needs: [plan, publish]
+    if: needs.plan.outputs.rehearsal == 'false'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: published-*
+          path: published
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROXY: ${{ fromJSON(needs.plan.outputs.plan).proxy }}
+          N: ${{ fromJSON(needs.plan.outputs.plan).n }}
+        run: |
+          cat published/*/notes.md > notes.md
+          mkdir assets
+          for dir in published/*/; do
+            line=$(basename "$dir" | sed 's/^published-//')
+            for file in "$dir"published/sbom-*.spdx.json; do
+              cp "$file" "assets/$line-$(basename "$file")"
+            done
+          done
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "pqtk-$PROXY release $N" --notes-file notes.md assets/* LICENSE

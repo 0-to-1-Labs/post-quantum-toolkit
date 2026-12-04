@@ -40,16 +40,16 @@ jobs:
       - name: mypy
         run: uv run mypy
       - name: shellcheck
-        run: shellcheck -x images/*/entrypoint.sh images/_shared/pqtk-lib.sh images/nginx/acme/acme.sh tools/*.sh
+        run: shellcheck -x images/*/entrypoint.sh images/_shared/pqtk-lib.sh images/nginx/acme/acme.sh tools/*.sh tools/release/*.sh
       - name: hadolint
         run: >
           docker run --rm -i
-          hadolint/hadolint@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+          hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
           < images/Dockerfile
       - name: hadolint (pqcscan)
         run: >
           docker run --rm -i
-          hadolint/hadolint@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+          hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
           < tools/pqcscan/Dockerfile
 
   unit:
@@ -132,3 +132,25 @@ jobs:
           fi
       - name: smoke test
         run: tools/smoke.sh target/release/pqtk-probe "$(brew --prefix openssl@3)/bin/openssl"
+
+  # The publish steps of an image release, against two registries on the
+  # runner (plan M6.1): join, copy, compare the digests, sign, attest, verify.
+  # The key is made for the run. Nothing leaves the runner.
+  release-rehearsal:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+        with:
+          version: v0.22.1
+      - name: rehearse
+        run: |
+          uv sync --locked
+          tools/release/rehearse.sh nginx

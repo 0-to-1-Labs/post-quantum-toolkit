@@ -13,6 +13,8 @@ from pqtk_harness.images import ImageSpec
 from pqtk_harness.versions import REPO_ROOT, pinned
 
 SKIP_BUILD = names.ENV_PREFIX + "SKIP_BUILD"
+# Image ids that exist already and that a test run must not build again.
+PREBUILT = names.ENV_PREFIX + "PREBUILT"
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -60,8 +62,12 @@ def nginx_image(build_image: Callable[[ImageSpec], str]) -> str:
 def build_image(probe_image: str) -> Callable[[ImageSpec], str]:
     """Build one proxy image on demand, once per test session. Return its tag."""
     built: dict[str, str] = {}
+    prebuilt = set(filter(None, os.environ.get(PREBUILT, "").split(",")))
 
     def build(spec: ImageSpec) -> str:
+        if spec.id in prebuilt:
+            # The release workflow pulled this image by digest. Test that one (IMG-R29).
+            return spec.tag
         if spec.id not in built:
             base = f"{spec.build_arg}={pinned(spec.base_pin)}"
             built[spec.id] = _build(spec.proxy, spec.tag, base)

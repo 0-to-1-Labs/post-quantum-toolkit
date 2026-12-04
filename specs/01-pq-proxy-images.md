@@ -175,6 +175,40 @@ The proxy offers the first tier of the profile only, and TLS 1.3 only. A backend
 `on` encrypts and accepts every certificate. It does not stop an active attacker. `verify` checks the chain against `PQTK_BACKEND_CA` and the name against the host part of `PQTK_BACKEND`.
 The startup self-test does not test the backend hop. The proof is the backend's own log or a probe run against the backend.
 
+### Release (2026-12-04)
+
+A Git tag `images/<proxy>/v<n>` starts the release of one proxy. `<n>` is a whole number that grows by one with each release of that proxy.
+One release covers each release line of the proxy: `nginx` mainline and stable, `haproxy` 3.3 and LTS.
+
+The image tag is `<proxy-version>-<tls-lib><tls-lib-version>-pqtk<n>`. The workflow reads both versions from the built image; no person types them.
+
+| Image | Example tag | Note |
+|---|---|---|
+| `pqtk-nginx` | `1.31.10-openssl3.5.9-pqtk1` | |
+| `pqtk-haproxy` | `3.3.19-openssl3.5.9-pqtk1` | |
+| `pqtk-caddy` | `2.11.9-go1.26.1-pqtk1` | The TLS library is Go `crypto/tls`; the tag holds the Go version. |
+| `pqtk-envoy` | `1.39.6-boringssl-pqtk1` | Envoy prints no BoringSSL version (tested 2026-12-04). The tag holds the name only. |
+
+The order of the steps:
+
+1. Each of two native runners (`linux/amd64`, `linux/arm64`) builds the image with provenance (`mode=max`) and an SBOM, and pushes it to GHCR by digest, with no tag.
+2. The same runner pulls that digest and runs the profile matrix and the security tests against it. A failure stops the release. No tag exists yet, so no user can pull a failed image by name.
+3. One job joins the two digests into one multi-platform image and gives it the tag.
+4. `crane copy` copies the image to Docker Hub. The workflow compares the two digests and stops when they differ. It does not build again.
+5. `cosign sign --recursive` signs the digest in each registry (keyless, with the GitHub OIDC identity of the workflow). `cosign attest` adds the SPDX SBOM of each platform. GitHub build provenance is attached in each registry.
+6. The workflow verifies each signature and each attestation with the identity of the release workflow, then writes the GitHub release notes: the digest, the verify commands, and the test result.
+
+A manual run (`workflow_dispatch`) is a rehearsal. It publishes to a test namespace only: `ghcr.io/<owner>/test/<image>` and `<namespace>/<image>-test` on Docker Hub. It makes no GitHub release.
+
+The tool versions are pinned: each action by commit SHA, cosign 3.1.6 and crane 0.22.1 by the installer action.
+
+**Limits of the signature.** Cosign 3.1.6 signs with ECDSA P-256 by default and offers ECDSA and RSA only (P: `doc/cosign_sign-blob.md` at tag `v3.1.6`, read 2026-12-04). The signature of a release is classical. The release notes and `docs/release.md` say so. Sigstore's plans for a PQ signature algorithm are not verified.
+The digest in the release notes and the signature come from the same GitHub workflow. A second, independent channel for the digest does not exist yet (see Open questions).
+
+**Updates.** Renovate runs every 6 hours as a scheduled workflow (`renovate.yml`, `renovate.json`). One regex manager reads each file that holds an image pin, so a pin gets the same digest in `images/_shared/versions.env`, `images/Dockerfile`, and the Compose examples, in one pull request. Renovate also updates crates, Python packages, and actions. A person merges.
+A pin on a moving tag (`nginx:mainline`, `haproxy:lts`, `caddy:2`) follows a new upstream release through its digest. For a tag with a version (`haproxy:3.3`, `envoyproxy/envoy:v1.39-latest`), Renovate also opens a pull request for a new release line.
+Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `caddy:2` digest): Renovate proposes the current digest for both files on one branch. On that date it also proposed HAProxy 3.5 and Envoy 1.40. The scheduled workflow in GitHub has not run; it needs a GitHub App that a person creates.
+
 ## Requirements
 
 - **IMG-R1** Each image builds from unmodified upstream source or an official upstream image.
@@ -192,7 +226,7 @@ The startup self-test does not test the backend hop. The proof is the backend's 
 - **IMG-R13** The image supports a config reload without dropped connections, where the proxy supports it: `SIGHUP` on `pqtk-nginx` and `pqtk-haproxy`. The self-test runs again after the reload and fails closed.
 - **IMG-R14** Each image ships a Compose example that puts it in front of a sample HTTP backend.
 - **IMG-R15** The README states the limits from `00-context.md` section 7.
-- **IMG-R16** Tags are `<proxy-version>-<tls-lib-version>-pqtk<n>`. No mutable `latest` tag for production use.
+- **IMG-R16** Tags are `<proxy-version>-<tls-lib-version>-pqtk<n>`. No mutable `latest` tag for production use. The release workflow reads both versions from the built image (see Release).
 - **IMG-R17** The image supports TCP pass-through with TLS termination (stream mode, `PQTK_MODE=tcp`) for non-HTTP backends, in `pqtk-nginx` and `pqtk-haproxy`. `pqtk-caddy` and `pqtk-envoy` refuse `PQTK_MODE=tcp` before they listen.
 - **IMG-R18** Under `compat`, a client that offers a hybrid group and sends a key share for a classical group only still negotiates the hybrid group.
 - **IMG-R19** An image that cannot apply the selected profile (for example, `cnsa` on `pqtk-caddy`) exits non-zero before it listens, and names the reason.
@@ -205,6 +239,9 @@ The startup self-test does not test the backend hop. The proof is the backend's 
 - **IMG-R27** `pqtk-caddy` with `PQTK_ACME=on` obtains its certificate with ACME. The self-test waits for the first certificate and then runs as in every other mode. The other images exit non-zero before they listen when `PQTK_ACME` is `on`.
 - **IMG-R28** Each image accepts a Unix socket backend (`PQTK_BACKEND=unix:/path`) in `http` mode, and in `tcp` mode where the image has one. It exits non-zero before it listens when `PQTK_BACKEND_TLS` is not `off` with a Unix socket.
 - **IMG-R26** With `PQTK_CONFIG`, the image starts the proxy with the user's native config file and runs the same self-test. A config that fails the profile stops the container with a non-zero exit code.
+- **IMG-R29** The release workflow runs the profile matrix against the pushed digest of each platform before that digest gets a tag. A failed test stops the release.
+- **IMG-R30** The release workflow stops when the digest of a tag differs between GHCR and Docker Hub.
+- **IMG-R31** A manual run of the release workflow publishes to a test namespace only and makes no GitHub release.
 
 ## Security requirements
 
@@ -239,6 +276,7 @@ Answered on 2026-12-02 and moved into Design: the HAProxy source-build question 
 3. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. The image uses one `server` block, so the image is not affected. Spec 02 is.
 4. Answered on 2026-12-04 (user): the Unix socket backend is in version 1 (IMG-R28).
 5. Answered on 2026-12-04 (user): `pqtk-caddy` has an ACME mode (IMG-R27).
+6. Which second channel carries the release digest? The plan named the Git tag message, but the tag exists before the build, so it cannot hold the digest. Options: a signed file in the repository after the release, or a transparency log entry that the user checks. This shapes how strong IMG-R10 is against a compromise of the GitHub account.
 
 ## Facts to verify
 

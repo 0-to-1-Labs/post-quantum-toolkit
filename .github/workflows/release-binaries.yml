@@ -1,0 +1,272 @@
+name: release-binaries
+
+# The release of pqtk-probe, pqtk-monitor, or the Python package pqtk-config
+# (plans/phase-1.md section 8). A tag <component>/v<major.minor.patch> is a
+# release. A manual run is a rehearsal: it builds, signs, and verifies, keeps
+# the files as workflow artifacts, and makes no GitHub release.
+# Every action is pinned by commit SHA.
+#
+# Optional repository settings for the Homebrew pull request:
+#   variable HOMEBREW_TAP          the tap repository, for example owner/homebrew-pqtk
+#   secret   HOMEBREW_TAP_TOKEN    a token that can push a branch and open a pull request there
+
+on:
+  push:
+    tags: ["pqtk-probe/v*", "pqtk-monitor/v*", "pqtk-config/v*"]
+  workflow_dispatch:
+    inputs:
+      component:
+        description: "The component to rehearse"
+        required: true
+        type: choice
+        options: [pqtk-probe, pqtk-monitor, pqtk-config]
+
+permissions: {}
+
+concurrency:
+  group: release-binaries-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      kind: ${{ steps.component.outputs.kind }}
+      name: ${{ steps.component.outputs.name }}
+      version: ${{ steps.component.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      # The tag version must equal the version in the source tree. A rehearsal
+      # takes the version from the source tree.
+      - name: component
+        id: component
+        env:
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          uv sync --locked
+          if [ "$EVENT" = workflow_dispatch ]; then
+            version=$(uv run python -c 'import sys; from pqtk_release import core; print(core.component_version(sys.argv[1]))' "$COMPONENT")
+            REF="refs/tags/$COMPONENT/v$version"
+          fi
+          read -r kind name version <<EOF
+          $(uv run python -m pqtk_release component --ref "$REF")
+          EOF
+          {
+            echo "kind=$kind"
+            echo "name=$name"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+      - name: cargo deny
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+
+  # One static binary per target, each on a native runner (PRB-R8).
+  binary:
+    needs: check
+    if: needs.check.outputs.kind == 'binary'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - runner: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ needs.check.outputs.name }}
+      VERSION: ${{ needs.check.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Linux: the same Alpine build stage that the images use.
+      - name: build (Linux, static musl)
+        if: runner.os == 'Linux'
+        run: |
+          docker buildx build -f images/Dockerfile --target "${NAME#pqtk-}" \
+            --output type=local,dest=stage .
+          file "stage/$NAME" | tee file.txt
+          grep -E "statically linked|static-pie linked" file.txt
+      - name: build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --locked -p "$NAME"
+          mkdir stage
+          cp "target/release/$NAME" LICENSE stage/
+          file "stage/$NAME" | grep arm64
+          otool -L "stage/$NAME" | tee libs.txt
+          if tail -n +2 libs.txt | grep -v -E "^[[:space:]]*(/usr/lib/|/System/Library/)"; then
+            echo "the binary links a library that is not part of macOS" >&2
+            exit 1
+          fi
+      - name: the binary reports the release version
+        run: |
+          chmod +x "stage/$NAME"
+          "stage/$NAME" --version | tee version.txt
+          grep -F "$VERSION" version.txt
+      - name: package
+        run: |
+          mkdir dist
+          tar -czf "dist/$NAME-$VERSION-$TARGET.tar.gz" -C stage "$NAME" LICENSE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  python:
+    needs: check
+    if: needs.check.outputs.kind == 'python'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: build
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          uv sync --locked
+          uv run pytest tests/unit -q
+          uv build --out-dir dist
+          ls dist
+          uv run --isolated --no-project --with dist/*.whl pqtk-config --version | grep -F "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-python
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Checksums, a keyless signature per file, build provenance, and the release.
+  publish:
+    needs: [check, binary, python]
+    if: ${{ !cancelled() && !failure() && (needs.binary.result == 'success' || needs.python.result == 'success') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # keyless signing
+      attestations: write
+    env:
+      NAME: ${{ needs.check.outputs.name }}
+      VERSION: ${{ needs.check.outputs.version }}
+      KIND: ${{ needs.check.outputs.kind }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: checksums and the Homebrew formula
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          uv sync --locked
+          uv run python -m pqtk_release sha256sums dist/* > SHA256SUMS
+          cat SHA256SUMS
+          if [ "$KIND" = binary ]; then
+            uv run python -m pqtk_release formula --name "$NAME" --version "$VERSION" \
+              --homepage "https://github.com/$REPOSITORY" --sums SHA256SUMS \
+              --base-url "https://github.com/$REPOSITORY/releases/download/$NAME/v$VERSION" \
+              > "$NAME.rb"
+            ruby -c "$NAME.rb"
+          fi
+          mv SHA256SUMS dist/
+      - name: sign and verify each file
+        env:
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release-binaries.yml@${{ github.ref }}
+        run: |
+          for file in dist/*; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          done
+          for file in dist/*; do
+            case $file in *.sigstore.json) continue ;; esac
+            cosign verify-blob --bundle "$file.sigstore.json" \
+              --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
+          done
+      - name: build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            dist/
+            *.rb
+          if-no-files-found: error
+          retention-days: 30
+      - name: GitHub release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release-binaries.yml@${{ github.ref }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          cat > notes.md <<EOF
+          ## $NAME $VERSION
+
+          Verify a file before you use it:
+
+              sha256sum --check --ignore-missing SHA256SUMS
+              cosign verify-blob --bundle <file>.sigstore.json --certificate-identity $IDENTITY --certificate-oidc-issuer https://token.actions.githubusercontent.com <file>
+              gh attestation verify <file> --repo $REPOSITORY
+
+          The signature is classical: cosign signs with ECDSA P-256. It proves who built the file today. It gives no protection against a future quantum computer.
+          EOF
+          files="dist/* LICENSE"
+          if [ "$KIND" = binary ]; then files="$files $NAME.rb"; fi
+          # shellcheck disable=SC2086
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$NAME $VERSION" \
+            --notes-file notes.md $files
+      # The tap gets a pull request; a person merges it.
+      - name: Homebrew pull request
+        if: github.event_name == 'push' && needs.check.outputs.kind == 'binary' && vars.HOMEBREW_TAP != ''
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP: ${{ vars.HOMEBREW_TAP }}
+        run: |
+          gh repo clone "$TAP" tap
+          mkdir -p tap/Formula
+          cp "$NAME.rb" "tap/Formula/$NAME.rb"
+          cd tap
+          branch="$NAME-$VERSION"
+          git checkout -b "$branch"
+          git add "Formula/$NAME.rb"
+          git -c user.name="pqtk release" -c user.email="noreply@github.com" \
+            commit -m "$NAME $VERSION"
+          git push "https://x-access-token:$GH_TOKEN@github.com/$TAP.git" "$branch"
+          gh pr create --repo "$TAP" --head "$branch" --title "$NAME $VERSION" \
+            --body "The formula of the release $NAME $VERSION. Each URL has its SHA-256."

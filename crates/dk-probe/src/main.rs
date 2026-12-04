@@ -7,7 +7,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand, ValueEnum};
 use dk_probe_core::{
     CertCheck, CertStrength, CheckError, CheckOptions, CheckResult, Mode, StartTls, Target,
-    TargetError, TlsOptions, TlsResult, check, probe_tls, valid_server_name,
+    TargetError, TlsOptions, TlsResult, check, probe_ssh, probe_tls, valid_server_name,
 };
 use dk_profiles::Profiles;
 use dk_profiles::names::PROBE_BIN;
@@ -34,6 +34,18 @@ enum Command {
         mode: ModeArg,
         #[command(flatten)]
         common: Common,
+    },
+    /// Read the SSH key exchange list of a server and predict the negotiated algorithm.
+    Ssh {
+        /// The target, as host:port.
+        target: String,
+        /// Print one JSON document.
+        #[arg(long)]
+        json: bool,
+        /// The limit for each network step, in seconds.
+        #[arg(long, value_name = "SECONDS", default_value_t = 10,
+              value_parser = clap::value_parser!(u64).range(1..=600))]
+        timeout: u64,
     },
     /// Compare an endpoint with a profile.
     Check {
@@ -315,6 +327,39 @@ fn run() -> ExitCode {
             } else {
                 EXIT_CONNECTION
             })
+        }
+        Command::Ssh {
+            target,
+            json,
+            timeout,
+        } => {
+            let target = match Target::parse(&target) {
+                Ok(t) => t,
+                Err(e) => return usage(e),
+            };
+            let result = probe_ssh(&target, Duration::from_secs(timeout), &profiles);
+            if json {
+                print_json(&result);
+            } else {
+                println!("target: {}", result.target);
+                println!("ok: {}", result.ok);
+                println!("server_version: {}", show(&result.server_version));
+                println!("kex_algorithms: {}", result.kex_algorithms.join(","));
+                println!(
+                    "host_key_algorithms: {}",
+                    result.host_key_algorithms.join(",")
+                );
+                println!(
+                    "predicted_kex: {} ({}), for the client {}",
+                    show(&result.predicted_kex),
+                    show(&result.predicted_kex_class),
+                    result.client
+                );
+                if let Some(error) = &result.error {
+                    println!("error: {error}");
+                }
+            }
+            ExitCode::from(if result.ok { 0 } else { EXIT_CONNECTION })
         }
         Command::Check {
             target,

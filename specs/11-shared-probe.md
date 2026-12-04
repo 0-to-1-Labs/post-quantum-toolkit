@@ -92,6 +92,33 @@ Report the server's key exchange list and host key algorithm list.
 Compute the algorithm a default OpenSSH client would negotiate: the first client algorithm that the server also lists.
 Do not complete the key exchange or authenticate.
 
+The probe sends its identification line only. It sends no `KEXINIT` packet.
+The client list is data: `profiles.toml`, section `[ssh]`, holds the default list of OpenSSH 10.3 (`00-context.md` section 4.5) and the names of the hybrid algorithms.
+The result is a prediction, and the field names say so. Tested on 2026-12-03: the prediction equals the `kex: algorithm:` line of a real `ssh -vv` against OpenSSH 8.8, 9.9, and 10.3.
+A user with another client, or with a changed `KexAlgorithms` setting, can get another algorithm.
+
+```json
+{
+  "schema": 1,
+  "target": "example.com:22",
+  "protocol": "ssh",
+  "ok": true,
+  "server_version": "SSH-2.0-OpenSSH_10.3",
+  "kex_algorithms": ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "curve25519-sha256"],
+  "host_key_algorithms": ["ecdsa-sha2-nistp256", "ssh-ed25519"],
+  "client": "OpenSSH 10.3",
+  "predicted_kex": "mlkem768x25519-sha256",
+  "predicted_kex_class": "hybrid",
+  "error": null,
+  "duration_ms": 12
+}
+```
+
+The lists are as the server sent them. `predicted_kex_class` is `hybrid` or `classical`; it is `null` when the lists have no common algorithm.
+Limits of the parser: one identification line of 255 bytes at most, 64 lines before it at most, and one packet of 35000 bytes at most. A name-list that is not printable ASCII is an error.
+The exit code is 0 when the probe read the packet, and 2 when it did not. `ssh` has no profile check in this version.
+Not done: a `cargo-fuzz` target. A unit test feeds the parser every cut and 20000 changed copies of a valid packet; it must not panic.
+
 ### Result type
 
 ```json
@@ -166,7 +193,7 @@ The probe cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite; rus
 
 ```
 dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--json] [common options]
-dk-probe ssh <host:port> [--json]
+dk-probe ssh <host:port> [--json] [--timeout SECONDS]
 dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check [--openssl PATH]] [--allow-aes128-tls13] [--require-cert interim|pq] [common options]
 common options: [--sni NAME] [--verify-cert [--ca-file PATH]] [--timeout SECONDS] [--starttls none]
 dk-probe profile <name> [--syntax openssl|openssl-ciphersuites|openssl-ciphers] [--fallback-groups LIST]
@@ -288,4 +315,4 @@ All four first questions are answered and moved into Design and PRB-R12 (2026-12
 
 - The static build for `x86_64-unknown-linux-musl` and for macOS arm64. Only `aarch64-unknown-linux-musl` is tested (static, 4.1 MB, no CMake needed).
 - `negotiated_key_exchange_group()` returns `None` for a TLS 1.2 resumption, per the rustls docs. Not tested. The probe makes full handshakes only.
-- SSH: nothing is tested yet. See `00-context.md` section 10, item 9.
+- SSH host key algorithms: the probe reports the list and gives it no class. See `00-context.md` section 10, item 9, for the ML-DSA key type.

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -414,6 +415,29 @@ class Harness:
             check=False,
         )  # fmt: skip
         return ProbeRun(result.returncode, result.stdout, result.stderr)
+
+    def ssh_negotiated(self, client_image: str, host: str, port: int) -> tuple[str, list[str]]:
+        """Start a real key exchange with the OpenSSH client of ``client_image``.
+
+        Return the negotiated key exchange algorithm and the server's list, both
+        from ``ssh -vv``. The client does not authenticate: the facts come before that.
+        """
+        result = subprocess.run(
+            ["docker", "run", "--rm", "--network", self.network, "--entrypoint", "ssh",
+             client_image, "-vv", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
+             "-o", "UserKnownHostsFile=/dev/null", "-p", str(port), f"nobody@{host}", "true"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )  # fmt: skip
+        log = result.stderr
+        negotiated = re.search(r"^debug1: kex: algorithm: (\S+)", log, re.MULTILINE)
+        peer = log.split("peer server KEXINIT proposal", 1)
+        server_list = re.search(r"^debug2: KEX algorithms: (\S+)", peer[-1], re.MULTILINE)
+        if not negotiated or not server_list or len(peer) != 2:
+            raise DockerError(f"ssh -vv gave no key exchange for {host}:{port}:\n{log}")
+        return negotiated.group(1), server_list.group(1).split(",")
 
     def curl(self, url: str, *extra: str) -> CurlResult:
         """Make one HTTP request from the toolbox container. No certificate check."""

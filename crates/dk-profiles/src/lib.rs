@@ -75,6 +75,41 @@ pub struct CertStrengthRules {
     pub interim_signatures: Vec<String>,
 }
 
+/// The SSH client whose negotiation the probe predicts.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SshRules {
+    /// The client name and version, for example `OpenSSH 10.3`.
+    pub client: String,
+    /// The default key exchange list of that client, in preference order.
+    pub client_kex: Vec<String>,
+    /// The key exchange algorithms that are hybrid.
+    pub hybrid_kex: Vec<String>,
+}
+
+impl SshRules {
+    /// The class of a key exchange algorithm. `None` for an algorithm that
+    /// the client list does not hold: the probe does not guess.
+    pub fn kex_class(&self, algorithm: &str) -> Option<GroupClass> {
+        if self.hybrid_kex.iter().any(|a| a == algorithm) {
+            Some(GroupClass::Hybrid)
+        } else if self.client_kex.iter().any(|a| a == algorithm) {
+            Some(GroupClass::Classical)
+        } else {
+            None
+        }
+    }
+
+    /// The algorithm that the client negotiates with a server: the first
+    /// client algorithm that the server lists also (RFC 4253, section 7.1).
+    pub fn predict<'a>(&'a self, server_kex: &[String]) -> Option<&'a str> {
+        self.client_kex
+            .iter()
+            .find(|a| server_kex.contains(a))
+            .map(String::as_str)
+    }
+}
+
 fn yes() -> bool {
     true
 }
@@ -122,6 +157,7 @@ struct File {
     groups: BTreeMap<String, GroupInfo>,
     ciphers: BTreeMap<String, CipherInfo>,
     cert_strength: CertStrengthRules,
+    ssh: SshRules,
     profiles: BTreeMap<String, Profile>,
 }
 
@@ -158,6 +194,7 @@ pub struct Profiles {
     groups: BTreeMap<String, GroupInfo>,
     ciphers: BTreeMap<String, CipherInfo>,
     cert_strength: CertStrengthRules,
+    ssh: SshRules,
     profiles: BTreeMap<String, Profile>,
     /// Lower-case spelling to canonical name, for every name and alias.
     spellings: BTreeMap<String, String>,
@@ -184,9 +221,25 @@ impl Profiles {
             groups: file.groups,
             ciphers: file.ciphers,
             cert_strength: file.cert_strength,
+            ssh: file.ssh,
             profiles: file.profiles,
             spellings,
         };
+        if loaded.ssh.client_kex.is_empty() {
+            return Err(ProfileError::Invalid(
+                "ssh: client_kex is empty".to_string(),
+            ));
+        }
+        if let Some(stray) = loaded
+            .ssh
+            .hybrid_kex
+            .iter()
+            .find(|a| !loaded.ssh.client_kex.contains(a))
+        {
+            return Err(ProfileError::Invalid(format!(
+                "ssh: the hybrid algorithm {stray} is not in client_kex"
+            )));
+        }
         for (name, info) in &loaded.ciphers {
             if info.tls != "1.2" && info.tls != "1.3" {
                 return Err(ProfileError::Invalid(format!(
@@ -326,6 +379,11 @@ impl Profiles {
             }
         }
         Ok(names.join(":"))
+    }
+
+    /// The SSH client data.
+    pub fn ssh(&self) -> &SshRules {
+        &self.ssh
     }
 
     /// The thresholds for the `interim` certificate strength.
@@ -626,6 +684,45 @@ mod tests {
     }
 
     #[test]
+    fn ssh_prediction_and_classes() {
+        let p = Profiles::embedded().unwrap();
+        let ssh = p.ssh();
+        let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        // The client order decides, not the server order.
+        assert_eq!(
+            ssh.predict(&list(&["curve25519-sha256", "mlkem768x25519-sha256"])),
+            Some("mlkem768x25519-sha256")
+        );
+        assert_eq!(
+            ssh.predict(&list(&["ecdh-sha2-nistp256", "curve25519-sha256"])),
+            Some("curve25519-sha256")
+        );
+        assert_eq!(ssh.predict(&list(&["diffie-hellman-group1-sha1"])), None);
+        assert_eq!(ssh.predict(&[]), None);
+        assert_eq!(
+            ssh.kex_class("mlkem768x25519-sha256"),
+            Some(GroupClass::Hybrid)
+        );
+        assert_eq!(
+            ssh.kex_class("sntrup761x25519-sha512@openssh.com"),
+            Some(GroupClass::Hybrid)
+        );
+        assert_eq!(
+            ssh.kex_class("curve25519-sha256"),
+            Some(GroupClass::Classical)
+        );
+        assert_eq!(ssh.kex_class("kex-strict-s-v00@openssh.com"), None);
+        assert_eq!(ssh.client_kex[0], "mlkem768x25519-sha256");
+    }
+
+    #[test]
+    fn a_hybrid_ssh_algorithm_that_the_client_does_not_have_is_refused() {
+        let text = one_profile("", &["[\"H\"]"])
+            .replace("hybrid_kex = [\"hy\"]", "hybrid_kex = [\"other\"]");
+        assert!(invalid(&text).contains("not in client_kex"));
+    }
+
+    #[test]
     fn pq_required_renders_as_one_tier() {
         let p = Profiles::embedded().unwrap();
         assert_eq!(
@@ -684,6 +781,10 @@ S12 = { tls = "1.2" }
 rsa_interim_min_bits = 3072
 ecdsa_interim_curves = ["P-384"]
 interim_signatures = ["ecdsa-with-SHA384"]
+[ssh]
+client = "test"
+client_kex = ["hy", "cl"]
+hybrid_kex = ["hy"]
 "#;
 
     /// A file with one profile `p`. Only the fault under test makes it invalid.

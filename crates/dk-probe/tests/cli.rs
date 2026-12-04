@@ -129,6 +129,8 @@ fn usage_errors_give_exit_64() {
         ],
         vec!["check", "h:1", "--profile", "no-such-profile"],
         vec!["profile", "nope"],
+        vec!["ssh"],
+        vec!["ssh", "no-port"],
         vec![
             "check",
             "h:1",

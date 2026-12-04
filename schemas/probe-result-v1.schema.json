@@ -2,13 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "probe-result-v1.schema.json",
   "title": "Probe result, version 1",
-  "description": "The JSON output of `dk-probe tls --json` and `dk-probe check --json`. Exit codes: 0 pass, 1 policy failure, 2 connection or protocol error, 64 usage error.",
+  "description": "The JSON output of `dk-probe tls --json`, `dk-probe check --json`, and `dk-probe ssh --json`. Exit codes: 0 pass, 1 policy failure, 2 connection or protocol error, 64 usage error.",
   "oneOf": [
     {
       "$ref": "#/$defs/tls"
     },
     {
       "$ref": "#/$defs/check"
+    },
+    {
+      "$ref": "#/$defs/ssh"
     }
   ],
   "$defs": {
@@ -404,6 +407,90 @@
         "negotiated_group",
         "refused",
         "error"
+      ],
+      "additionalProperties": false
+    },
+    "ssh": {
+      "type": "object",
+      "description": "One SSH probe.",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "target": {
+          "type": "string"
+        },
+        "protocol": {
+          "const": "ssh"
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "True when the probe read the server KEXINIT packet."
+        },
+        "server_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The identification line of the server."
+        },
+        "kex_algorithms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The key exchange list of the server, in its order."
+        },
+        "host_key_algorithms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The host key algorithm list of the server, in its order."
+        },
+        "client": {
+          "type": "string",
+          "description": "The client whose negotiation the probe predicts, from profiles.toml."
+        },
+        "predicted_kex": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The key exchange algorithm that this client negotiates with the server. A prediction from the two lists, not a completed key exchange."
+        },
+        "predicted_kex_class": {
+          "enum": [
+            "hybrid",
+            "pq",
+            "classical",
+            null
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "schema",
+        "target",
+        "protocol",
+        "ok",
+        "server_version",
+        "kex_algorithms",
+        "host_key_algorithms",
+        "client",
+        "predicted_kex",
+        "predicted_kex_class",
+        "error",
+        "duration_ms"
       ],
       "additionalProperties": false
     }

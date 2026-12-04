@@ -224,6 +224,18 @@ This table is the reason spec 03 exists. Most production hosts run a distro with
 
 - OpenSSH 9.9 added `mlkem768x25519-sha256` (P: OpenSSH release notes). It is the default from 10.0 (S).
 - `sntrup761x25519-sha512` has been the default hybrid since 9.0.
+- Tested on 2026-12-03 with `ssh -vv` and `ssh -G` (T). Images: `linuxserver/openssh-server`, pinned in `images/_shared/versions.env`.
+
+| Server | Server key exchange list starts with | An OpenSSH 10.3 client negotiates |
+|---|---|---|
+| OpenSSH 8.8 | `curve25519-sha256` (no hybrid algorithm in the list) | `curve25519-sha256` |
+| OpenSSH 9.9 | `sntrup761x25519-sha512`, then `sntrup761x25519-sha512@openssh.com`, then `mlkem768x25519-sha256` | `mlkem768x25519-sha256` |
+| OpenSSH 10.3 | `mlkem768x25519-sha256`, then the two `sntrup761` names | `mlkem768x25519-sha256` |
+
+- The client's order decides, not the server's (RFC 4253 section 7.1). The OpenSSH 9.9 row shows it.
+- The default client list of OpenSSH 10.3 (T, `ssh -G`): `mlkem768x25519-sha256`, `sntrup761x25519-sha512`, `sntrup761x25519-sha512@openssh.com`, `curve25519-sha256`, `curve25519-sha256@libssh.org`, the three `ecdh-sha2-nistp` algorithms, `diffie-hellman-group-exchange-sha256`, `diffie-hellman-group16-sha512`, `diffie-hellman-group18-sha512`, `diffie-hellman-group14-sha256`.
+- The OpenSSH 10.3 server list has no finite-field Diffie-Hellman algorithm (T). The 8.8 and 9.9 lists have four.
+- The 9.9 and 10.3 server lists end with `ext-info-s` and `kex-strict-s-v00@openssh.com`. These are protocol flags, not key exchange algorithms.
 - OpenSSH 10.4 reportedly added an experimental composite key type, `mldsa44-ed25519`, off by default (S, sources conflict).
 - OpenSSH 10.5 reportedly added `mlkem768nistp256-sha256` (S).
 

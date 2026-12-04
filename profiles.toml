@@ -60,6 +60,33 @@ interim_signatures = [
     "ecdsa-with-SHA512",
 ]
 
+# SSH key exchange. The probe predicts the algorithm that this client
+# negotiates: the first algorithm of `client_kex` that the server lists also.
+# Source: `ssh -G` of OpenSSH 10.3p1 (tested, 2026-12-03).
+# `hybrid_kex`: the algorithms that combine a classical and a PQ algorithm.
+# Every other algorithm in `client_kex` is classical.
+[ssh]
+client = "OpenSSH 10.3"
+client_kex = [
+    "mlkem768x25519-sha256",
+    "sntrup761x25519-sha512",
+    "sntrup761x25519-sha512@openssh.com",
+    "curve25519-sha256",
+    "curve25519-sha256@libssh.org",
+    "ecdh-sha2-nistp256",
+    "ecdh-sha2-nistp384",
+    "ecdh-sha2-nistp521",
+    "diffie-hellman-group-exchange-sha256",
+    "diffie-hellman-group16-sha512",
+    "diffie-hellman-group18-sha512",
+    "diffie-hellman-group14-sha256",
+]
+hybrid_kex = [
+    "mlkem768x25519-sha256",
+    "sntrup761x25519-sha512",
+    "sntrup761x25519-sha512@openssh.com",
+]
+
 # A profile is an ordered list of tiers. A server must use a group from the
 # first tier that has a common group with the client.
 [profiles.compat]

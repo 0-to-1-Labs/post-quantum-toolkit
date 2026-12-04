@@ -525,7 +525,7 @@ fn client_config(
     Ok(config)
 }
 
-fn timed_out(step: &str, timeout: Duration) -> String {
+pub(crate) fn timed_out(step: &str, timeout: Duration) -> String {
     format!(
         "timeout: {step} did not finish in {} s",
         timeout.as_secs_f32()
@@ -533,7 +533,7 @@ fn timed_out(step: &str, timeout: Duration) -> String {
 }
 
 /// Resolves the host with a time limit. The system resolver has none of its own.
-fn resolve(target: &Target, timeout: Duration) -> Result<Vec<SocketAddr>, String> {
+pub(crate) fn resolve(target: &Target, timeout: Duration) -> Result<Vec<SocketAddr>, String> {
     let host = target.host().to_string();
     let port = target.port();
     let (sender, receiver) = mpsc::channel();
@@ -551,7 +551,7 @@ fn resolve(target: &Target, timeout: Duration) -> Result<Vec<SocketAddr>, String
     }
 }
 
-fn connect(addrs: &[SocketAddr], timeout: Duration) -> Result<TcpStream, String> {
+pub(crate) fn connect(addrs: &[SocketAddr], timeout: Duration) -> Result<TcpStream, String> {
     let mut last = String::from("no address");
     for addr in addrs {
         match TcpStream::connect_timeout(addr, timeout) {
@@ -565,7 +565,7 @@ fn connect(addrs: &[SocketAddr], timeout: Duration) -> Result<TcpStream, String>
     Err(last)
 }
 
-fn io_error(step: &str, error: &io::Error, timeout: Duration) -> String {
+pub(crate) fn io_error(step: &str, error: &io::Error, timeout: Duration) -> String {
     match error.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => timed_out(step, timeout),
         io::ErrorKind::UnexpectedEof => format!("{step}: the server closed the connection"),

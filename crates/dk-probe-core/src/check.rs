@@ -1,16 +1,18 @@
 //! `check`: compare handshake results with a profile.
 //!
-//! M1 holds the minimal `compat` check (PRB-R7). M2.5 adds the other profiles,
-//! the other modes, and the `not_tested` list.
+//! The rules come from the profile data in `profiles.toml`, not from the
+//! profile name (spec 11, "CLI"). Every rule fails closed: a result that the
+//! code does not know is a failure or an error, never a pass.
 
-use dk_profiles::{GroupClass, ProfileError, Profiles};
+use dk_profiles::{GroupClass, Profile, ProfileError, Profiles};
 use serde::Serialize;
 
 use crate::RESULT_SCHEMA;
 use crate::target::Target;
-#[cfg(test)]
-use crate::tls::Preference;
-use crate::tls::{Mode, TlsOptions, TlsResult, probe_tls};
+use crate::tls::{
+    Mode, OUTSIDE_PROFILE_MODE, Offer, PROFILE_GROUPS_MODE, TlsOptions, TlsResult,
+    offerable_groups, one_handshake, probe_tls,
+};
 
 /// The result of a profile check. The field names are the JSON contract.
 #[derive(Clone, Debug, Serialize)]
@@ -23,131 +25,302 @@ pub struct CheckResult {
     pub protocol: &'static str,
     /// The profile name.
     pub profile: String,
-    /// True only when every handshake completed and none broke the profile.
+    /// True only when every handshake gave its proof and none broke the profile.
     pub pass: bool,
     /// One plain sentence per policy failure.
     pub failures: Vec<String>,
-    /// The reason, when a handshake did not complete.
+    /// The reason, when a handshake gave no proof.
     pub error: Option<String>,
+    /// The groups that the decision needs and that the probe cannot offer (PRB-R16).
+    pub not_tested: Vec<String>,
+    /// A limit of the profile, from `profiles.toml`.
+    pub note: Option<String>,
     /// The handshakes that the check made.
     pub handshakes: Vec<TlsResult>,
 }
 
 impl CheckResult {
     /// The process exit code: 0 pass, 1 policy failure, 2 connection or protocol error.
+    ///
+    /// A policy failure takes priority over an error: it is proven.
     pub fn exit_code(&self) -> u8 {
         if self.pass {
             0
-        } else if self.error.is_some() {
-            2
-        } else {
+        } else if !self.failures.is_empty() {
             1
+        } else {
+            2
         }
     }
 }
 
-/// The policy decision for one `default` mode handshake under `compat`.
-///
-/// The check fails closed: only a hybrid or PQ class passes. A classical
-/// group fails (PRB-R7), and so does a group with no class. A server that
-/// takes a classical key share from a client that offers a hybrid group
-/// fails also (PRB-R13).
-fn compat_failures(handshake: &TlsResult) -> Vec<String> {
+/// The handshakes that a profile needs.
+#[derive(Debug, PartialEq, Eq)]
+struct Plan {
+    /// The groups of the main handshake. `None` means `default` mode.
+    main_groups: Option<Vec<String>>,
+    /// True when a `classical-only` handshake must be refused (PRB-R6).
+    refuse_classical: bool,
+    /// The hybrid and PQ groups outside the profile. A handshake with them
+    /// must be refused (PRB-R20). Empty when the profile is not exclusive.
+    outside_groups: Vec<String>,
+    /// The groups that the probe cannot offer (PRB-R16).
+    not_tested: Vec<String>,
+    /// The groups of the profile that the probe cannot offer.
+    profile_not_tested: Vec<String>,
+}
+
+fn plan(profile: &Profile, profiles: &Profiles) -> Plan {
+    let offerable = offerable_groups();
+    let in_profile: Vec<&String> = profile.tiers.iter().flat_map(|t| &t.groups).collect();
+    let can_offer = |group: &str| offerable.contains(&group);
+
+    let profile_not_tested: Vec<String> = in_profile
+        .iter()
+        .filter(|g| !can_offer(g))
+        .map(|g| (*g).clone())
+        .collect();
+    let mut not_tested = profile_not_tested.clone();
+    for group in profiles.groups_of(GroupClass::Classical) {
+        if !can_offer(group) && !not_tested.iter().any(|g| g == group) {
+            not_tested.push(group.to_string());
+        }
+    }
+
+    let (main_groups, outside_groups) = if profile.exclusive {
+        let main = in_profile
+            .iter()
+            .filter(|g| can_offer(g))
+            .map(|g| (*g).clone())
+            .collect();
+        let outside = offerable
+            .iter()
+            .filter(|g| !in_profile.iter().any(|p| p == *g))
+            .filter(|g| profiles.class_of(g) != Some(GroupClass::Classical))
+            .map(|g| (*g).to_string())
+            .collect();
+        (Some(main), outside)
+    } else {
+        (None, Vec::new())
+    };
+
+    Plan {
+        main_groups,
+        refuse_classical: !profiles.allows_classical(profile),
+        outside_groups,
+        not_tested,
+        profile_not_tested,
+    }
+}
+
+/// A policy failure or a missing proof.
+#[derive(Debug, PartialEq, Eq)]
+enum Finding {
+    /// The handshake proves that the server breaks the profile.
+    Failure(String),
+    /// The handshake proves nothing.
+    Error(String),
+}
+
+fn describe(handshake: &TlsResult) -> String {
+    format!("the {} handshake", handshake.mode)
+}
+
+/// The findings of the main handshake.
+fn judge_main(name: &str, profile: &Profile, plan: &Plan, handshake: &TlsResult) -> Vec<Finding> {
+    let what = describe(handshake);
+    if !handshake.ok {
+        let reason = handshake.error.as_deref().unwrap_or("no reason");
+        return vec![match &handshake.alert {
+            Some(alert) => {
+                let mut text = format!(
+                    "the server refused {what}, which offers {} (alert {alert})",
+                    handshake.offered_groups.join(", ")
+                );
+                if !plan.profile_not_tested.is_empty() {
+                    text.push_str(&format!(
+                        ". The probe cannot offer {}, so it cannot prove that the server \
+                         meets the profile {name} with it",
+                        plan.profile_not_tested.join(" or ")
+                    ));
+                }
+                Finding::Failure(text)
+            }
+            None => Finding::Error(reason.to_string()),
+        }];
+    }
+
     let group = handshake.negotiated_group.as_deref().unwrap_or("none");
+    let mut findings = Vec::new();
     match handshake.group_class {
         Some(GroupClass::Hybrid | GroupClass::Pq) => {}
         Some(GroupClass::Classical) => {
-            return vec![format!(
-                "the default handshake negotiated the classical group {group}; \
-                 the compat profile needs a hybrid group for a client that offers one"
-            )];
+            return vec![Finding::Failure(format!(
+                "{what} negotiated the classical group {group}; \
+                 the profile {name} needs a hybrid or PQ group for a client that offers one"
+            ))];
         }
         None => {
-            return vec![format!(
-                "the default handshake negotiated the group {group}, which has no class in profiles.toml"
-            )];
+            return vec![Finding::Failure(format!(
+                "{what} negotiated the group {group}, which has no class in profiles.toml"
+            ))];
         }
     }
-    match &handshake.preference {
-        Some(preference) if preference.server_prefers_hybrid == Some(false) => vec![format!(
-            "the server does not prefer the hybrid groups: a client that offers them and sends \
-             a key share for {} only gets that classical group. \
-             On an OpenSSL server, put `/` between the hybrid tier and the fallback tier",
-            preference.classical_groups.join(" or ")
-        )],
-        _ => Vec::new(),
+    if profile.exclusive
+        && !profile
+            .tiers
+            .iter()
+            .any(|t| t.groups.iter().any(|g| g == group))
+    {
+        findings.push(Finding::Failure(format!(
+            "{what} negotiated the group {group}, which is not in the profile {name}"
+        )));
     }
+    let version = handshake.tls_version.as_deref().unwrap_or("none");
+    if profile.min_tls == "1.3" && version != "1.3" {
+        findings.push(Finding::Failure(format!(
+            "{what} used TLS {version}; the profile {name} needs TLS 1.3"
+        )));
+    }
+
+    // The preference test belongs to `default` mode. A fixed profile list
+    // holds no classical group, so there is nothing to prefer over.
+    if plan.main_groups.is_none() {
+        match &handshake.preference {
+            Some(p) if p.server_prefers_hybrid == Some(true) => {}
+            Some(p) if p.server_prefers_hybrid == Some(false) => {
+                findings.push(Finding::Failure(format!(
+                    "the server does not prefer the hybrid groups: a client that offers them and \
+                     sends a key share for {} only gets that classical group. \
+                     On an OpenSSL server, put `/` between the hybrid tier and the fallback tier",
+                    p.classical_groups.join(" or ")
+                )));
+            }
+            Some(p) => findings.push(Finding::Error(format!(
+                "the preference test gave no result: {}",
+                p.error.as_deref().unwrap_or("no reason")
+            ))),
+            None => findings.push(Finding::Error(
+                "the preference test did not run".to_string(),
+            )),
+        }
+    }
+    findings
 }
 
-/// The reason why the preference test of a hybrid or PQ handshake proved nothing.
-///
-/// `None` when the test gave a result. The check fails closed: a missing test
-/// is an error, not a pass.
-fn preference_error(handshake: &TlsResult) -> Option<String> {
-    if !matches!(
-        handshake.group_class,
-        Some(GroupClass::Hybrid | GroupClass::Pq)
-    ) {
+/// The finding of a handshake that the server must refuse. `None` when the
+/// server refused it with an alert: that is the proof.
+fn judge_refusal(name: &str, handshake: &TlsResult, rule: &str) -> Option<Finding> {
+    let what = describe(handshake);
+    if handshake.ok {
+        return Some(Finding::Failure(format!(
+            "the server completed {what} with the group {} (TLS {}); {rule} {name}",
+            handshake.negotiated_group.as_deref().unwrap_or("none"),
+            handshake.tls_version.as_deref().unwrap_or("none"),
+        )));
+    }
+    if handshake.alert.is_some() {
         return None;
     }
-    match &handshake.preference {
-        None => Some("the preference test did not run".to_string()),
-        Some(preference) if preference.server_prefers_hybrid.is_none() => Some(format!(
-            "the preference test gave no result: {}",
-            preference.error.as_deref().unwrap_or("no reason")
-        )),
-        Some(_) => None,
-    }
+    Some(Finding::Error(format!(
+        "{what} gave no proof that the server refuses it: {}",
+        handshake.error.as_deref().unwrap_or("no reason")
+    )))
 }
 
 /// Runs the handshakes that a profile needs and compares them with the profile.
 ///
 /// An unknown profile is an error for the caller (a usage error in the CLI).
+/// The check sets the modes. The caller sets the timeout only.
 pub fn check(
     target: &Target,
-    profile: &str,
+    profile_name: &str,
     options: &TlsOptions,
     profiles: &Profiles,
 ) -> Result<CheckResult, ProfileError> {
-    profiles.profile(profile)?;
-    if profile != "compat" {
-        // Fail closed: a profile in the data file with no check logic never passes.
-        return Err(ProfileError::Refused(format!(
-            "this build has no check for the profile {profile}"
-        )));
-    }
-    // The check sets the mode. The caller sets the timeout only.
-    let options = TlsOptions {
-        mode: Mode::Default,
-        timeout: options.timeout,
+    let profile = profiles.profile(profile_name)?;
+    let plan = plan(profile, profiles);
+    let timeout = options.timeout;
+    let mut findings = Vec::new();
+    let mut handshakes = Vec::new();
+
+    let main = match &plan.main_groups {
+        None => probe_tls(
+            target,
+            &TlsOptions {
+                mode: Mode::Default,
+                timeout,
+            },
+            profiles,
+        ),
+        Some(groups) => one_handshake(
+            target,
+            &Offer::Groups(PROFILE_GROUPS_MODE, groups.clone()),
+            timeout,
+            profiles,
+        ),
     };
-    let handshake = probe_tls(target, &options, profiles);
-    let mut result = CheckResult {
+    findings.extend(judge_main(profile_name, profile, &plan, &main));
+    // When the main handshake did not reach a TLS server, stop here.
+    let reached = main.ok || main.alert.is_some();
+    handshakes.push(main);
+
+    if reached && plan.refuse_classical {
+        let handshake = one_handshake(target, &Offer::Mode(Mode::ClassicalOnly), timeout, profiles);
+        findings.extend(judge_refusal(
+            profile_name,
+            &handshake,
+            "a classical handshake is not permitted by the profile",
+        ));
+        handshakes.push(handshake);
+    }
+    if reached && !plan.outside_groups.is_empty() {
+        let handshake = one_handshake(
+            target,
+            &Offer::Groups(OUTSIDE_PROFILE_MODE, plan.outside_groups.clone()),
+            timeout,
+            profiles,
+        );
+        findings.extend(judge_refusal(
+            profile_name,
+            &handshake,
+            "that group is not in the profile",
+        ));
+        handshakes.push(handshake);
+    }
+
+    let mut failures = Vec::new();
+    let mut error = None;
+    for finding in findings {
+        match finding {
+            Finding::Failure(text) => failures.push(text),
+            Finding::Error(text) => {
+                error.get_or_insert(text);
+            }
+        }
+    }
+    Ok(CheckResult {
         schema: RESULT_SCHEMA,
         target: target.to_string(),
         protocol: "tls",
-        profile: profile.to_string(),
-        pass: false,
-        failures: Vec::new(),
-        error: None,
-        handshakes: Vec::new(),
-    };
-    if handshake.ok {
-        result.failures = compat_failures(&handshake);
-        if result.failures.is_empty() {
-            result.error = preference_error(&handshake);
-        }
-        result.pass = result.failures.is_empty() && result.error.is_none();
-    } else {
-        result.error = handshake.error.clone();
-    }
-    result.handshakes.push(handshake);
-    Ok(result)
+        profile: profile_name.to_string(),
+        pass: failures.is_empty() && error.is_none(),
+        failures,
+        error,
+        not_tested: plan.not_tested,
+        note: profile.note.clone(),
+        handshakes,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tls::Preference;
+
+    fn profiles() -> Profiles {
+        Profiles::embedded().unwrap()
+    }
 
     fn preference(prefers: Option<bool>, classical: &[&str]) -> Preference {
         Preference {
@@ -158,67 +331,184 @@ mod tests {
         }
     }
 
-    fn handshake(group: &str, class: Option<GroupClass>) -> TlsResult {
+    fn handshake(mode: &'static str, group: &str) -> TlsResult {
         TlsResult {
             schema: RESULT_SCHEMA,
             target: "t:1".into(),
             protocol: "tls",
-            mode: "default",
+            mode,
             ok: true,
             tls_version: Some("1.3".into()),
             negotiated_group: Some(group.into()),
-            group_class: class,
+            group_class: profiles().class_of(group),
             cipher_suite: Some("TLS_AES_256_GCM_SHA384".into()),
             hello_retry: Some(false),
+            alert: None,
+            offered_groups: vec![group.into()],
             cert_signature_algorithm: None,
             cert_signature_class: None,
             cert_key_algorithm: None,
             cert_key_bits: None,
             cert_key_class: None,
             key_share: None,
-            preference: Some(preference(Some(true), &[])),
+            preference: (mode == "default").then(|| preference(Some(true), &[])),
             error: None,
             duration_ms: 1,
         }
     }
 
-    #[test]
-    fn compat_passes_hybrid_and_pq() {
-        assert!(compat_failures(&handshake("X25519MLKEM768", Some(GroupClass::Hybrid))).is_empty());
-        assert!(compat_failures(&handshake("MLKEM1024", Some(GroupClass::Pq))).is_empty());
+    fn failed(mode: &'static str, alert: Option<&str>) -> TlsResult {
+        let mut h = handshake(mode, "X25519");
+        h.ok = false;
+        h.tls_version = None;
+        h.negotiated_group = None;
+        h.group_class = None;
+        h.preference = None;
+        h.alert = alert.map(str::to_string);
+        h.error = Some("it failed".into());
+        h
+    }
+
+    fn main_findings(name: &str, handshake: &TlsResult) -> Vec<Finding> {
+        let p = profiles();
+        let profile = p.profile(name).unwrap();
+        judge_main(name, profile, &plan(profile, &p), handshake)
+    }
+
+    fn is_failure(findings: &[Finding], text: &str) -> bool {
+        matches!(findings, [Finding::Failure(f)] if f.contains(text))
     }
 
     #[test]
-    fn compat_fails_classical() {
-        let failures = compat_failures(&handshake("secp384r1", Some(GroupClass::Classical)));
-        assert_eq!(failures.len(), 1);
-        assert!(failures[0].contains("secp384r1"));
+    fn the_plan_of_each_profile() {
+        let p = profiles();
+        let compat = plan(p.profile("compat").unwrap(), &p);
+        assert_eq!(compat.main_groups, None);
+        assert!(!compat.refuse_classical);
+        assert!(compat.outside_groups.is_empty());
+        assert!(compat.not_tested.contains(&"secp521r1".to_string()));
+        assert!(
+            !compat
+                .not_tested
+                .contains(&"SecP384r1MLKEM1024".to_string())
+        );
+
+        let pq = plan(p.profile("pq-required").unwrap(), &p);
+        assert_eq!(pq.main_groups, None);
+        assert!(pq.refuse_classical);
+        assert!(pq.outside_groups.is_empty());
+        assert_eq!(pq.profile_not_tested, ["SecP384r1MLKEM1024"]);
+
+        let cnsa = plan(p.profile("cnsa").unwrap(), &p);
+        assert_eq!(cnsa.main_groups, Some(vec!["MLKEM1024".to_string()]));
+        assert!(cnsa.refuse_classical);
+        assert_eq!(
+            cnsa.outside_groups,
+            ["X25519MLKEM768", "SecP256r1MLKEM768", "MLKEM768"]
+        );
+        assert_eq!(cnsa.not_tested[0], "SecP384r1MLKEM1024");
     }
 
     #[test]
-    fn compat_fails_a_server_that_does_not_prefer_hybrid() {
-        let mut h = handshake("X25519MLKEM768", Some(GroupClass::Hybrid));
+    fn not_tested_never_holds_a_group_that_the_probe_offers() {
+        let p = profiles();
+        for name in p.profile_names() {
+            for group in plan(p.profile(name).unwrap(), &p).not_tested {
+                assert!(
+                    !offerable_groups().contains(&group.as_str()),
+                    "{name}: {group}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_hybrid_or_pq_main_handshake_passes() {
+        assert!(main_findings("compat", &handshake("default", "X25519MLKEM768")).is_empty());
+        assert!(main_findings("pq-required", &handshake("default", "X25519MLKEM768")).is_empty());
+        assert!(main_findings("cnsa", &handshake(PROFILE_GROUPS_MODE, "MLKEM1024")).is_empty());
+    }
+
+    #[test]
+    fn a_classical_main_handshake_fails_every_profile() {
+        for name in ["compat", "pq-required"] {
+            let findings = main_findings(name, &handshake("default", "secp384r1"));
+            assert!(is_failure(&findings, "classical group secp384r1"), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_group_with_no_class_fails() {
+        let findings = main_findings("compat", &handshake("default", "0x9999"));
+        assert!(is_failure(&findings, "no class"));
+    }
+
+    #[test]
+    fn an_exclusive_profile_fails_a_group_outside_it() {
+        let findings = main_findings("cnsa", &handshake(PROFILE_GROUPS_MODE, "X25519MLKEM768"));
+        assert!(is_failure(&findings, "not in the profile"));
+    }
+
+    #[test]
+    fn tls12_fails_a_profile_that_needs_tls13() {
+        let mut h = handshake("default", "X25519MLKEM768");
+        h.tls_version = Some("1.2".into());
+        assert!(is_failure(&main_findings("pq-required", &h), "TLS 1.3"));
+        assert!(main_findings("compat", &h).is_empty());
+    }
+
+    #[test]
+    fn a_server_that_does_not_prefer_hybrid_fails() {
+        let mut h = handshake("default", "X25519MLKEM768");
         h.preference = Some(preference(Some(false), &["secp384r1"]));
-        let failures = compat_failures(&h);
-        assert_eq!(failures.len(), 1);
-        assert!(failures[0].contains("secp384r1"));
-        assert!(preference_error(&h).is_none());
+        assert!(is_failure(&main_findings("compat", &h), "secp384r1"));
     }
 
     #[test]
     fn a_preference_test_with_no_result_is_an_error_not_a_pass() {
-        let mut h = handshake("X25519MLKEM768", Some(GroupClass::Hybrid));
-        assert!(preference_error(&h).is_none());
+        let mut h = handshake("default", "X25519MLKEM768");
         h.preference = Some(preference(None, &[]));
-        assert!(compat_failures(&h).is_empty());
-        assert!(preference_error(&h).unwrap().contains("timeout"));
+        assert!(matches!(
+            main_findings("compat", &h)[..],
+            [Finding::Error(_)]
+        ));
         h.preference = None;
-        assert!(preference_error(&h).is_some());
+        assert!(matches!(
+            main_findings("compat", &h)[..],
+            [Finding::Error(_)]
+        ));
     }
 
     #[test]
-    fn compat_fails_a_group_with_no_class() {
-        assert_eq!(compat_failures(&handshake("0x9999", None)).len(), 1);
+    fn a_refused_main_handshake_is_a_failure_and_names_the_limit() {
+        let h = failed(PROFILE_GROUPS_MODE, Some("HandshakeFailure"));
+        let findings = main_findings("cnsa", &h);
+        assert!(is_failure(&findings, "cannot offer SecP384r1MLKEM1024"));
+        let findings = main_findings("compat", &failed("default", Some("HandshakeFailure")));
+        assert!(is_failure(&findings, "refused"));
+    }
+
+    #[test]
+    fn a_main_handshake_with_no_answer_is_an_error() {
+        let findings = main_findings("compat", &failed("default", None));
+        assert!(matches!(findings[..], [Finding::Error(_)]));
+    }
+
+    #[test]
+    fn a_refusal_needs_an_alert() {
+        let refused = failed("classical-only", Some("HandshakeFailure"));
+        assert_eq!(judge_refusal("pq-required", &refused, "rule"), None);
+        // A timeout is not a refusal.
+        let silent = failed("classical-only", None);
+        assert!(matches!(
+            judge_refusal("pq-required", &silent, "rule"),
+            Some(Finding::Error(_))
+        ));
+        let completed = handshake("classical-only", "secp384r1");
+        assert!(matches!(
+            judge_refusal("pq-required", &completed, "rule"),
+            Some(Finding::Failure(f)) if f.contains("secp384r1")
+        ));
     }
 
     #[test]
@@ -231,27 +521,32 @@ mod tests {
             pass: true,
             failures: vec![],
             error: None,
+            not_tested: vec![],
+            note: None,
             handshakes: vec![],
         };
         assert_eq!(r.exit_code(), 0);
         r.pass = false;
+        r.error = Some("timeout".into());
+        assert_eq!(r.exit_code(), 2);
+        // A proven failure takes priority over an error.
         r.failures.push("x".into());
         assert_eq!(r.exit_code(), 1);
+        // No pass, no failure, no error: still not a success.
         r.failures.clear();
-        r.error = Some("timeout".into());
+        r.error = None;
         assert_eq!(r.exit_code(), 2);
     }
 
     #[test]
     fn an_unknown_profile_is_an_error() {
-        let profiles = Profiles::embedded().unwrap();
         let target = Target::parse("127.0.0.1:1").unwrap();
         assert!(
             check(
                 &target,
                 "no-such-profile",
                 &TlsOptions::default(),
-                &profiles
+                &profiles()
             )
             .is_err()
         );

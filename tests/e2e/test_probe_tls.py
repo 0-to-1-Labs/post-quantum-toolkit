@@ -106,7 +106,7 @@ def test_tls_unknown_host_gives_exit_2(harness: Harness, probe_image: str) -> No
         ["tls", "hybrid:4433", "--mode", "no-such-mode"],
         ["no-such-command"],
         ["check", "hybrid:4433"],
-        ["check", "hybrid:4433", "--profile", "pq-required"],  # M2 adds the other profiles
+        ["check", "hybrid:4433", "--profile", "no-such-profile"],
     ],
 )
 def test_usage_errors_give_exit_64(harness: Harness, probe_image: str, args: list[str]) -> None:

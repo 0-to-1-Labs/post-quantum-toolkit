@@ -106,6 +106,8 @@ Do not complete the key exchange or authenticate.
   "group_class": "hybrid",
   "cipher_suite": "TLS_AES_256_GCM_SHA384",
   "hello_retry": false,
+  "alert": null,
+  "offered_groups": ["X25519MLKEM768", "SecP256r1MLKEM768", "MLKEM768", "MLKEM1024", "X25519", "secp256r1", "secp384r1"],
   "key_share": null,
   "preference": {
     "server_prefers_hybrid": true,
@@ -158,8 +160,26 @@ dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-c
 dk-probe profile <name> [--syntax openssl] [--fallback-groups LIST]
 ```
 
-`check` runs the modes a profile needs and compares the results with the profile.
-Its JSON result has `profile`, `pass`, `failures` (one plain sentence per policy failure), `error`, and `handshakes` (one TLS result per handshake that it made).
+`check` runs the handshakes a profile needs and compares the results with the profile.
+Its JSON result has `profile`, `pass`, `failures` (one plain sentence per policy failure), `error`, `not_tested`, and `handshakes` (one TLS result per handshake that it made).
+
+The rules come from the profile data in `profiles.toml`, not from the profile name:
+
+| Profile property | Handshake | The check fails when |
+|---|---|---|
+| Every profile | Main handshake: `default` mode | It negotiates a classical group, or a group with no class. The server refuses it. The TLS version is below the profile minimum. The preference test gives `false`. |
+| No classical group in the profile (`pq-required`, `cnsa`) | `classical-only` mode | The handshake completes (PRB-R6). |
+| `exclusive = true` (`cnsa`) | Main handshake offers only the profile's groups (mode `profile-groups`), in place of `default` | As for the main handshake. It has no preference test, because the client offers no classical group. |
+| `exclusive = true` (`cnsa`) | Mode `outside-profile`: the hybrid and PQ groups that are not in the profile | The handshake completes (PRB-R20). |
+
+A refusal is proof only when the server sends a TLS alert. The TLS result carries the alert name in `alert`.
+A handshake that must be refused and that ends another way (a timeout, a closed connection) proves nothing: `check` gives exit code 2.
+When the server refuses the main handshake with an alert, `check` gives exit code 1. When the main handshake does not reach the server, `check` gives exit code 2 and makes no more handshakes.
+A policy failure takes priority: when a result has both a failure and an error, the exit code is 1.
+
+`note` holds the profile's `note` from `profiles.toml`, or `null`. For `cnsa` it says that a pass is not a compliance claim. The text output prints it.
+`not_tested` holds every group of the profile, and every classical group in `profiles.toml`, that the probe cannot offer.
+Each TLS result carries `offered_groups`, the client group list in order.
 
 `--timeout` sets the limit of PRB-R10 in seconds, from 1 to 600. The limit applies to the name lookup, to the TCP connection, and to the TLS handshake as a whole.
 
@@ -196,6 +216,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R16** Every `check` result carries a `not_tested` list. It is empty only when the probe, with or without the cross-check, offered every group that the profile decision needs.
 - **PRB-R17** `check` fails when the server completes a handshake with a client that offers only AES-128 cipher suites. `--allow-aes128-tls13` reports it as a finding under `compat` and `pq-required`. Under `cnsa` it always fails.
 - **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert interim|pq` fails on a weaker certificate.
+- **PRB-R20** `check` fails for a profile with `exclusive = true` when the server completes a handshake with a hybrid or PQ group that is not in the profile. (Added 2026-12-03.)
 - **PRB-R19** `dk-probe profile <name>` prints the group list of the profile in OpenSSL syntax, with `/` between tiers. `--fallback-groups` changes the fallback tier only. The command refuses a fallback group that is not a known classical group.
 
 ## Security requirements

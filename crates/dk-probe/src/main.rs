@@ -119,6 +119,9 @@ fn print_tls_text(result: &TlsResult) {
     println!("group_class: {}", show(&result.group_class));
     println!("cipher_suite: {}", show(&result.cipher_suite));
     println!("hello_retry: {}", show(&result.hello_retry));
+    if let Some(alert) = &result.alert {
+        println!("alert: {alert}");
+    }
     println!(
         "cert_signature_algorithm: {} ({})",
         show(&result.cert_signature_algorithm),
@@ -178,6 +181,12 @@ fn print_check_text(result: &CheckResult) {
     }
     if let Some(error) = &result.error {
         println!("check_error: {error}");
+    }
+    if let Some(note) = &result.note {
+        println!("note: {note}");
+    }
+    if !result.not_tested.is_empty() {
+        println!("not_tested: {}", result.not_tested.join(", "));
     }
 }
 

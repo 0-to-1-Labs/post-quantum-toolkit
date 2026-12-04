@@ -115,7 +115,7 @@ fn usage_errors_give_exit_64() {
         vec!["tls", "h:1", "--timeout", "0"],
         vec!["tls", "h:1", "--mode", "classical-key-share"],
         vec!["check", "h:1"],
-        vec!["check", "h:1", "--profile", "cnsa"],
+        vec!["check", "h:1", "--profile", "no-such-profile"],
         vec!["profile", "nope"],
         vec!["profile", "compat", "--fallback-groups", "X25519MLKEM768"],
         vec!["bogus"],

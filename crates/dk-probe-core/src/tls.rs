@@ -48,29 +48,60 @@ impl Mode {
 /// The mode name of a preference test handshake. `--mode` does not accept it.
 const KEY_SHARE_MODE: &str = "classical-key-share";
 
+/// The mode name of a `check` handshake that offers only the groups of a profile.
+pub(crate) const PROFILE_GROUPS_MODE: &str = "profile-groups";
+/// The mode name of a `check` handshake that offers only groups outside a profile.
+pub(crate) const OUTSIDE_PROFILE_MODE: &str = "outside-profile";
+
 /// The group list of one handshake.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Offer {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Offer {
     /// The list of a mode.
     Mode(Mode),
     /// One classical group first, then the hybrid and PQ groups. rustls sends
     /// a key share for the first group only (PRB-R13).
     ClassicalKeyShare(&'static str),
+    /// A fixed list for `check`, by canonical name, with its mode name.
+    Groups(&'static str, Vec<String>),
 }
 
 impl Offer {
-    fn mode_name(self) -> &'static str {
+    fn mode_name(&self) -> &'static str {
         match self {
             Offer::Mode(mode) => mode.as_str(),
             Offer::ClassicalKeyShare(_) => KEY_SHARE_MODE,
+            Offer::Groups(name, _) => name,
         }
     }
 
-    fn key_share(self) -> Option<&'static str> {
+    fn key_share(&self) -> Option<&'static str> {
         match self {
-            Offer::Mode(_) => None,
             Offer::ClassicalKeyShare(group) => Some(group),
+            Offer::Mode(_) | Offer::Groups(..) => None,
         }
+    }
+}
+
+/// Why a handshake did not complete.
+struct Failure {
+    reason: String,
+    /// The fatal alert that the server sent, by rustls name. It is the proof
+    /// that the server refused the handshake.
+    alert: Option<String>,
+}
+
+impl From<String> for Failure {
+    fn from(reason: String) -> Self {
+        Failure {
+            reason,
+            alert: None,
+        }
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(reason: &str) -> Self {
+        Failure::from(reason.to_string())
     }
 }
 
@@ -115,6 +146,10 @@ pub struct TlsResult {
     pub cipher_suite: Option<String>,
     /// True when the server sent a HelloRetryRequest.
     pub hello_retry: Option<bool>,
+    /// The fatal TLS alert that the server sent, when it refused the handshake.
+    pub alert: Option<String>,
+    /// The groups that the client offered, in order.
+    pub offered_groups: Vec<String>,
     /// The algorithm of the signature on the leaf certificate (PRB-R3).
     pub cert_signature_algorithm: Option<String>,
     /// The class of that algorithm: `classical` or `pq`.
@@ -209,7 +244,7 @@ fn offerable_classical(profiles: &Profiles) -> Result<Vec<&'static str>, String>
 
 /// The groups of one handshake, in order. The class comes from `profiles.toml`.
 fn offer_for(
-    offer: Offer,
+    offer: &Offer,
     profiles: &Profiles,
 ) -> Result<Vec<&'static dyn SupportedKxGroup>, String> {
     let classed = classed(profiles)?;
@@ -234,11 +269,20 @@ fn offer_for(
         Offer::ClassicalKeyShare(first) => {
             let (_, _, group) = classed
                 .iter()
-                .find(|(class, name, _)| *name == first && *class == GroupClass::Classical)
+                .find(|(class, name, _)| name == first && *class == GroupClass::Classical)
                 .ok_or_else(|| format!("{first} is not a classical group that the probe offers"))?;
             groups.push(*group);
             groups.extend(of_class(GroupClass::Hybrid));
             groups.extend(of_class(GroupClass::Pq));
+        }
+        Offer::Groups(_, names) => {
+            for wanted in names {
+                let (_, _, group) = classed
+                    .iter()
+                    .find(|(_, name, _)| name == wanted)
+                    .ok_or_else(|| format!("the probe cannot offer the group {wanted}"))?;
+                groups.push(*group);
+            }
         }
     }
     if groups.is_empty() {
@@ -292,10 +336,10 @@ impl ServerCertVerifier for NoChainValidation {
     }
 }
 
-fn client_config(offer: Offer, profiles: &Profiles) -> Result<ClientConfig, String> {
+fn client_config(groups: Vec<&'static dyn SupportedKxGroup>) -> Result<ClientConfig, String> {
     // Set the offered groups through a copy of the default provider (spec 11).
     let mut provider = default_provider();
-    provider.kx_groups = offer_for(offer, profiles)?;
+    provider.kx_groups = groups;
     let algorithms = provider.signature_verification_algorithms;
     let config = ClientConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
@@ -359,14 +403,14 @@ fn handshake(
     conn: &mut ClientConnection,
     stream: &mut TcpStream,
     timeout: Duration,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let step = "the TLS handshake";
     let deadline = Instant::now() + timeout;
     while conn.is_handshaking() || conn.wants_write() {
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .filter(|d| !d.is_zero())
-            .ok_or_else(|| timed_out(step, timeout))?;
+            .ok_or_else(|| Failure::from(timed_out(step, timeout)))?;
         stream
             .set_read_timeout(Some(remaining))
             .and_then(|()| stream.set_write_timeout(Some(remaining)))
@@ -380,15 +424,22 @@ fn handshake(
             .read_tls(stream)
             .map_err(|e| io_error(step, &e, timeout))?;
         if read == 0 {
-            return Err(format!("{step}: the server closed the connection"));
+            return Err(format!("{step}: the server closed the connection").into());
         }
         if let Err(e) = conn.process_new_packets() {
             // Send the alert, if rustls queued one. Ignore a write failure.
             let _ = conn.write_tls(stream);
-            return Err(format!("{step} failed: {e}"));
+            let alert = match &e {
+                rustls::Error::AlertReceived(alert) => Some(format!("{alert:?}")),
+                _ => None,
+            };
+            return Err(Failure {
+                reason: format!("{step} failed: {e}"),
+                alert,
+            });
         }
     }
-    stream.flush().map_err(|e| io_error(step, &e, timeout))
+    Ok(stream.flush().map_err(|e| io_error(step, &e, timeout))?)
 }
 
 fn version_name(version: ProtocolVersion) -> String {
@@ -411,11 +462,10 @@ struct Facts {
 
 fn run(
     target: &Target,
-    offer: Offer,
+    groups: Vec<&'static dyn SupportedKxGroup>,
     timeout: Duration,
-    profiles: &Profiles,
-) -> Result<Facts, String> {
-    let config = client_config(offer, profiles)?;
+) -> Result<Facts, Failure> {
+    let config = client_config(groups)?;
     let server_name = ServerName::try_from(target.host().to_string())
         .map_err(|e| format!("{} is not a valid server name: {e}", target.host()))?;
     let addrs = resolve(target, timeout)?;
@@ -457,15 +507,22 @@ fn run(
     Ok(facts)
 }
 
-/// Makes one handshake with one group list.
-fn one_handshake(
+/// Makes one handshake with one group list. It runs no preference test.
+pub(crate) fn one_handshake(
     target: &Target,
-    offer: Offer,
+    offer: &Offer,
     timeout: Duration,
     profiles: &Profiles,
 ) -> TlsResult {
     let start = Instant::now();
-    let outcome = run(target, offer, timeout, profiles);
+    let groups = offer_for(offer, profiles);
+    let offered_groups = groups
+        .as_ref()
+        .map(|list| list.iter().map(|g| group_name(g.name())).collect())
+        .unwrap_or_default();
+    let outcome = groups
+        .map_err(Failure::from)
+        .and_then(|groups| run(target, groups, timeout));
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut result = TlsResult {
         schema: RESULT_SCHEMA,
@@ -478,6 +535,8 @@ fn one_handshake(
         group_class: None,
         cipher_suite: None,
         hello_retry: None,
+        alert: None,
+        offered_groups,
         cert_signature_algorithm: None,
         cert_signature_class: None,
         cert_key_algorithm: None,
@@ -504,7 +563,10 @@ fn one_handshake(
                 result.cert_key_class = cert.key_class;
             }
         }
-        Err(reason) => result.error = Some(reason),
+        Err(failure) => {
+            result.error = Some(failure.reason);
+            result.alert = failure.alert;
+        }
     }
     result
 }
@@ -571,7 +633,7 @@ fn preference_test(target: &Target, timeout: Duration, profiles: &Profiles) -> P
     judge_preference(
         groups
             .into_iter()
-            .map(|group| one_handshake(target, Offer::ClassicalKeyShare(group), timeout, profiles))
+            .map(|group| one_handshake(target, &Offer::ClassicalKeyShare(group), timeout, profiles))
             .collect(),
     )
 }
@@ -582,7 +644,12 @@ fn preference_test(target: &Target, timeout: Duration, profiles: &Profiles) -> P
 /// preference test. The function does not return an error. A failure gives
 /// `ok: false` and a reason in `error`, with no group.
 pub fn probe_tls(target: &Target, options: &TlsOptions, profiles: &Profiles) -> TlsResult {
-    let mut result = one_handshake(target, Offer::Mode(options.mode), options.timeout, profiles);
+    let mut result = one_handshake(
+        target,
+        &Offer::Mode(options.mode),
+        options.timeout,
+        profiles,
+    );
     let pq = matches!(
         result.group_class,
         Some(GroupClass::Hybrid | GroupClass::Pq)
@@ -599,7 +666,7 @@ mod tests {
 
     fn offered(offer: Offer) -> Vec<String> {
         let profiles = Profiles::embedded().unwrap();
-        offer_for(offer, &profiles)
+        offer_for(&offer, &profiles)
             .unwrap()
             .iter()
             .map(|g| group_name(g.name()))
@@ -619,6 +686,8 @@ mod tests {
             group_class: group.and_then(|g| profiles.class_of(g)),
             cipher_suite: None,
             hello_retry: group.map(|_| false),
+            alert: None,
+            offered_groups: Vec::new(),
             cert_signature_algorithm: None,
             cert_signature_class: None,
             cert_key_algorithm: None,
@@ -665,8 +734,26 @@ mod tests {
             ]
         );
         let profiles = Profiles::embedded().unwrap();
-        assert!(offer_for(Offer::ClassicalKeyShare("X25519MLKEM768"), &profiles).is_err());
-        assert!(offer_for(Offer::ClassicalKeyShare("secp521r1"), &profiles).is_err());
+        assert!(offer_for(&Offer::ClassicalKeyShare("X25519MLKEM768"), &profiles).is_err());
+        assert!(offer_for(&Offer::ClassicalKeyShare("secp521r1"), &profiles).is_err());
+    }
+
+    #[test]
+    fn a_fixed_offer_keeps_its_order_and_refuses_a_group_the_probe_cannot_offer() {
+        let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            offered(Offer::Groups("x", list(&["MLKEM1024", "X25519MLKEM768"]))),
+            ["MLKEM1024", "X25519MLKEM768"]
+        );
+        let profiles = Profiles::embedded().unwrap();
+        assert!(
+            offer_for(
+                &Offer::Groups("x", list(&["SecP384r1MLKEM1024"])),
+                &profiles
+            )
+            .is_err()
+        );
+        assert!(offer_for(&Offer::Groups("x", Vec::new()), &profiles).is_err());
     }
 
     #[test]

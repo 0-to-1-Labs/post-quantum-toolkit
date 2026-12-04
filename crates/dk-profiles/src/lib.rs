@@ -73,6 +73,12 @@ pub struct Tier {
 pub struct Profile {
     /// The minimum TLS version: `"1.2"` or `"1.3"`.
     pub min_tls: String,
+    /// True when a server must refuse every group that is not in the profile.
+    #[serde(default)]
+    pub exclusive: bool,
+    /// A limit that every tool prints with a result for this profile.
+    #[serde(default)]
+    pub note: Option<String>,
     /// The tiers, in preference order. Tier 1 never holds a classical group.
     pub tiers: Vec<Tier>,
 }
@@ -170,6 +176,11 @@ impl Profiles {
                 "profile {name}: tier 1 cannot be a setting"
             )));
         }
+        if profile.exclusive && self.allows_classical(profile) {
+            return Err(ProfileError::Invalid(format!(
+                "profile {name}: an exclusive profile cannot hold a classical group or a setting tier"
+            )));
+        }
         for (index, tier) in profile.tiers.iter().enumerate() {
             for group in &tier.groups {
                 let class = self.class_of(group).ok_or_else(|| {
@@ -212,6 +223,18 @@ impl Profiles {
             .filter(|(_, info)| info.class == class)
             .map(|(name, _)| name.as_str())
             .collect()
+    }
+
+    /// True when the profile permits a classical handshake: it holds a
+    /// classical group, or a tier that a user can replace with classical groups.
+    pub fn allows_classical(&self, profile: &Profile) -> bool {
+        profile.tiers.iter().any(|tier| {
+            tier.setting
+                || tier
+                    .groups
+                    .iter()
+                    .any(|g| self.class_of(g) == Some(GroupClass::Classical))
+        })
     }
 
     /// A profile by name.
@@ -429,6 +452,40 @@ mod tests {
             }
             assert!(!profile.tiers.iter().any(|t| t.setting), "{name}");
         }
+    }
+
+    #[test]
+    fn only_compat_allows_classical_and_only_cnsa_is_exclusive() {
+        let p = Profiles::embedded().unwrap();
+        for (name, classical, exclusive) in [
+            ("compat", true, false),
+            ("pq-required", false, false),
+            ("cnsa", false, true),
+        ] {
+            let profile = p.profile(name).unwrap();
+            assert_eq!(p.allows_classical(profile), classical, "{name}");
+            assert_eq!(profile.exclusive, exclusive, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_exclusive_profile_with_a_fallback_tier_is_refused() {
+        let text = format!(
+            "{BASE}[profiles.p]\nmin_tls = \"1.3\"\nexclusive = true\n\
+             [[profiles.p.tiers]]\nname = \"a\"\ngroups = [\"H\"]\n\
+             [[profiles.p.tiers]]\nname = \"b\"\ngroups = [\"C\"]\n"
+        );
+        assert!(matches!(
+            Profiles::from_toml_str(&text),
+            Err(ProfileError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn cnsa_carries_a_note_that_it_makes_no_compliance_claim() {
+        let p = Profiles::embedded().unwrap();
+        let note = p.profile("cnsa").unwrap().note.clone().unwrap();
+        assert!(note.contains("not a CNSA 2.0 compliance claim"));
     }
 
     #[test]

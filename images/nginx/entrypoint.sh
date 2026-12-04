@@ -70,11 +70,18 @@ if [ "${DK_FALLBACK_GROUPS+set}" = set ]; then
 fi
 DK_GROUPS=$("$PROBE" "$@") || fail "cannot make the group list for the profile '$DK_PROFILE' (see the line above)"
 [ -n "$DK_GROUPS" ] || fail "the group list for the profile '$DK_PROFILE' is empty"
+# The cipher suites come from profiles.toml also: one list for TLS 1.3, one for TLS 1.2.
+DK_CIPHERSUITES=$("$PROBE" profile "$DK_PROFILE" --syntax openssl-ciphersuites) ||
+    fail "cannot make the TLS 1.3 cipher suite list for the profile '$DK_PROFILE'"
+DK_CIPHERS=$("$PROBE" profile "$DK_PROFILE" --syntax openssl-ciphers) ||
+    fail "cannot make the TLS 1.2 cipher list for the profile '$DK_PROFILE'"
+[ -n "$DK_CIPHERSUITES" ] || fail "the TLS 1.3 cipher suite list for the profile '$DK_PROFILE' is empty"
+[ -n "$DK_CIPHERS" ] || fail "the TLS 1.2 cipher list for the profile '$DK_PROFILE' is empty"
 
 mkdir -p "$RUN_DIR"
-export DK_PROFILE DK_LISTEN DK_CERT DK_KEY DK_BACKEND DK_GROUPS
+export DK_PROFILE DK_LISTEN DK_CERT DK_KEY DK_BACKEND DK_GROUPS DK_CIPHERSUITES DK_CIPHERS
 # shellcheck disable=SC2016  # envsubst needs the literal names
-envsubst '${DK_PROFILE} ${DK_LISTEN} ${DK_CERT} ${DK_KEY} ${DK_BACKEND} ${DK_GROUPS}' \
+envsubst '${DK_PROFILE} ${DK_LISTEN} ${DK_CERT} ${DK_KEY} ${DK_BACKEND} ${DK_GROUPS} ${DK_CIPHERSUITES} ${DK_CIPHERS}' \
     <"$TEMPLATE" >"$CONF"
 
 # -- 2. Check.

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use dk_probe_core::{
-    CertCheck, CheckResult, Mode, StartTls, Target, TargetError, TlsOptions, TlsResult, check,
-    probe_tls, valid_server_name,
+    CertCheck, CheckOptions, CheckResult, Mode, StartTls, Target, TargetError, TlsOptions,
+    TlsResult, check, probe_tls, valid_server_name,
 };
 use dk_profiles::Profiles;
 use dk_profiles::names::PROBE_BIN;
@@ -42,6 +42,10 @@ enum Command {
         /// The profile name.
         #[arg(long)]
         profile: String,
+        /// Report an AES-128 handshake in TLS 1.3 as a finding, not a failure.
+        /// For servers that cannot refuse it. No effect under cnsa.
+        #[arg(long)]
+        allow_aes128_tls13: bool,
         #[command(flatten)]
         common: Common,
     },
@@ -105,6 +109,10 @@ impl From<ModeArg> for Mode {
 enum Syntax {
     /// OpenSSL 3.5 group list: `:` between groups, `/` between tiers.
     Openssl,
+    /// OpenSSL TLS 1.3 cipher suite list (`Ciphersuites`).
+    OpensslCiphersuites,
+    /// OpenSSL TLS 1.2 cipher string. Empty for a profile that needs TLS 1.3.
+    OpensslCiphers,
 }
 
 fn usage(message: impl std::fmt::Display) -> ExitCode {
@@ -136,6 +144,7 @@ fn options(mode: Mode, common: &Common) -> TlsOptions {
             (None, true) => CertCheck::SystemRoots,
             (None, false) => CertCheck::Off,
         },
+        ..TlsOptions::default()
     }
 }
 
@@ -221,6 +230,10 @@ fn print_check_text(result: &CheckResult) {
     for failure in &result.failures {
         println!("failure: {failure}");
     }
+    for finding in &result.findings {
+        println!("finding: {finding}");
+    }
+    println!("accepts_aes128: {}", show(&result.accepts_aes128));
     if let Some(error) = &result.error {
         println!("check_error: {error}");
     }
@@ -275,13 +288,17 @@ fn run() -> ExitCode {
         Command::Check {
             target,
             profile,
+            allow_aes128_tls13,
             common,
         } => {
             let target = match parse_target(&target, &common) {
                 Ok(t) => t,
                 Err(e) => return usage(e),
             };
-            let options = options(Mode::Default, &common);
+            let options = CheckOptions {
+                tls: options(Mode::Default, &common),
+                allow_aes128_tls13,
+            };
             let result = match check(&target, &profile, &options, &profiles) {
                 Ok(r) => r,
                 Err(e) => {
@@ -301,7 +318,7 @@ fn run() -> ExitCode {
         }
         Command::Profile {
             name,
-            syntax: Syntax::Openssl,
+            syntax,
             fallback_groups,
         } => {
             let fallback: Option<Vec<String>> = fallback_groups.map(|list| {
@@ -310,7 +327,15 @@ fn run() -> ExitCode {
                     .map(str::to_string)
                     .collect()
             });
-            match profiles.openssl_groups(&name, fallback.as_deref()) {
+            let rendered = match syntax {
+                Syntax::Openssl => profiles.openssl_groups(&name, fallback.as_deref()),
+                _ if fallback.is_some() => {
+                    return usage("--fallback-groups goes with --syntax openssl only");
+                }
+                Syntax::OpensslCiphersuites => profiles.openssl_ciphers(&name, "1.3"),
+                Syntax::OpensslCiphers => profiles.openssl_ciphers(&name, "1.2"),
+            };
+            match rendered {
                 Ok(list) => {
                     println!("{list}");
                     ExitCode::SUCCESS

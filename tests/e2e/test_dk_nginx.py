@@ -148,6 +148,30 @@ def test_a_tls12_client_gets_secp384r1(harness: Harness, proxy: Container) -> No
     assert result.negotiated_group == "secp384r1"
 
 
+def test_a_client_with_aes128_only_is_refused(harness: Harness, proxy: Container) -> None:
+    """IMG-R22: the image applies the profile's cipher list in TLS 1.3 and TLS 1.2."""
+    tls13 = harness.openssl_client(
+        "proxy", 8443, args=["-tls1_3", "-ciphersuites", "TLS_AES_128_GCM_SHA256"]
+    )
+    assert tls13.ok is False
+    tls12 = harness.openssl_client(
+        "proxy", 8443, args=["-tls1_2", "-cipher", "ECDHE-ECDSA-AES128-GCM-SHA256"]
+    )
+    assert tls12.ok is False
+    # A CBC suite with AES-256 is refused also. The probe cannot offer it; OpenSSL can.
+    cbc = harness.openssl_client(
+        "proxy", 8443, args=["-tls1_2", "-cipher", "ECDHE-ECDSA-AES256-SHA384"]
+    )
+    assert cbc.ok is False
+    # AES-256 and ChaCha20 work.
+    chacha = harness.openssl_client(
+        "proxy", 8443, args=["-tls1_3", "-ciphersuites", "TLS_CHACHA20_POLY1305_SHA256"]
+    )
+    assert chacha.cipher_suite == "TLS_CHACHA20_POLY1305_SHA256"
+    check = harness.probe("check", "proxy:8443", "--profile", "compat", "--json").json
+    assert check["accepts_aes128"] is False
+
+
 def test_the_image_runs_as_a_non_root_user(proxy: Container) -> None:
     assert proxy.inspect("{{.Config.User}}") == "101:101"
     assert proxy.exec("id", "-u").stdout.strip() == "101"
@@ -245,6 +269,35 @@ def test_a_group_list_with_no_tier_separator_stops_the_container(
     assert "secp384r1" in stderr
     assert "self-test PASS" not in stderr
     assert not container.running()
+
+
+def test_a_config_with_no_cipher_setting_stops_the_container(
+    harness: Harness, nginx_image: str, backend: Container, tmp_path: Path
+) -> None:
+    """IMG-R4 and IMG-R22: with the nginx default ciphers the server takes AES-128.
+    The self-test sees it, and the container exits non-zero."""
+    text = TEMPLATE.read_text()
+    lines = [
+        "        ssl_conf_command Ciphersuites ${DK_CIPHERSUITES};\n",
+        "        ssl_ciphers ${DK_CIPHERS};\n",
+    ]
+    for line in lines:
+        assert line in text
+        text = text.replace(line, "")
+    path = tmp_path / "nginx.conf.template"
+    path.write_text(text)
+    container = harness.start(
+        nginx_image,
+        "nociphers",
+        env={"DK_BACKEND": "backend:80"},
+        files={TEMPLATE_IN_IMAGE: path},
+    )
+    exit_code = container.wait(timeout=60)
+    stderr = container.stderr()
+    assert exit_code == 1, stderr
+    assert "self-test FAILED" in stderr
+    assert "TLS_AES_128_GCM_SHA256" in stderr
+    assert "self-test PASS" not in stderr
 
 
 def test_a_group_list_that_nginx_rejects_stops_the_container(

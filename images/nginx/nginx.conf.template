@@ -42,6 +42,11 @@ http {
         # from the classical fallback tier. With ":" only, a client that sends a
         # classical key share gets a classical handshake.
         ssl_ecdh_curve ${DK_GROUPS};
+        # The cipher suites come from the profile also. TLS 1.3 needs
+        # `Ciphersuites`; `ssl_ciphers` covers TLS 1.2 only.
+        ssl_conf_command Ciphersuites ${DK_CIPHERSUITES};
+        ssl_ciphers ${DK_CIPHERS};
+        ssl_prefer_server_ciphers on;
 
         location / {
             proxy_pass http://dk_backend;

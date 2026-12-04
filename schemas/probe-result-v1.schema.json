@@ -34,9 +34,12 @@
             "classical-only",
             "classical-key-share",
             "profile-groups",
-            "outside-profile"
+            "outside-profile",
+            "aes128-tls13",
+            "aes128-tls12",
+            "outside-ciphers"
           ],
-          "description": "What the client offered. The last three are internal to the preference test and to check."
+          "description": "What the client offered. Only default, pq-only, and classical-only are CLI modes; the others are internal to the preference test and to check."
         },
         "ok": {
           "type": "boolean",
@@ -92,6 +95,13 @@
             "type": "string"
           },
           "description": "The groups that the client offered, in order."
+        },
+        "offered_ciphers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The cipher suites that the client offered, in order. IANA names."
         },
         "cert_signature_algorithm": {
           "type": [
@@ -171,6 +181,7 @@
         "hello_retry",
         "alert",
         "offered_groups",
+        "offered_ciphers",
         "cert_signature_algorithm",
         "cert_signature_class",
         "cert_key_algorithm",
@@ -250,12 +261,26 @@
           },
           "description": "One sentence per policy failure."
         },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "One sentence per fact that breaks the profile and that the user accepted with a flag. A finding does not change pass."
+        },
         "error": {
           "type": [
             "string",
             "null"
           ],
           "description": "The reason, when a handshake gave no proof."
+        },
+        "accepts_aes128": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "True when the server completed a handshake with a client that offers AES-128 suites only. Null when the check has no proof."
         },
         "not_tested": {
           "type": "array",
@@ -285,7 +310,9 @@
         "profile",
         "pass",
         "failures",
+        "findings",
         "error",
+        "accepts_aes128",
         "not_tested",
         "note",
         "handshakes"

@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from dk_harness import Container, Harness
+from dk_harness.harness import STRICT_CIPHERSUITES
 
 PORT = 4433
 
@@ -30,6 +31,9 @@ SERVERS = {
     "cnsa-and-classical": "MLKEM1024/secp384r1",
 }
 
+# The servers that the cnsa tests use for a verdict on groups.
+CNSA_CIPHERS = {"cnsa", "mlkem1024", "p384mlkem1024", "cnsa-and-768", "cnsa-and-classical"}
+
 CLASSICAL = "X25519:secp256r1:secp384r1"
 # The classical groups in profiles.toml that the probe cannot offer.
 CLASSICAL_NOT_TESTED = {"secp521r1", "X448", "ffdhe2048", "ffdhe3072", "ffdhe4096",
@@ -38,7 +42,12 @@ CLASSICAL_NOT_TESTED = {"secp521r1", "X448", "ffdhe2048", "ffdhe3072", "ffdhe409
 
 @pytest.fixture(scope="module")
 def servers(harness: Harness, probe_image: str) -> Iterator[dict[str, Container]]:
-    yield {alias: harness.openssl_server(alias, groups, PORT) for alias, groups in SERVERS.items()}
+    started = {}
+    for alias, groups in SERVERS.items():
+        # The cnsa profile holds AES-256-GCM only. The other servers also take ChaCha20-Poly1305.
+        suites = "TLS_AES_256_GCM_SHA384" if alias in CNSA_CIPHERS else STRICT_CIPHERSUITES
+        started[alias] = harness.openssl_server(alias, groups, PORT, ciphersuites=suites)
+    yield started
 
 
 def check(harness: Harness, server: str, profile: str) -> tuple[int, dict[str, Any]]:
@@ -68,7 +77,8 @@ def test_compat_passes_and_lists_what_it_did_not_test(
     assert code == 0, result
     assert set(result["not_tested"]) == CLASSICAL_NOT_TESTED
     # compat permits classical clients: the check makes no classical-only handshake.
-    assert list(modes(result)) == ["default"]
+    assert "classical-only" not in modes(result)
+    assert list(modes(result)) == ["default", "aes128-tls13", "aes128-tls12"]
 
 
 def test_compat_fails_a_classical_server(harness: Harness, servers: dict[str, Container]) -> None:

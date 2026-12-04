@@ -10,8 +10,8 @@ use serde::Serialize;
 use crate::RESULT_SCHEMA;
 use crate::target::Target;
 use crate::tls::{
-    Mode, OUTSIDE_PROFILE_MODE, Offer, PROFILE_GROUPS_MODE, TlsOptions, TlsResult,
-    offerable_groups, one_handshake, probe_tls,
+    Mode, OUTSIDE_PROFILE_MODE, Offer, PROFILE_GROUPS_MODE, TlsOptions, TlsResult, TlsVersions,
+    offer_names, offerable_ciphers, offerable_groups, one_handshake, probe_tls,
 };
 
 /// The result of a profile check. The field names are the JSON contract.
@@ -29,8 +29,14 @@ pub struct CheckResult {
     pub pass: bool,
     /// One plain sentence per policy failure.
     pub failures: Vec<String>,
+    /// One plain sentence per fact that breaks the profile and that the user
+    /// accepted with a flag. A finding does not change `pass`.
+    pub findings: Vec<String>,
     /// The reason, when a handshake gave no proof.
     pub error: Option<String>,
+    /// True when the server completed a handshake with a client that offers
+    /// AES-128 suites only (PRB-R17). `None` when the check has no proof.
+    pub accepts_aes128: Option<bool>,
     /// The groups that the decision needs and that the probe cannot offer (PRB-R16).
     pub not_tested: Vec<String>,
     /// A limit of the profile, from `profiles.toml`.
@@ -228,36 +234,103 @@ fn judge_refusal(name: &str, handshake: &TlsResult, rule: &str) -> Option<Findin
     )))
 }
 
+/// The mode name of the handshake that offers only AES-128 in TLS 1.3.
+pub(crate) const AES128_TLS13_MODE: &str = "aes128-tls13";
+/// The mode name of the handshake that offers only AES-128 in TLS 1.2.
+pub(crate) const AES128_TLS12_MODE: &str = "aes128-tls12";
+/// The mode name of the handshake that offers the other cipher suites outside an exclusive profile.
+pub(crate) const OUTSIDE_CIPHERS_MODE: &str = "outside-ciphers";
+
+/// The AES-128 suites that rustls has. No profile permits them (PRB-R17).
+const AES128_TLS13: &[&str] = &["TLS_AES_128_GCM_SHA256"];
+const AES128_TLS12: &[&str] = &[
+    "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+    "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+];
+
+/// Options for a profile check.
+#[derive(Clone, Debug, Default)]
+pub struct CheckOptions {
+    /// The connection options. The check sets the mode, the cipher suites,
+    /// and the TLS versions itself.
+    pub tls: TlsOptions,
+    /// Report an AES-128 handshake in TLS 1.3 as a finding, not a failure
+    /// (`--allow-aes128-tls13`). No effect when the profile has no waiver.
+    pub allow_aes128_tls13: bool,
+}
+
+/// What a handshake with cipher suites outside the profile showed.
+#[derive(Debug, PartialEq, Eq)]
+enum CipherVerdict {
+    /// The server refused it with an alert.
+    Refused,
+    /// The server completed it, and the profile or the user does not permit that.
+    Failure(String),
+    /// The server completed it, and the user accepts that (`--allow-aes128-tls13`).
+    Finding(String),
+    /// No proof.
+    Error(String),
+}
+
+/// Judges a handshake that offers only cipher suites outside the profile.
+/// `waiver` is true when the user and the profile accept a completed handshake.
+fn judge_ciphers(name: &str, handshake: &TlsResult, waiver: bool) -> CipherVerdict {
+    let what = describe(handshake);
+    if handshake.ok {
+        let text = format!(
+            "the server completed {what} with the cipher suite {} (TLS {}); \
+             the profile {name} does not permit that suite",
+            handshake.cipher_suite.as_deref().unwrap_or("none"),
+            handshake.tls_version.as_deref().unwrap_or("none"),
+        );
+        return if waiver {
+            CipherVerdict::Finding(format!("{text}. Accepted by --allow-aes128-tls13"))
+        } else {
+            CipherVerdict::Failure(text)
+        };
+    }
+    if handshake.alert.is_some() {
+        return CipherVerdict::Refused;
+    }
+    CipherVerdict::Error(format!(
+        "{what} gave no proof that the server refuses it: {}",
+        handshake.error.as_deref().unwrap_or("no reason")
+    ))
+}
+
+fn owned(names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| (*n).to_string()).collect()
+}
+
 /// Runs the handshakes that a profile needs and compares them with the profile.
 ///
 /// An unknown profile is an error for the caller (a usage error in the CLI).
-/// The check sets the modes. The caller sets the timeout only.
+/// The check sets the modes, the cipher suites, and the TLS versions. The
+/// normal handshakes offer only the cipher suites of the profile.
 pub fn check(
     target: &Target,
     profile_name: &str,
-    options: &TlsOptions,
+    check_options: &CheckOptions,
     profiles: &Profiles,
 ) -> Result<CheckResult, ProfileError> {
     let profile = profiles.profile(profile_name)?;
     let plan = plan(profile, profiles);
     let mut findings = Vec::new();
     let mut handshakes = Vec::new();
+    let options = &TlsOptions {
+        mode: Mode::Default,
+        ciphers: Some(profile.ciphers.clone()),
+        tls_versions: TlsVersions::Both,
+        ..check_options.tls.clone()
+    };
 
+    let main_offer = match &plan.main_groups {
+        None => Offer::Mode(Mode::Default),
+        Some(groups) => Offer::Groups(PROFILE_GROUPS_MODE, groups.clone()),
+    };
     let main = match &plan.main_groups {
-        None => probe_tls(
-            target,
-            &TlsOptions {
-                mode: Mode::Default,
-                ..options.clone()
-            },
-            profiles,
-        ),
-        Some(groups) => one_handshake(
-            target,
-            &Offer::Groups(PROFILE_GROUPS_MODE, groups.clone()),
-            options,
-            profiles,
-        ),
+        None => probe_tls(target, options, profiles),
+        Some(_) => one_handshake(target, &main_offer, options, profiles),
     };
     findings.extend(judge_main(profile_name, profile, &plan, &main));
     // When the main handshake did not reach a TLS server, stop here.
@@ -288,6 +361,88 @@ pub fn check(
         handshakes.push(handshake);
     }
 
+    // Cipher policy (PRB-R17). Each handshake offers the groups of the main
+    // handshake, and only cipher suites that the profile does not permit.
+    let mut notes = Vec::new();
+    let mut accepts_aes128 = None;
+    if reached {
+        // (mode, suites, versions, is it an AES-128 test, can the flag waive it)
+        let mut tests: Vec<(&'static str, Vec<String>, TlsVersions, bool, bool)> = vec![(
+            AES128_TLS13_MODE,
+            owned(AES128_TLS13),
+            TlsVersions::Tls13Only,
+            true,
+            check_options.allow_aes128_tls13 && profile.aes128_waiver,
+        )];
+        if profile.min_tls == "1.2" {
+            tests.push((
+                AES128_TLS12_MODE,
+                owned(AES128_TLS12),
+                TlsVersions::Tls12Only,
+                true,
+                false,
+            ));
+        }
+        if profile.exclusive {
+            // The suites of the probe that are not in the profile and not AES-128.
+            let others: Vec<String> = offerable_ciphers()
+                .into_iter()
+                .filter(|c| !profile.ciphers.contains(c) && !c.contains("AES_128"))
+                .collect();
+            if !others.is_empty() {
+                tests.push((
+                    OUTSIDE_CIPHERS_MODE,
+                    others,
+                    TlsVersions::Both,
+                    false,
+                    false,
+                ));
+            }
+        }
+        let mut aes128 = Some(false);
+        for (mode, suites, versions, is_aes128, waiver) in tests {
+            let groups = match offer_names(&main_offer, profiles) {
+                Ok(groups) => groups,
+                Err(reason) => {
+                    findings.push(Finding::Error(reason));
+                    aes128 = None;
+                    continue;
+                }
+            };
+            let handshake = one_handshake(
+                target,
+                &Offer::Groups(mode, groups),
+                &TlsOptions {
+                    ciphers: Some(suites),
+                    tls_versions: versions,
+                    ..options.clone()
+                },
+                profiles,
+            );
+            match judge_ciphers(profile_name, &handshake, waiver) {
+                CipherVerdict::Refused => {}
+                CipherVerdict::Failure(text) => {
+                    findings.push(Finding::Failure(text));
+                    if is_aes128 {
+                        aes128 = Some(true);
+                    }
+                }
+                CipherVerdict::Finding(text) => {
+                    notes.push(text);
+                    aes128 = Some(true);
+                }
+                CipherVerdict::Error(text) => {
+                    findings.push(Finding::Error(text));
+                    if is_aes128 && aes128 == Some(false) {
+                        aes128 = None;
+                    }
+                }
+            }
+            handshakes.push(handshake);
+        }
+        accepts_aes128 = aes128;
+    }
+
     let mut failures = Vec::new();
     let mut error = None;
     for finding in findings {
@@ -305,7 +460,9 @@ pub fn check(
         profile: profile_name.to_string(),
         pass: failures.is_empty() && error.is_none(),
         failures,
+        findings: notes,
         error,
+        accepts_aes128,
         not_tested: plan.not_tested,
         note: profile.note.clone(),
         handshakes,
@@ -344,6 +501,7 @@ mod tests {
             hello_retry: Some(false),
             alert: None,
             offered_groups: vec![group.into()],
+            offered_ciphers: vec![],
             cert_signature_algorithm: None,
             cert_signature_class: None,
             cert_key_algorithm: None,
@@ -511,6 +669,51 @@ mod tests {
     }
 
     #[test]
+    fn a_completed_handshake_with_a_cipher_outside_the_profile_fails() {
+        let mut h = handshake(AES128_TLS13_MODE, "X25519MLKEM768");
+        h.cipher_suite = Some("TLS_AES_128_GCM_SHA256".into());
+        assert!(matches!(
+            judge_ciphers("compat", &h, false),
+            CipherVerdict::Failure(f) if f.contains("TLS_AES_128_GCM_SHA256")
+        ));
+        // With the waiver it is a finding.
+        assert!(matches!(
+            judge_ciphers("compat", &h, true),
+            CipherVerdict::Finding(f) if f.contains("--allow-aes128-tls13")
+        ));
+    }
+
+    #[test]
+    fn a_cipher_refusal_needs_an_alert() {
+        let refused = failed(AES128_TLS13_MODE, Some("HandshakeFailure"));
+        assert_eq!(
+            judge_ciphers("compat", &refused, false),
+            CipherVerdict::Refused
+        );
+        let silent = failed(AES128_TLS13_MODE, None);
+        assert!(matches!(
+            judge_ciphers("compat", &silent, true),
+            CipherVerdict::Error(_)
+        ));
+    }
+
+    #[test]
+    fn the_aes128_lists_hold_aes128_suites_that_the_probe_can_offer() {
+        let offerable = offerable_ciphers();
+        for name in AES128_TLS13.iter().chain(AES128_TLS12) {
+            assert!(name.contains("AES_128"), "{name}");
+            assert!(offerable.iter().any(|c| c == name), "{name}");
+        }
+        // Every AES-128 suite of the probe is in one of the two lists.
+        for cipher in offerable.iter().filter(|c| c.contains("AES_128")) {
+            assert!(
+                AES128_TLS13.iter().chain(AES128_TLS12).any(|n| n == cipher),
+                "{cipher}"
+            );
+        }
+    }
+
+    #[test]
     fn exit_codes() {
         let mut r = CheckResult {
             schema: 1,
@@ -519,7 +722,9 @@ mod tests {
             profile: "compat".into(),
             pass: true,
             failures: vec![],
+            findings: vec![],
             error: None,
+            accepts_aes128: None,
             not_tested: vec![],
             note: None,
             handshakes: vec![],
@@ -585,7 +790,9 @@ mod tests {
             profile: "compat".into(),
             pass: true,
             failures: vec![],
+            findings: vec![],
             error: None,
+            accepts_aes128: Some(false),
             not_tested: vec![],
             note: None,
             handshakes: vec![tls],
@@ -607,7 +814,7 @@ mod tests {
             check(
                 &target,
                 "no-such-profile",
-                &TlsOptions::default(),
+                &CheckOptions::default(),
                 &profiles()
             )
             .is_err()

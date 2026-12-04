@@ -10,7 +10,7 @@ mod target;
 mod tls;
 
 pub use cert::CertClass;
-pub use check::{CheckResult, check};
+pub use check::{CheckOptions, CheckResult, check};
 pub use target::{StartTls, Target, TargetError};
 pub use tls::{
     CertCheck, DEFAULT_TIMEOUT, Mode, Preference, TlsOptions, TlsResult, offerable_groups,

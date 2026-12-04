@@ -54,6 +54,19 @@ struct GroupInfo {
     aliases: Vec<String>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CipherInfo {
+    /// The protocol version: `"1.2"` or `"1.3"`.
+    tls: String,
+    /// The OpenSSL name, when it differs from the IANA name.
+    openssl: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
 /// One tier of a profile: an ordered group list.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,6 +92,12 @@ pub struct Profile {
     /// A limit that every tool prints with a result for this profile.
     #[serde(default)]
     pub note: Option<String>,
+    /// The cipher suites, by IANA name, in preference order.
+    pub ciphers: Vec<String>,
+    /// True when a user can accept an AES-128 handshake in TLS 1.3 as a
+    /// finding (`--allow-aes128-tls13`). False makes it a failure always.
+    #[serde(default = "yes")]
+    pub aes128_waiver: bool,
     /// The tiers, in preference order. Tier 1 never holds a classical group.
     pub tiers: Vec<Tier>,
 }
@@ -89,6 +108,7 @@ struct File {
     schema: u32,
     data_date: String,
     groups: BTreeMap<String, GroupInfo>,
+    ciphers: BTreeMap<String, CipherInfo>,
     profiles: BTreeMap<String, Profile>,
 }
 
@@ -123,6 +143,7 @@ impl std::error::Error for ProfileError {}
 pub struct Profiles {
     data_date: String,
     groups: BTreeMap<String, GroupInfo>,
+    ciphers: BTreeMap<String, CipherInfo>,
     profiles: BTreeMap<String, Profile>,
     /// Lower-case spelling to canonical name, for every name and alias.
     spellings: BTreeMap<String, String>,
@@ -147,9 +168,25 @@ impl Profiles {
         let loaded = Profiles {
             data_date: file.data_date,
             groups: file.groups,
+            ciphers: file.ciphers,
             profiles: file.profiles,
             spellings,
         };
+        for (name, info) in &loaded.ciphers {
+            if info.tls != "1.2" && info.tls != "1.3" {
+                return Err(ProfileError::Invalid(format!(
+                    "cipher {name}: tls must be \"1.2\" or \"1.3\""
+                )));
+            }
+            // A weak suite never enters the table, whatever a profile says.
+            let weak = ["AES_128", "_CBC_", "_SHA\0", "RC4", "3DES", "NULL"];
+            let padded = format!("{name}\0");
+            if weak.iter().any(|w| padded.contains(w)) {
+                return Err(ProfileError::Invalid(format!(
+                    "cipher {name} is AES-128, CBC, SHA-1, or weaker; no profile permits it"
+                )));
+            }
+        }
         for (name, profile) in &loaded.profiles {
             loaded.validate_profile(name, profile)?;
         }
@@ -175,6 +212,27 @@ impl Profiles {
             return Err(ProfileError::Invalid(format!(
                 "profile {name}: tier 1 cannot be a setting"
             )));
+        }
+        if !profile
+            .ciphers
+            .iter()
+            .any(|c| self.ciphers.get(c).is_some_and(|info| info.tls == "1.3"))
+        {
+            return Err(ProfileError::Invalid(format!(
+                "profile {name}: no TLS 1.3 cipher suite"
+            )));
+        }
+        for cipher in &profile.ciphers {
+            let info = self.ciphers.get(cipher).ok_or_else(|| {
+                ProfileError::Invalid(format!(
+                    "profile {name}: cipher {cipher} is not in the cipher table"
+                ))
+            })?;
+            if profile.min_tls == "1.3" && info.tls != "1.3" {
+                return Err(ProfileError::Invalid(format!(
+                    "profile {name}: {cipher} is a TLS 1.2 suite, and the profile needs TLS 1.3"
+                )));
+            }
         }
         if profile.exclusive && self.allows_classical(profile) {
             return Err(ProfileError::Invalid(format!(
@@ -235,6 +293,24 @@ impl Profiles {
                     .iter()
                     .any(|g| self.class_of(g) == Some(GroupClass::Classical))
         })
+    }
+
+    /// The cipher suites of a profile for one protocol version, in OpenSSL
+    /// syntax: names joined with `:`. `version` is `"1.3"` or `"1.2"`.
+    ///
+    /// The TLS 1.3 list is for `Ciphersuites`; the TLS 1.2 list is for the
+    /// cipher string. The TLS 1.2 list is empty for a profile that needs TLS 1.3.
+    pub fn openssl_ciphers(&self, profile: &str, version: &str) -> Result<String, ProfileError> {
+        let mut names = Vec::new();
+        for cipher in &self.profile(profile)?.ciphers {
+            // `validate_profile` proved that the table holds every cipher.
+            if let Some(info) = self.ciphers.get(cipher)
+                && info.tls == version
+            {
+                names.push(info.openssl.as_deref().unwrap_or(cipher));
+            }
+        }
+        Ok(names.join(":"))
     }
 
     /// A profile by name.
@@ -469,23 +545,54 @@ mod tests {
     }
 
     #[test]
-    fn an_exclusive_profile_with_a_fallback_tier_is_refused() {
-        let text = format!(
-            "{BASE}[profiles.p]\nmin_tls = \"1.3\"\nexclusive = true\n\
-             [[profiles.p.tiers]]\nname = \"a\"\ngroups = [\"H\"]\n\
-             [[profiles.p.tiers]]\nname = \"b\"\ngroups = [\"C\"]\n"
-        );
-        assert!(matches!(
-            Profiles::from_toml_str(&text),
-            Err(ProfileError::Invalid(_))
-        ));
-    }
-
-    #[test]
     fn cnsa_carries_a_note_that_it_makes_no_compliance_claim() {
         let p = Profiles::embedded().unwrap();
         let note = p.profile("cnsa").unwrap().note.clone().unwrap();
         assert!(note.contains("not a CNSA 2.0 compliance claim"));
+    }
+
+    #[test]
+    fn cipher_lists_per_profile() {
+        let p = Profiles::embedded().unwrap();
+        assert_eq!(
+            p.openssl_ciphers("compat", "1.3").unwrap(),
+            "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"
+        );
+        assert_eq!(
+            p.openssl_ciphers("compat", "1.2").unwrap(),
+            "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:\
+             ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305"
+        );
+        assert_eq!(
+            p.openssl_ciphers("pq-required", "1.3").unwrap(),
+            "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"
+        );
+        assert_eq!(p.openssl_ciphers("pq-required", "1.2").unwrap(), "");
+        assert_eq!(
+            p.openssl_ciphers("cnsa", "1.3").unwrap(),
+            "TLS_AES_256_GCM_SHA384"
+        );
+        assert_eq!(p.openssl_ciphers("cnsa", "1.2").unwrap(), "");
+    }
+
+    #[test]
+    fn no_profile_permits_aes128_cbc_or_sha1() {
+        let p = Profiles::embedded().unwrap();
+        for name in p.profile_names() {
+            for cipher in &p.profile(name).unwrap().ciphers {
+                assert!(!cipher.contains("AES_128"), "{name}: {cipher}");
+                assert!(!cipher.contains("CBC"), "{name}: {cipher}");
+                assert!(!cipher.ends_with("_SHA"), "{name}: {cipher}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_cnsa_has_no_aes128_waiver() {
+        let p = Profiles::embedded().unwrap();
+        assert!(p.profile("compat").unwrap().aes128_waiver);
+        assert!(p.profile("pq-required").unwrap().aes128_waiver);
+        assert!(!p.profile("cnsa").unwrap().aes128_waiver);
     }
 
     #[test]
@@ -534,63 +641,116 @@ mod tests {
         }
     }
 
-    #[test]
-    fn one_spelling_for_two_groups_is_refused() {
-        let text =
-            format!("{BASE}D = {{ class = \"classical\", aliases = [\"c\"] }}\n[profiles]\n");
-        assert!(matches!(
-            Profiles::from_toml_str(&text),
-            Err(ProfileError::Invalid(_))
-        ));
-    }
-
     const BASE: &str = r#"
 schema = 1
 data_date = "2026-01-01"
 [groups]
 H = { class = "hybrid" }
 C = { class = "classical" }
+[ciphers]
+S13 = { tls = "1.3" }
+S12 = { tls = "1.2" }
 "#;
+
+    /// A file with one profile `p`. Only the fault under test makes it invalid.
+    fn one_profile(settings: &str, tiers: &[&str]) -> String {
+        let mut text = format!("{BASE}[profiles.p]\nmin_tls = \"1.3\"\n");
+        if !settings.contains("ciphers") {
+            text.push_str("ciphers = [\"S13\"]\n");
+        }
+        text.push_str(settings);
+        for (index, groups) in tiers.iter().enumerate() {
+            text.push_str(&format!(
+                "[[profiles.p.tiers]]\nname = \"t{index}\"\ngroups = {groups}\n"
+            ));
+        }
+        text
+    }
+
+    /// The reason why a file is not valid.
+    fn invalid(text: &str) -> String {
+        match Profiles::from_toml_str(text) {
+            Err(ProfileError::Invalid(reason)) => reason,
+            other => panic!("the file must be invalid, but: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_test_fixture_is_valid_with_no_fault() {
+        assert!(Profiles::from_toml_str(&one_profile("", &["[\"H\"]"])).is_ok());
+    }
 
     #[test]
     fn a_classical_group_in_tier_one_is_refused() {
-        let text = format!(
-            "{BASE}[profiles.p]\nmin_tls = \"1.3\"\n[[profiles.p.tiers]]\nname = \"a\"\ngroups = [\"C\"]\n"
+        let reason = invalid(&one_profile("", &["[\"C\"]"]));
+        assert!(
+            reason.contains("tier 1 holds the classical group"),
+            "{reason}"
         );
-        assert!(matches!(
-            Profiles::from_toml_str(&text),
-            Err(ProfileError::Invalid(_))
-        ));
     }
 
     #[test]
     fn an_empty_tier_one_is_refused() {
-        let text = format!(
-            "{BASE}[profiles.p]\nmin_tls = \"1.3\"\n[[profiles.p.tiers]]\nname = \"a\"\ngroups = []\n"
-        );
-        assert!(matches!(
-            Profiles::from_toml_str(&text),
-            Err(ProfileError::Invalid(_))
-        ));
+        let reason = invalid(&one_profile("", &["[]"]));
+        assert!(reason.contains("tier 1 is empty"), "{reason}");
+        let reason = invalid(&one_profile("", &[]));
+        assert!(reason.contains("tiers"), "{reason}");
     }
 
     #[test]
     fn a_group_with_no_class_is_refused() {
-        let text = format!(
-            "{BASE}[profiles.p]\nmin_tls = \"1.3\"\n[[profiles.p.tiers]]\nname = \"a\"\ngroups = [\"H\", \"X\"]\n"
-        );
-        assert!(matches!(
-            Profiles::from_toml_str(&text),
-            Err(ProfileError::Invalid(_))
-        ));
+        let reason = invalid(&one_profile("", &["[\"H\", \"X\"]"]));
+        assert!(reason.contains("X has no class"), "{reason}");
     }
 
     #[test]
     fn a_wrong_schema_is_refused() {
-        let text = BASE.replace("schema = 1", "schema = 2") + "[profiles]\n";
-        assert!(matches!(
-            Profiles::from_toml_str(&text),
-            Err(ProfileError::Invalid(_))
-        ));
+        let text = one_profile("", &["[\"H\"]"]).replace("schema = 1", "schema = 2");
+        assert!(invalid(&text).contains("schema 2"));
+    }
+
+    #[test]
+    fn one_spelling_for_two_groups_is_refused() {
+        let text = one_profile("", &["[\"H\"]"]).replace(
+            "C = { class = \"classical\" }",
+            "C = { class = \"classical\" }\nD = { class = \"classical\", aliases = [\"c\"] }",
+        );
+        assert!(invalid(&text).contains("names two groups"));
+    }
+
+    #[test]
+    fn an_exclusive_profile_with_a_classical_tier_is_refused() {
+        let reason = invalid(&one_profile("exclusive = true\n", &["[\"H\"]", "[\"C\"]"]));
+        assert!(reason.contains("exclusive"), "{reason}");
+        assert!(Profiles::from_toml_str(&one_profile("exclusive = true\n", &["[\"H\"]"])).is_ok());
+    }
+
+    #[test]
+    fn a_weak_cipher_in_the_table_is_refused() {
+        for weak in [
+            "TLS_AES_128_GCM_SHA256",
+            "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384",
+            "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+            "TLS_RSA_WITH_AES_256_GCM_SHA",
+        ] {
+            let text = one_profile("", &["[\"H\"]"]).replace(
+                "S12 = { tls = \"1.2\" }",
+                &format!("{weak} = {{ tls = \"1.2\" }}"),
+            );
+            let reason = invalid(&text);
+            assert!(reason.contains("no profile permits it"), "{weak}: {reason}");
+        }
+    }
+
+    #[test]
+    fn a_bad_cipher_list_in_a_profile_is_refused() {
+        let tier = ["[\"H\"]"];
+        let reason = invalid(&one_profile("ciphers = [\"S13\", \"NOPE\"]\n", &tier));
+        assert!(reason.contains("not in the cipher table"), "{reason}");
+        // A TLS 1.2 suite in a profile that needs TLS 1.3.
+        let reason = invalid(&one_profile("ciphers = [\"S13\", \"S12\"]\n", &tier));
+        assert!(reason.contains("needs TLS 1.3"), "{reason}");
+        let reason = invalid(&one_profile("ciphers = []\n", &tier));
+        assert!(reason.contains("no TLS 1.3 cipher suite"), "{reason}");
     }
 }

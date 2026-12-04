@@ -108,6 +108,7 @@ Do not complete the key exchange or authenticate.
   "hello_retry": false,
   "alert": null,
   "offered_groups": ["X25519MLKEM768", "SecP256r1MLKEM768", "MLKEM768", "MLKEM1024", "X25519", "secp256r1", "secp384r1"],
+  "offered_ciphers": ["TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256"],
   "key_share": null,
   "preference": {
     "server_prefers_hybrid": true,
@@ -121,7 +122,6 @@ Do not complete the key exchange or authenticate.
   "cert_key_bits": 384,
   "cert_key_class": "classical",
   "cert_strength": "interim",
-  "accepts_aes128": false,
   "error": null,
   "duration_ms": 41
 }
@@ -145,24 +145,31 @@ The parser is the `x509-cert` crate (RustCrypto). The probe completes a handshak
 The value uses the weaker of the leaf key and the leaf signature. The thresholds live in `profiles.toml`, because the facts can change.
 `weak` is a finding, not a failure: public CAs issue such certificates by default. `check --require-cert interim|pq` makes it a failure.
 
-Cipher check: the probe offers only the profile's cipher suites in its normal handshakes.
-`check` adds one handshake that offers `TLS_AES_128_GCM_SHA256` only, and reports `accepts_aes128`.
-An accepted AES-128 handshake is a policy failure under every profile. `--allow-aes128-tls13` turns it into a finding for `compat` and `pq-required`; it has no effect under `cnsa`.
+Cipher check. The cipher lists come from `profiles.toml`. `tls` offers every suite that rustls has. `check` does this:
+
+- Its normal handshakes offer only the profile's cipher suites. A server with no suite of the profile refuses the main handshake, and the check fails.
+- Mode `aes128-tls13`: one handshake with TLS 1.3 only and `TLS_AES_128_GCM_SHA256` only.
+- Mode `aes128-tls12`: one handshake with TLS 1.2 only and the two ECDHE AES-128-GCM suites. Only for a profile with minimum TLS 1.2 (`compat`).
+- Mode `outside-ciphers`: only for a profile with `exclusive = true` (`cnsa`). One handshake with the other suites that are not in the profile (ChaCha20-Poly1305).
+- The server must refuse each of these with an alert. A completed handshake is a policy failure. `accepts_aes128` is `true` when an AES-128 handshake completed.
+- `--allow-aes128-tls13` turns a completed `aes128-tls13` handshake into a finding: the result keeps `accepts_aes128: true`, the sentence goes to `findings`, and `pass` does not change. The flag does not cover TLS 1.2. It has no effect for a profile with `aes128_waiver = false` (`cnsa`).
+
 The flag exists because Caddy and Envoy cannot refuse AES-128 in TLS 1.3 (`00-context.md` section 4.2.4).
-Not tested yet: the rustls API for a per-connection cipher suite list.
+The rustls API is tested (2026-12-03): set `cipher_suites` in the copy of the provider, and the versions with `with_protocol_versions`.
+The probe cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite; rustls has none. So `check` cannot prove that a server refuses them. `--cross-check` is the place for that test.
 
 ### CLI
 
 ```
 dk-probe tls <host:port> [--mode default|pq-only|classical-only] [--json] [common options]
 dk-probe ssh <host:port> [--json]
-dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [common options]
+dk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check] [--allow-aes128-tls13] [common options]
 common options: [--sni NAME] [--verify-cert [--ca-file PATH]] [--timeout SECONDS] [--starttls none]
-dk-probe profile <name> [--syntax openssl] [--fallback-groups LIST]
+dk-probe profile <name> [--syntax openssl|openssl-ciphersuites|openssl-ciphers] [--fallback-groups LIST]
 ```
 
 `check` runs the handshakes a profile needs and compares the results with the profile.
-Its JSON result has `profile`, `pass`, `failures` (one plain sentence per policy failure), `error`, `not_tested`, and `handshakes` (one TLS result per handshake that it made).
+Its JSON result has `profile`, `pass`, `failures` (one plain sentence per policy failure), `findings`, `error`, `accepts_aes128`, `not_tested`, `note`, and `handshakes` (one TLS result per handshake that it made).
 
 The rules come from the profile data in `profiles.toml`, not from the profile name:
 
@@ -195,6 +202,7 @@ The JSON output matches `schemas/probe-result-v1.schema.json` (PRB-R5). The sche
 `profile` makes no connection. It prints the group list of a profile from the embedded `profiles.toml`, in the syntax of a server.
 The images use it to render their config, so that no group list exists outside `profiles.toml`.
 The `openssl` syntax puts `:` between groups and `/` between tiers (`00-context.md` section 4.2.1).
+`--syntax openssl-ciphersuites` prints the TLS 1.3 cipher suites of the profile, and `--syntax openssl-ciphers` prints its TLS 1.2 suites by OpenSSL name; both put `:` between names.
 `--fallback-groups` replaces the fallback tier. Groups are separated by `:`. An empty value removes the tier.
 The command refuses a name that is not in `profiles.toml` and a group that is not classical. It exits with code 64 and prints nothing on stdout.
 
@@ -223,9 +231,9 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R14** `check --profile cnsa` never reports a pass for a group that the probe cannot offer. It lists each such group as not tested.
 - **PRB-R15** `check --cross-check` tests each group in `not_tested` with a local `openssl s_client` and merges the results. Under `pq-required`, the check fails when a classical group that only the cross-check can offer (`secp521r1`, a finite-field group) completes a handshake.
 - **PRB-R16** Every `check` result carries a `not_tested` list. It is empty only when the probe, with or without the cross-check, offered every group that the profile decision needs.
-- **PRB-R17** `check` fails when the server completes a handshake with a client that offers only AES-128 cipher suites. `--allow-aes128-tls13` reports it as a finding under `compat` and `pq-required`. Under `cnsa` it always fails.
+- **PRB-R17** `check` fails when the server completes a handshake with a client that offers only AES-128 cipher suites. `--allow-aes128-tls13` reports it as a finding under `compat` and `pq-required`, for TLS 1.3 only. Under `cnsa` it always fails.
 - **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert interim|pq` fails on a weaker certificate.
-- **PRB-R20** `check` fails for a profile with `exclusive = true` when the server completes a handshake with a hybrid or PQ group that is not in the profile. (Added 2026-12-03.)
+- **PRB-R20** `check` fails for a profile with `exclusive = true` when the server completes a handshake with a hybrid or PQ group, or with a cipher suite, that is not in the profile. (Added 2026-12-03.)
 - **PRB-R19** `dk-probe profile <name>` prints the group list of the profile in OpenSSL syntax, with `/` between tiers. `--fallback-groups` changes the fallback tier only. The command refuses a fallback group that is not a known classical group.
 
 ## Security requirements

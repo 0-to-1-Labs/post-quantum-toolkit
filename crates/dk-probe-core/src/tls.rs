@@ -9,13 +9,14 @@ use std::time::{Duration, Instant};
 use dk_profiles::{GroupClass, Profiles};
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
+use rustls::crypto::aws_lc_rs::{ALL_CIPHER_SUITES, default_provider, kx_group};
 use rustls::crypto::{SupportedKxGroup, WebPkiSupportedAlgorithms};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{
     ClientConfig, ClientConnection, DigitallySignedStruct, HandshakeKind, NamedGroup,
-    ProtocolVersion, RootCertStore, SignatureScheme,
+    ProtocolVersion, RootCertStore, SignatureScheme, SupportedCipherSuite,
+    SupportedProtocolVersion,
 };
 use serde::Serialize;
 
@@ -120,6 +121,85 @@ pub enum CertCheck {
     CaFile(PathBuf),
 }
 
+/// The TLS versions that the client offers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TlsVersions {
+    /// TLS 1.3 and TLS 1.2.
+    #[default]
+    Both,
+    /// TLS 1.3 only.
+    Tls13Only,
+    /// TLS 1.2 only.
+    Tls12Only,
+}
+
+/// The IANA name of a rustls cipher suite. rustls prints TLS 1.3 suites as `TLS13_…`.
+fn cipher_name(suite: SupportedCipherSuite) -> String {
+    format!("{:?}", suite.suite()).replacen("TLS13_", "TLS_", 1)
+}
+
+/// The cipher suites that the probe can offer, by IANA name.
+pub fn offerable_ciphers() -> Vec<String> {
+    ALL_CIPHER_SUITES.iter().map(|s| cipher_name(*s)).collect()
+}
+
+/// The cipher suites and protocol versions of one handshake.
+///
+/// `names` keeps its order. `None` means every suite that rustls has. A name
+/// that rustls does not have is an error. A version with no suite is dropped;
+/// no version left is an error.
+fn suites_and_versions(
+    names: Option<&[String]>,
+    versions: TlsVersions,
+) -> Result<
+    (
+        Vec<SupportedCipherSuite>,
+        Vec<&'static SupportedProtocolVersion>,
+    ),
+    String,
+> {
+    let wanted_13 = versions != TlsVersions::Tls12Only;
+    let wanted_12 = versions != TlsVersions::Tls13Only;
+    let all: Vec<SupportedCipherSuite> = match names {
+        None => ALL_CIPHER_SUITES.to_vec(),
+        Some(names) => {
+            let mut list = Vec::new();
+            for name in names {
+                let suite = ALL_CIPHER_SUITES
+                    .iter()
+                    .find(|s| cipher_name(**s) == *name)
+                    .ok_or_else(|| format!("the probe cannot offer the cipher suite {name}"))?;
+                list.push(*suite);
+            }
+            list
+        }
+    };
+    let suites: Vec<SupportedCipherSuite> = all
+        .into_iter()
+        .filter(|s| match s {
+            SupportedCipherSuite::Tls13(_) => wanted_13,
+            SupportedCipherSuite::Tls12(_) => wanted_12,
+        })
+        .collect();
+    let mut protocol_versions = Vec::new();
+    if suites
+        .iter()
+        .any(|s| matches!(s, SupportedCipherSuite::Tls13(_)))
+    {
+        protocol_versions.push(&rustls::version::TLS13);
+    }
+    if suites
+        .iter()
+        .any(|s| matches!(s, SupportedCipherSuite::Tls12(_)))
+    {
+        protocol_versions.push(&rustls::version::TLS12);
+    }
+    if suites.is_empty() {
+        return Err("the cipher suite list of this handshake is empty".to_string());
+    }
+    Ok((suites, protocol_versions))
+}
+
 /// Options for one probe.
 #[derive(Clone, Debug)]
 pub struct TlsOptions {
@@ -131,6 +211,11 @@ pub struct TlsOptions {
     pub sni: Option<String>,
     /// Certificate chain validation (`--verify-cert`).
     pub cert_check: CertCheck,
+    /// The cipher suites to offer, by IANA name, in order. `None`: every
+    /// suite that rustls has.
+    pub ciphers: Option<Vec<String>>,
+    /// The TLS versions to offer.
+    pub tls_versions: TlsVersions,
 }
 
 impl Default for TlsOptions {
@@ -140,6 +225,8 @@ impl Default for TlsOptions {
             timeout: DEFAULT_TIMEOUT,
             sni: None,
             cert_check: CertCheck::Off,
+            ciphers: None,
+            tls_versions: TlsVersions::Both,
         }
     }
 }
@@ -207,6 +294,8 @@ pub struct TlsResult {
     pub alert: Option<String>,
     /// The groups that the client offered, in order.
     pub offered_groups: Vec<String>,
+    /// The cipher suites that the client offered, in order.
+    pub offered_ciphers: Vec<String>,
     /// The algorithm of the signature on the leaf certificate (PRB-R3).
     pub cert_signature_algorithm: Option<String>,
     /// The class of that algorithm: `classical` or `pq`.
@@ -258,6 +347,14 @@ const OFFERABLE: &[(&str, &dyn SupportedKxGroup)] = &[
     ("secp256r1", kx_group::SECP256R1),
     ("secp384r1", kx_group::SECP384R1),
 ];
+
+/// The group names of an offer, in order.
+pub(crate) fn offer_names(offer: &Offer, profiles: &Profiles) -> Result<Vec<String>, String> {
+    Ok(offer_for(offer, profiles)?
+        .iter()
+        .map(|g| group_name(g.name()))
+        .collect())
+}
 
 /// The canonical names of the groups that the probe can offer.
 pub fn offerable_groups() -> Vec<&'static str> {
@@ -395,11 +492,15 @@ impl ServerCertVerifier for NoChainValidation {
 
 fn client_config(
     groups: Vec<&'static dyn SupportedKxGroup>,
-    cert_check: &CertCheck,
+    options: &TlsOptions,
 ) -> Result<ClientConfig, String> {
-    // Set the offered groups through a copy of the default provider (spec 11).
+    let cert_check = &options.cert_check;
+    let (suites, versions) = suites_and_versions(options.ciphers.as_deref(), options.tls_versions)?;
+    // Set the offered groups and cipher suites through a copy of the default
+    // provider (spec 11).
     let mut provider = default_provider();
     provider.kx_groups = groups;
+    provider.cipher_suites = suites;
     let algorithms = provider.signature_verification_algorithms;
     let provider = Arc::new(provider);
     let verifier: Arc<dyn ServerCertVerifier> = match cert_check {
@@ -413,7 +514,7 @@ fn client_config(
         .map_err(|e| format!("certificate validation setup failed: {e}"))?,
     };
     let config = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(&versions)
         .map_err(|e| format!("TLS client setup failed: {e}"))?
         .dangerous()
         .with_custom_certificate_verifier(verifier)
@@ -537,7 +638,7 @@ fn run(
     options: &TlsOptions,
 ) -> Result<Facts, Failure> {
     let timeout = options.timeout;
-    let config = client_config(groups, &options.cert_check)?;
+    let config = client_config(groups, options)?;
     let name = options.sni.as_deref().unwrap_or(target.host());
     let server_name = ServerName::try_from(name.to_string())
         .map_err(|e| format!("{name} is not a valid server name: {e}"))?;
@@ -569,8 +670,7 @@ fn run(
     let facts = Facts {
         tls_version: version_name(version),
         negotiated_group: group_name(group.name()),
-        // rustls prints TLS 1.3 suites as `TLS13_…`. The IANA name is `TLS_…`.
-        cipher_suite: format!("{:?}", suite.suite()).replacen("TLS13_", "TLS_", 1),
+        cipher_suite: cipher_name(suite),
         hello_retry: kind == HandshakeKind::FullWithHelloRetryRequest,
         cert,
     };
@@ -611,6 +711,9 @@ pub(crate) fn one_handshake(
         hello_retry: None,
         alert: None,
         offered_groups,
+        offered_ciphers: suites_and_versions(options.ciphers.as_deref(), options.tls_versions)
+            .map(|(suites, _)| suites.into_iter().map(cipher_name).collect())
+            .unwrap_or_default(),
         cert_signature_algorithm: None,
         cert_signature_class: None,
         cert_key_algorithm: None,
@@ -757,6 +860,7 @@ mod tests {
             hello_retry: group.map(|_| false),
             alert: None,
             offered_groups: Vec::new(),
+            offered_ciphers: Vec::new(),
             cert_signature_algorithm: None,
             cert_signature_class: None,
             cert_key_algorithm: None,
@@ -767,6 +871,59 @@ mod tests {
             error: group.is_none().then(|| "timeout".to_string()),
             duration_ms: 1,
         }
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn the_probe_can_offer_every_cipher_of_every_profile() {
+        let profiles = Profiles::embedded().unwrap();
+        let offerable = offerable_ciphers();
+        for name in profiles.profile_names() {
+            for cipher in &profiles.profile(name).unwrap().ciphers {
+                assert!(offerable.contains(cipher), "{name}: {cipher}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cipher_list_keeps_its_order_and_sets_the_versions() {
+        let list = names(&[
+            "TLS_CHACHA20_POLY1305_SHA256",
+            "TLS_AES_256_GCM_SHA384",
+            "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+        ]);
+        let (suites, versions) = suites_and_versions(Some(&list), TlsVersions::Both).unwrap();
+        let got: Vec<String> = suites.into_iter().map(cipher_name).collect();
+        assert_eq!(got, list);
+        assert_eq!(versions.len(), 2);
+
+        let (suites, versions) = suites_and_versions(Some(&list), TlsVersions::Tls13Only).unwrap();
+        assert_eq!(suites.len(), 2);
+        assert_eq!(versions.len(), 1);
+
+        let (suites, versions) = suites_and_versions(Some(&list), TlsVersions::Tls12Only).unwrap();
+        assert_eq!(
+            cipher_name(suites[0]),
+            "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        );
+        assert_eq!(versions.len(), 1);
+
+        // TLS 1.3 suites only: the client does not offer TLS 1.2.
+        let tls13 = names(&["TLS_AES_256_GCM_SHA384"]);
+        let (_, versions) = suites_and_versions(Some(&tls13), TlsVersions::Both).unwrap();
+        assert_eq!(versions.len(), 1);
+    }
+
+    #[test]
+    fn a_bad_cipher_list_is_an_error() {
+        let unknown = names(&["TLS_RSA_WITH_NULL_MD5"]);
+        assert!(suites_and_versions(Some(&unknown), TlsVersions::Both).is_err());
+        assert!(suites_and_versions(Some(&[]), TlsVersions::Both).is_err());
+        let tls13 = names(&["TLS_AES_256_GCM_SHA384"]);
+        assert!(suites_and_versions(Some(&tls13), TlsVersions::Tls12Only).is_err());
     }
 
     #[test]

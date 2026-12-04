@@ -26,6 +26,12 @@ from dk_harness.schema import validate_probe_result
 from dk_harness.versions import pinned
 
 CERT_DIR = "/certs"
+# Server cipher lists for the tests: AES-256-GCM and ChaCha20-Poly1305 only.
+STRICT_CIPHERSUITES = "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"
+STRICT_CIPHERS = (
+    "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:"
+    "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305"
+)
 # The uid of the `nginx` user in the official nginx image. The key file belongs to it.
 SERVER_UID = 101
 
@@ -299,12 +305,22 @@ class Harness:
         ).stdout  # fmt: skip
 
     def openssl_server(
-        self, alias: str, groups: str | None, port: int = 4433, *, cert: str = "tls"
+        self,
+        alias: str,
+        groups: str | None,
+        port: int = 4433,
+        *,
+        cert: str = "tls",
+        ciphersuites: str | None = STRICT_CIPHERSUITES,
+        ciphers: str | None = STRICT_CIPHERS,
+        extra: Sequence[str] = (),
     ) -> Container:
         """Start ``openssl s_server`` (OpenSSL 3.5).
 
         ``groups`` is the server group list; ``None`` keeps the OpenSSL default.
         ``cert`` names a certificate in the volume.
+        ``ciphersuites`` (TLS 1.3) and ``ciphers`` (TLS 1.2) default to the
+        AES-256-GCM and ChaCha20-Poly1305 suites; ``None`` keeps the OpenSSL default.
         """
         command = [
             "openssl", "s_server", "-accept", str(port), "-www",
@@ -312,6 +328,11 @@ class Harness:
         ]  # fmt: skip
         if groups is not None:
             command += ["-groups", groups]
+        if ciphersuites is not None:
+            command += ["-ciphersuites", ciphersuites]
+        if ciphers is not None:
+            command += ["-cipher", ciphers]
+        command += list(extra)
         container = self.start(self.toolbox_image, alias, command=command)
         self.wait_tls(alias, port)
         return container
@@ -343,13 +364,20 @@ class Harness:
         return docker("run", "--rm", self.toolbox_image, "openssl", "version").stdout.strip()
 
     def openssl_client(
-        self, host: str, port: int, *, groups: str | None = None, tls12: bool = False
+        self,
+        host: str,
+        port: int,
+        *,
+        groups: str | None = None,
+        tls12: bool = False,
+        args: Sequence[str] = (),
     ) -> SClientResult:
         """Make one handshake with ``openssl s_client``. Read the negotiated group.
 
         ``groups`` is the client group list. The client sends a key share for the first group.
+        ``args`` are more ``s_client`` arguments.
         """
-        extra: list[str] = []
+        extra: list[str] = list(args)
         if groups is not None:
             extra += ["-groups", groups]
         if tls12:

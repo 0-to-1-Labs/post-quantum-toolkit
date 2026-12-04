@@ -64,6 +64,19 @@ def build_image(probe_image: str) -> Callable[[ImageSpec], str]:
     return build
 
 
+@pytest.fixture(params=images.IMAGES, ids=lambda spec: spec.id)
+def spec(request: pytest.FixtureRequest) -> ImageSpec:
+    """Each of the four proxy images, on its first release line."""
+    selected: ImageSpec = request.param
+    return selected
+
+
+@pytest.fixture
+def image(spec: ImageSpec, build_image: Callable[[ImageSpec], str]) -> str:
+    """The tag of the image under test."""
+    return build_image(spec)
+
+
 @pytest.fixture(scope="module")
 def backend(harness: Harness) -> Iterator[Container]:
     """The sample HTTP backend: the official nginx image with its default page."""

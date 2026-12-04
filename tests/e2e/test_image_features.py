@@ -1,0 +1,327 @@
+"""The other functions of the proxy images.
+
+- The backend hop (`DK_BACKEND_TLS`), spec 01 design "Backend hop".
+- A native config file from the user (`DK_CONFIG`), IMG-R26.
+- Reload with no dropped connection (`SIGHUP`), IMG-R13.
+- Stream mode (`DK_MODE=tcp`), IMG-R17.
+- Metrics (`DK_METRICS`), spec 01 design "Metrics".
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from dk_harness import Container, Harness
+from dk_harness.harness import docker
+from dk_harness.images import NGINX, ImageSpec
+from dk_harness.profiles import canonical_group
+from dk_harness.versions import pinned
+
+PORT = 8443
+HYBRID = "X25519MLKEM768"
+BACKEND = {"DK_BACKEND": "backend:80"}
+CONF_NAME = {
+    "nginx": "nginx.conf",
+    "haproxy": "haproxy.cfg",
+    "caddy": "Caddyfile",
+    "envoy": "envoy.yaml",
+}
+# The rendered `compat` group list of each image, and a classical-only list in the same spelling.
+RENDERED_GROUPS = {
+    "nginx": ("X25519MLKEM768:SecP256r1MLKEM768/secp384r1", "secp384r1"),
+    "haproxy": ("X25519MLKEM768:SecP256r1MLKEM768/secp384r1", "secp384r1"),
+    "caddy": ("curves x25519mlkem768 secp384r1", "curves secp384r1"),
+    "envoy": ("[X25519MLKEM768, P-384]", "[P-384]"),
+}
+
+
+# -- The backend hop ----------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def tls_backend(
+    harness: Harness, backend: Container, build_image: Callable[[ImageSpec], str]
+) -> Iterator[Container]:
+    """A TLS backend that logs the negotiated group: `dk-nginx` with a certificate
+    that a test CA signed for the name `tlsbackend`."""
+    harness.make_chain("tlsb", "tlsbackend")
+    env = {
+        **BACKEND,
+        "DK_CERT": "/certs/tlsb.crt",
+        "DK_KEY": "/certs/tlsb.key",
+        "DK_SERVICE": "tlsbackend",
+    }
+    yield harness.start_proxy(build_image(NGINX), "tlsbackend", env)
+
+
+def hop_env(mode: str, **more: str) -> dict[str, str]:
+    return {"DK_BACKEND": "tlsbackend:8443", "DK_BACKEND_TLS": mode, **more}
+
+
+@pytest.mark.parametrize("mode", ["on", "verify"])
+def test_the_backend_hop_negotiates_the_hybrid_group(
+    harness: Harness, spec: ImageSpec, image: str, tls_backend: Container, mode: str
+) -> None:
+    """The proof is the backend's own access log."""
+    host = f"hop-{mode}-{spec.id}"
+    more = {"DK_BACKEND_CA": "/certs/tlsb-ca.crt"} if mode == "verify" else {}
+    harness.start_proxy(image, host, hop_env(mode, **more))
+    path = f"/hop-{mode}-{spec.id}"
+    response = harness.curl(f"https://{host}:{PORT}{path}")
+    assert response.status == 404, response  # the answer of the last backend in the chain
+    entry = tls_backend.log_line_for(path)
+    assert entry["tls_group"] == HYBRID
+    assert entry["tls_version"] == "TLSv1.3"
+
+
+def test_verify_refuses_a_backend_certificate_that_it_does_not_trust(
+    harness: Harness, spec: ImageSpec, image: str, tls_backend: Container
+) -> None:
+    """With the default trust roots, the test CA is unknown."""
+    host = f"hop-untrusted-{spec.id}"
+    container = harness.start_proxy(image, host, hop_env("verify"))
+    path = f"/hop-untrusted-{spec.id}"
+    response = harness.curl(f"https://{host}:{PORT}{path}")
+    assert response.status in (502, 503), response
+    time.sleep(1)
+    assert all(entry.get("path") != path for entry in tls_backend.access_log())
+    # The self-test does not test the hop. The proxy itself still passed.
+    assert "self-test PASS" in container.stderr()
+
+
+def test_verify_refuses_a_backend_certificate_for_another_name(
+    harness: Harness,
+    spec: ImageSpec,
+    image: str,
+    tls_backend: Container,
+    build_image: Callable[[ImageSpec], str],
+) -> None:
+    """The certificate is for `tlsbackend`. This backend has the name `othername`."""
+    other_env = {**BACKEND, "DK_CERT": "/certs/tlsb.crt", "DK_KEY": "/certs/tlsb.key"}
+    other = harness.start_proxy(build_image(NGINX), f"othername-{spec.id}", other_env)
+    host = f"hop-name-{spec.id}"
+    env = {
+        "DK_BACKEND": f"othername-{spec.id}:8443",
+        "DK_BACKEND_TLS": "verify",
+        "DK_BACKEND_CA": "/certs/tlsb-ca.crt",
+    }
+    harness.start_proxy(image, host, env)
+    response = harness.curl(f"https://{host}:{PORT}/hop-name")
+    assert response.status in (502, 503), response
+    time.sleep(1)
+    assert all(entry.get("path") != "/hop-name" for entry in other.access_log())
+
+
+def test_the_backend_hop_has_no_classical_fallback(
+    harness: Harness, spec: ImageSpec, image: str
+) -> None:
+    """A backend with classical groups only: the hop fails, also under `compat`."""
+    backend_host = f"classicalb-{spec.id}"
+    harness.openssl_server(backend_host, "secp384r1:X25519:secp256r1", 8443)
+    host = f"hop-classical-{spec.id}"
+    env = {"DK_BACKEND": f"{backend_host}:8443", "DK_BACKEND_TLS": "on"}
+    harness.start_proxy(image, host, env)
+    response = harness.curl(f"https://{host}:{PORT}/")
+    assert response.status in (502, 503), response
+
+
+# -- A native config file from the user (IMG-R26) -----------------------------
+
+
+def rendered_config(harness: Harness, spec: ImageSpec, image: str, tmp_path: Path) -> str:
+    """A full native config: the one that the image renders under `compat`."""
+    container = harness.start_proxy(image, f"render-{spec.id}", BACKEND)
+    local = tmp_path / "rendered"
+    docker("cp", f"{container.name}:/tmp/dk/{CONF_NAME[spec.proxy]}", str(local))
+    docker("rm", "-f", container.name)
+    return local.read_text()
+
+
+def native_path(spec: ImageSpec) -> str:
+    return f"/etc/dk/native-{CONF_NAME[spec.proxy]}"
+
+
+def test_a_native_config_from_the_user_gets_the_self_test(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container, tmp_path: Path
+) -> None:
+    config = tmp_path / "native"
+    config.write_text(rendered_config(harness, spec, image, tmp_path))
+    host = f"native-{spec.id}"
+    container = harness.start_proxy(
+        image, host, {"DK_CONFIG": native_path(spec)}, files={native_path(spec): config}
+    )
+    stderr = container.stderr()
+    assert f"DK_CONFIG is set: {spec.name} uses your config file {native_path(spec)}" in stderr
+    assert "self-test PASS" in stderr
+    assert harness.openssl_client(host, PORT).negotiated_group == HYBRID
+    assert harness.curl(f"https://{host}:{PORT}/").status == 200
+
+
+def test_a_native_config_with_classical_groups_only_stops_the_container(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container, tmp_path: Path
+) -> None:
+    text = rendered_config(harness, spec, image, tmp_path)
+    good, classical = RENDERED_GROUPS[spec.proxy]
+    assert text.count(good) == 1, text
+    config = tmp_path / "native"
+    config.write_text(text.replace(good, classical))
+    container = harness.start(
+        image,
+        f"native-bad-{spec.id}",
+        env={"DK_CONFIG": native_path(spec)},
+        files={native_path(spec): config},
+    )
+    assert container.wait(timeout=90) == 1
+    stderr = container.stderr()
+    assert "self-test FAILED" in stderr
+    assert "classical group secp384r1" in stderr
+    assert "self-test PASS" not in stderr
+
+
+# -- Reload (IMG-R13) ---------------------------------------------------------
+
+REQUESTS = 500
+
+
+def test_a_reload_drops_no_connection_and_reads_the_new_certificate(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container
+) -> None:
+    if not spec.reload:
+        pytest.skip("this image has no reload; see the next test")
+    name = f"rot-{spec.proxy}"
+    harness.make_cert(name, "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-384", "-sha384")
+    host = f"reload-{spec.id}"
+    env = {**BACKEND, "DK_CERT": f"/certs/{name}.crt", "DK_KEY": f"/certs/{name}.key"}
+    container = harness.start_proxy(image, host, env)
+    before = harness.served_cert_fingerprint(host, PORT)
+
+    # A new certificate and key in the same files.
+    harness.make_cert(name, "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-384", "-sha384")
+    client = harness.request_loop(f"loop-{spec.id}", f"https://{host}:{PORT}/", REQUESTS)
+    for _ in range(3):
+        time.sleep(1)
+        docker("kill", "-s", "HUP", container.name)
+    assert client.wait(timeout=300) == 0
+    statuses = client.stdout().split()
+    assert len(statuses) == REQUESTS
+    assert statuses.count("200") == REQUESTS, sorted(set(statuses))
+
+    container.wait_for_stderr("self-test PASS after the reload")
+    assert container.running()
+    assert harness.served_cert_fingerprint(host, PORT) != before
+    run = harness.probe("check", f"{host}:{PORT}", "--profile", "compat", "--json")
+    assert run.exit_code == 0, run.stdout + run.stderr
+
+    # A reload with a broken key file is refused. The old state stays.
+    time.sleep(4)  # let the reloads from the loop above end
+    current = harness.served_cert_fingerprint(host, PORT)
+    harness.write_cert_file(f"{name}.key", "not a key\n")
+    docker("kill", "-s", "HUP", container.name)
+    container.wait_for_stderr("reload REFUSED")
+    assert container.running()
+    assert harness.served_cert_fingerprint(host, PORT) == current
+
+
+def test_sighup_changes_nothing_on_an_image_with_no_reload(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container
+) -> None:
+    if spec.reload:
+        pytest.skip("this image has a reload; see the test above")
+    host = f"noreload-{spec.id}"
+    container = harness.start_proxy(image, host, BACKEND)
+    docker("kill", "-s", "HUP", container.name)
+    container.wait_for_stderr(f"SIGHUP: {spec.name} has no reload. Restart the container.")
+    assert container.running()
+    assert harness.openssl_client(host, PORT).negotiated_group == HYBRID
+
+
+# -- Stream mode (IMG-R17) ----------------------------------------------------
+
+BANNER_CONF = Path(__file__).with_name("stream-banner-nginx.conf")
+BANNER = "dk-tcp-banner"
+
+
+def test_stream_mode_passes_bytes_and_logs_the_group(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container
+) -> None:
+    if "tcp" not in spec.modes:
+        pytest.skip("this image refuses DK_MODE=tcp; see test_image_settings.py")
+    # A backend that is not HTTP: it sends one line and closes.
+    harness.start(
+        pinned("NGINX_IMAGE"),
+        f"banner-{spec.id}",
+        certs=False,
+        files={"/etc/nginx/nginx.conf": BANNER_CONF},
+    )
+    host = f"tcp-{spec.id}"
+    env = {"DK_BACKEND": f"banner-{spec.id}:7000", "DK_MODE": "tcp", "DK_SERVICE": host}
+    container = harness.start_proxy(image, host, env)
+    assert "self-test PASS" in container.stderr()
+
+    run = harness.probe("check", f"{host}:{PORT}", "--profile", "compat", "--json")
+    assert run.exit_code == 0, run.stdout + run.stderr
+    assert harness.openssl_client(host, PORT).negotiated_group == HYBRID
+    assert BANNER in harness.tls_read(host, PORT)
+
+    lines = container.access_log()
+    assert lines
+    served = [line for line in lines if line["tls_group"]]
+    assert served, lines
+    for line in served:
+        assert set(line) == {
+            "time",
+            "service",
+            "client_addr",
+            "tls_version",
+            "tls_group",
+            "tls_cipher",
+        }
+        assert line["service"] == host
+    assert any(canonical_group(line["tls_group"]) == HYBRID for line in served)
+
+
+def test_stream_mode_carries_a_request_and_its_response(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container
+) -> None:
+    """Both directions: the proxy knows no HTTP here, and the HTTP backend still answers."""
+    if "tcp" not in spec.modes:
+        pytest.skip("this image refuses DK_MODE=tcp")
+    host = f"tcphttp-{spec.id}"
+    harness.start_proxy(image, host, {**BACKEND, "DK_MODE": "tcp"})
+    response = harness.curl(f"https://{host}:{PORT}/")
+    assert response.status == 200
+    assert "Welcome to nginx" in response.body
+
+
+# -- Metrics ------------------------------------------------------------------
+
+
+def test_metrics_are_off_by_default(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container
+) -> None:
+    host = f"nometrics-{spec.id}"
+    harness.start_proxy(image, host, BACKEND)
+    response = harness.curl(f"http://{host}:9145/metrics")
+    assert response.exit_code != 0
+    assert response.status == 0
+
+
+def test_metrics_on_port_9145(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container
+) -> None:
+    host = f"metrics-{spec.id}"
+    container = harness.start_proxy(image, host, {**BACKEND, "DK_METRICS": "on"})
+    assert "self-test PASS" in container.stderr()
+    # Make traffic first: some exporters print a metric only after its first event.
+    assert harness.curl(f"https://{host}:{PORT}/").status == 200
+    response = harness.curl(f"http://{host}:9145/metrics")
+    assert response.status == 200
+    assert "# TYPE " in response.body
+    for path in ("/", "/stats", "/quitquitquit", "/metrics/x"):
+        assert harness.curl(f"http://{host}:9145{path}").status == 404, path
+    # The metrics request is not an access log line of the TLS listener.
+    assert all(entry.get("path") != "/metrics" for entry in container.access_log())

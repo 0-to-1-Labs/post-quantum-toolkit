@@ -280,6 +280,63 @@ class Harness:
         docker("start", name)
         return container
 
+    def start_proxy(
+        self,
+        image: str,
+        alias: str,
+        env: Mapping[str, str],
+        *,
+        files: Mapping[str, Path] | None = None,
+        port: int = 8443,
+    ) -> Container:
+        """Start a proxy image and wait for the end of its startup sequence."""
+        container = self.start(image, alias, env=env, files=files)
+        container.wait_for_stderr("self-test")
+        self.wait_tls(alias, port)
+        return container
+
+    def write_cert_file(self, name: str, text: str) -> None:
+        """Replace one file in the certificate volume with ``text`` (to break it on purpose)."""
+        docker(
+            "run", "--rm", "-i", "-v", f"{self.cert_volume}:{CERT_DIR}", self.toolbox_image,
+            "sh", "-c", f"cat > {CERT_DIR}/{name}",
+            stdin=text,
+        )  # fmt: skip
+
+    def served_cert_fingerprint(self, host: str, port: int) -> str:
+        """The SHA-256 fingerprint of the certificate that a server presents."""
+        script = (
+            f"openssl s_client -connect {host}:{port} </dev/null 2>/dev/null "
+            "| openssl x509 -noout -fingerprint -sha256"
+        )
+        out = docker(
+            "run", "--rm", "--network", self.network, self.toolbox_image, "sh", "-c", script
+        ).stdout.strip()  # fmt: skip
+        if "Fingerprint=" not in out:
+            raise DockerError(f"no certificate from {host}:{port}: {out}")
+        return out.rpartition("=")[2]
+
+    def tls_read(self, host: str, port: int, seconds: int = 2) -> str:
+        """Open a TLS connection, send nothing, and return what the server sends."""
+        script = f"sleep {seconds} | openssl s_client -connect {host}:{port} -quiet 2>/dev/null"
+        return docker(
+            "run", "--rm", "--network", self.network, self.toolbox_image, "sh", "-c", script,
+            check=False,
+        ).stdout  # fmt: skip
+
+    def request_loop(self, name: str, url: str, count: int) -> Container:
+        """Start a client that makes ``count`` requests, one after the other.
+
+        It prints one HTTP status per request (``000`` for a failed connection).
+        Each request is a new TLS connection.
+        """
+        script = (
+            f"i=0; while [ $i -lt {count} ]; do "
+            f"curl -sk -o /dev/null --max-time 10 -w '%{{http_code}}\\n' {url} || true; "
+            "i=$((i+1)); done"
+        )
+        return self.start(self.toolbox_image, name, certs=False, command=["sh", "-c", script])
+
     def make_cert(self, name: str, *key_args: str) -> None:
         """Make one more self-signed certificate in the volume: ``<name>.crt`` and ``<name>.key``.
 

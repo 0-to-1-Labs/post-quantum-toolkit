@@ -7,14 +7,13 @@ Every test runs on each of the four images: the variables have one meaning every
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from dk_harness import Container, Harness
 from dk_harness.harness import docker
-from dk_harness.images import IMAGES, ImageSpec
+from dk_harness.images import ImageSpec
 from dk_harness.versions import REPO_ROOT
 
 PORT = 8443
@@ -38,17 +37,6 @@ GROUPS_LINE = {
 P384 = {"nginx": "secp384r1", "haproxy": "secp384r1", "caddy": "secp384r1", "envoy": "P-384"}
 
 
-@pytest.fixture(params=IMAGES, ids=lambda spec: spec.id)
-def spec(request: pytest.FixtureRequest) -> ImageSpec:
-    selected: ImageSpec = request.param
-    return selected
-
-
-@pytest.fixture
-def image(spec: ImageSpec, build_image: Callable[[ImageSpec], str]) -> str:
-    return build_image(spec)
-
-
 def template_path(spec: ImageSpec) -> Path:
     name = CONF_NAME[spec.proxy] + ".template"
     return REPO_ROOT / "images" / spec.proxy / name
@@ -60,10 +48,7 @@ def template_in_image(spec: ImageSpec) -> str:
 
 def start_proxy(harness: Harness, image: str, alias: str, env: dict[str, str]) -> Container:
     """Start an image and wait for the end of its startup sequence."""
-    container = harness.start(image, alias, env=env)
-    container.wait_for_stderr("self-test")
-    harness.wait_tls(alias, int(env.get("DK_LISTEN", PORT)))
-    return container
+    return harness.start_proxy(image, alias, env, port=int(env.get("DK_LISTEN", PORT)))
 
 
 def broken_template(spec: ImageSpec, tmp_path: Path, old: str, new: str) -> Path:

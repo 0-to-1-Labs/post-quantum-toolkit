@@ -329,14 +329,15 @@ dk_main() {
     print_limits
 
     # -- Stay with the proxy. A trapped signal interrupts `wait`; wait again until the proxy ends.
+    # A SIGHUP that arrives during a reload stays in `reload`; the inner loop takes it.
     rc=0
     while :; do
-        rc=0
-        wait "$pid" || rc=$?
-        if [ "$reload" -eq 1 ]; then
+        while [ "$reload" -eq 1 ]; do
             reload=0
             do_reload
-        fi
+        done
+        rc=0
+        wait "$pid" || rc=$?
         kill -0 "$pid" 2>/dev/null || break
     done
     exit "$rc"

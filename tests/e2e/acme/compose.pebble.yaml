@@ -1,0 +1,34 @@
+# Test override for images/nginx/compose.acme.yaml: the CA is Pebble, the ACME
+# test server of Let's Encrypt, in the same Compose project.
+# - Pebble sends the HTTP-01 request to port 5002, so lego listens there.
+# - Pebble finds the domain through the network alias of the sidecar.
+# - Pebble's own API certificate comes from a test CA, so lego skips that check.
+#   Never do that with a real CA.
+# - The renew sidecar forces a renewal every few seconds.
+
+x-pebble-client: &pebble-client
+  LEGO_TLS_SKIP_VERIFY: "true"
+  LEGO_HTTP_ADDRESS: ":5002"
+
+services:
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+
+  acme-init:
+    environment:
+      <<: *pebble-client
+    networks:
+      default:
+        aliases: ["${DK_DOMAIN}"]
+
+  acme-renew:
+    environment:
+      <<: *pebble-client
+      LEGO_RENEW_FORCE: "true"
+      LEGO_NO_RANDOM_SLEEP: "true"
+    networks:
+      default:
+        aliases: ["${DK_DOMAIN}"]

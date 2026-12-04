@@ -23,7 +23,7 @@ Most distro packages do not qualify. Most teams cannot tell whether their proxy 
 
 - A fork or patch of any proxy.
 - A general proxy distribution with every module.
-- Certificate issuance. The image accepts certificates; it does not obtain them (except Caddy's built-in ACME).
+- Certificate issuance. The image accepts certificates; it does not obtain them. (Caddy's built-in ACME client is off in version 1; see open question 5.)
 - PQ certificates on the public web. See `00-context.md` section 7.
 
 ## Existing work
@@ -75,6 +75,9 @@ Without it, a client that sends only a classical key share gets a classical hand
 - **Names:** `dk-` stays as a placeholder. One rename task runs before the first public release.
 - **FIPS group rule (2026-12-03):** if `X25519MLKEM768` is not available in FIPS mode, the FIPS variant puts `SecP256r1MLKEM768` first. IMG-R2 does not apply to the FIPS variant in that case; IMG-R20 states its own rule.
 - **ACME (2026-12-03):** `dk-nginx` does not include an ACME module. The docs show an ACME client as a sidecar. `dk-caddy` keeps its built-in ACME.
+  (Changed 2026-12-04: `dk-caddy` serves the mounted certificate only. Its ACME client is off in version 1, so that every image has one certificate interface. Caddy's own ACME is open question 5.)
+- **ACME client (2026-12-04):** the sidecar example uses lego (`goacme/lego`, version 5.8.2, tested). It has an official image, a deploy hook, and an `EC384` key type.
+  The sidecar shares the PID namespace of `dk-nginx` and sends `SIGHUP` after each new certificate. It needs no Docker socket.
 
 ### Configuration interface
 
@@ -206,10 +209,11 @@ The startup self-test does not test the backend hop. The proof is the backend's 
 
 Answered on 2026-12-02 and moved into Design: the HAProxy source-build question (yes, it offers hybrid groups) and the log-name question (names, with three spellings; Caddy logs nothing).
 
-1. Which ACME client does the sidecar example use? Choose one that has a pinned official image and a reload hook. Not researched.
+1. Answered on 2026-12-04 and moved into Design: the sidecar example uses lego.
 2. Which FIPS module does the FIPS variant use: the OpenSSL 3.5 FIPS provider or AWS-LC FIPS? It depends on which one has a validation certificate that covers ML-KEM. Not verified. This blocks IMG-R20.
 3. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. The image uses one `server` block, so the image is not affected. Spec 02 is.
 4. A Unix socket backend (`DK_BACKEND=unix:/path`). The first draft of this spec had it. No test covers it, and each proxy has its own syntax. Version 1 refuses it with a clear message. Add it when a user needs it.
+5. Caddy's built-in ACME client. Version 1 of `dk-caddy` turns it off. A later version can turn it on with a setting, and the self-test must then wait for the first certificate.
 
 ## Facts to verify
 

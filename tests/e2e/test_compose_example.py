@@ -6,11 +6,9 @@ import json
 import socket
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
-
-from collections.abc import Callable
 
 from dk_harness import names, parse_s_client
 from dk_harness.harness import compose, docker

@@ -91,7 +91,7 @@ def test_the_image_runs_with_no_capability_and_a_read_only_root(
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges",
             "--read-only",
-            "--tmpfs", "/tmp:mode=1777",
+            "--tmpfs", "/tmp:mode=1777",  # noqa: S108  (a path in the container)
         ],
     )  # fmt: skip
     container.wait_for_stderr("self-test PASS")

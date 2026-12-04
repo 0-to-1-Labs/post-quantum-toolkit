@@ -29,6 +29,7 @@ Also new: `docs/release.md` (how to release, how to verify, limits), a CI job `r
 6. A second key fails the verify step. So the verify step is a real check.
 
 Result: PASS, 75 seconds with a warm cache.
+The same script passes on a Linux x86_64 runner: CI run 47411452110, job `release-rehearsal`, commit `54a2caa`. All seven jobs of that run pass.
 
 Differences from the real release: one platform, not two; a local key, not keyless; no transparency log; plain HTTP registries; no GitHub provenance step. Each difference is a place where the first real run can fail.
 

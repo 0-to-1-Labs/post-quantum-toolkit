@@ -10,7 +10,7 @@ Date: 2026-12-04. Branch: `m1-thin-path`. All M2 tasks (M2.1 to M2.14) are built
 | Python tests (`pytest`: unit, e2e, crosscheck) | 190 pass |
 | Lint: `cargo fmt`, `cargo clippy -D warnings`, `cargo deny`, `ruff`, `mypy --strict`, `shellcheck`, `hadolint` | pass |
 | CI on commit `5b5895c` (M2.9): lint, unit, e2e on arm64, e2e on x86_64, macOS arm64 | pass |
-| CI on the last commit | See section 8 |
+| CI on commit `b71417d` (all M2 code): the same jobs, and `crosscheck` | pass |
 
 Every probe output in the e2e tests is checked against the published JSON Schema.
 
@@ -154,4 +154,5 @@ Known limits in the output:
 
 ## 8. CI for the last commit
 
-Filled in after the push. See the end of this file.
+Run 47246220469 on commit `b71417d` passed all six jobs: `lint`, `unit`, `e2e` on arm64, `e2e` on x86_64, `macos`, and `crosscheck`.
+This was the first CI run with the SSH tests and the pqcscan job.

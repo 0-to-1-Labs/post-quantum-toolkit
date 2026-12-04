@@ -142,6 +142,7 @@ Read these before you rely on a tool. Each tool states the limits that apply to 
 
 | Page | Read it when |
 |---|---|
+| [The plain-language guide](docs/guide/README.md) | You are not a cryptographer and must act. |
 | [Getting started](docs/getting-started.md) | You want a working result in ten minutes. |
 | [Concepts](docs/concepts.md) | You want to know what a hybrid group is, and what the threat is. |
 | [Profiles](docs/profiles.md) | You must select a profile, or plan the move to `pq-required`. |
@@ -157,11 +158,22 @@ Read these before you rely on a tool. Each tool states the limits that apply to 
 | [The CI gate](docs/ci-gate.md) | You want to keep the fix. |
 | [The checker: `pqtk-check`](docs/checker.md) | You want a verdict in plain words. |
 | [Private PKI with ML-DSA](docs/private-pki.md) | You control the CA, the servers, and the clients. |
+| [The Claude Code skill](docs/claude-skill.md) | You want Claude to run the tools for you. |
 | [Certificates and the `weak` limit](docs/certificates.md) | A tool says that your certificate is weak. |
 | [Limits and security notes](docs/limits.md) | You must know what the toolkit does not do. |
 | [Questions and problems](docs/faq.md) | Something does not work, or a result is a surprise. |
 
 The [documentation index](docs/README.md) lists every page. The specs in [`specs/`](specs/README.md) are the source of truth for the design.
+
+## Use it with Claude Code
+
+The repository ships a [Claude Code skill](docs/claude-skill.md). With it, you ask in plain words ("is api.example.com post-quantum?"), and Claude runs the tools and quotes the evidence.
+
+```
+/plugin install pqtk --marketplace <owner>/<repo>
+```
+
+<!-- TODO: replace <owner>/<repo> with the public repository path when it exists. -->
 
 ## Design rules
 
@@ -192,7 +204,8 @@ crates/     Rust workspace: the probe.
 python/     Python packages: the config generator and the test harness.
 images/     Container build files, one directory per proxy.
 schemas/    JSON Schemas for the probe result, the access log, and the config fragment.
-docs/       User documentation.
+docs/       User documentation. docs/guide/ is the plain-language guide.
+skills/     The Claude Code skill.
 plans/      The build plan and the milestone reports.
 ```
 

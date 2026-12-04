@@ -23,6 +23,7 @@ flowchart TD
 
 ### Start
 
+- [The plain-language guide](guide/README.md): ten short pages for people who are not cryptographers.
 - [Getting started](getting-started.md): a working result in ten minutes.
 - [Concepts](concepts.md): the threat, the hybrid group, the negotiated group, and a glossary.
 - [Profiles](profiles.md): `compat`, `pq-required`, and `cnsa`. How to select one.
@@ -47,6 +48,10 @@ flowchart TD
 - [The CI gate: `pqtk-gate`](ci-gate.md): keep the fix.
 - [The checker: `pqtk-check`](checker.md): a verdict in plain words.
 - [Private PKI with ML-DSA](private-pki.md): PQ certificates for internal mTLS.
+
+### Work with Claude
+
+- [The Claude Code skill](claude-skill.md): ask in plain words; Claude runs the tools and quotes the evidence.
 
 ### Reference
 

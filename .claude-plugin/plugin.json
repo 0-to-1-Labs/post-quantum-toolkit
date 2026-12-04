@@ -1,0 +1,7 @@
+{
+  "name": "pqtk",
+  "version": "0.1.0",
+  "description": "Check, configure, and prove post-quantum key exchange with the Post Quantum Toolkit.",
+  "license": "Apache-2.0",
+  "keywords": ["post-quantum", "tls", "ssh", "ml-kem", "security"]
+}

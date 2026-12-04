@@ -1,0 +1,11 @@
+{
+  "name": "pqtk",
+  "owner": { "name": "Post Quantum Toolkit" },
+  "plugins": [
+    {
+      "name": "pqtk",
+      "source": "./",
+      "description": "Check, configure, and prove post-quantum key exchange with the Post Quantum Toolkit."
+    }
+  ]
+}

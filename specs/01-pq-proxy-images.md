@@ -88,7 +88,7 @@ Environment variables, the same for every image:
 | `PQTK_BACKEND` | required | Upstream address: `host:port`, or `unix:/absolute/path` for a Unix socket. A Unix socket takes `PQTK_BACKEND_TLS=off` only. |
 | `PQTK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. Protects the proxy-to-backend hop. |
 | `PQTK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | PEM file with the trust roots for `PQTK_BACKEND_TLS=verify`. |
-| `PQTK_PROFILE` | `compat` | `compat`, `pq-required`, or `cnsa`. See `00-context.md` section 6. |
+| `PQTK_PROFILE` | `pq-required` | `pq-required`, `compat`, or `cnsa`. See `00-context.md` section 6. The default changed from `compat` on 2026-12-04 (IMG-R36). `compat` is an explicit choice: old clients then connect with no protection of the key exchange. |
 | `PQTK_CERT`, `PQTK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. |
 | `PQTK_LISTEN` | `8443` | TLS listen port. |
 | `PQTK_SELFTEST` | `on` | Run the startup self-test. |
@@ -119,7 +119,7 @@ A template line that begins with `@http `, `@tcp `, `@metrics `, `@btls `, `@bve
 5. If the check fails, print the reason, stop the proxy, and exit non-zero.
 6. Print one line: the proxy version, the TLS library version, the profile, the negotiated group, and the cipher suite.
    `pqtk-caddy` names the Go version as its TLS library. `pqtk-envoy` prints `BoringSSL` with no version, because Envoy does not print one.
-7. Print one line per active limit. Under `compat`: "classical fallback is ON: old clients connect with no PQ protection". On `pqtk-caddy` and `pqtk-envoy`: the AES-128 limit. For a certificate with `cert_strength: weak`: the key type and a pointer to the docs.
+7. Print one line per active limit. Under `compat`: "limit: classical fallback is ON (secp384r1): these connections have no protection against an attack on classical key exchange. This covers every TLS 1.2 connection." The line names the fallback list in use. On `pqtk-caddy` and `pqtk-envoy`: the AES-128 limit. For a certificate with `cert_strength: weak`: the key type and a pointer to the docs.
 
 ### ACME in `pqtk-caddy` (user decision, 2026-12-04)
 
@@ -239,8 +239,27 @@ A manual run (`workflow_dispatch`) is a rehearsal. It publishes to a test namesp
 
 The tool versions are pinned: each action by commit SHA, cosign 3.1.6 and crane 0.22.1 by the installer action.
 
-**Limits of the signature.** Cosign 3.1.6 signs with ECDSA P-256 by default and offers ECDSA and RSA only (P: `doc/cosign_sign-blob.md` at tag `v3.1.6`, read 2026-12-04). The signature of a release is classical. The release notes and `docs/release.md` say so. Sigstore's plans for a PQ signature algorithm are not verified.
-The digest in the release notes and the signature come from the same GitHub workflow. A second, independent channel for the digest does not exist yet (see Open questions).
+**Limits of the signature (changed 2026-12-04).** Cosign 3.1.6 signs with ECDSA P-256 by default and offers ECDSA and RSA only (P: `doc/cosign_sign-blob.md` and `pkg/cosign/keys.go` at tag `v3.1.6`, read 2026-12-04). The signature of a release is classical.
+Under `00-context.md` section 1.6, an attacker who can attack ECDSA can forge it. The same holds for each key behind a keyless signature today: the Fulcio CA chain (ECDSA P-384), the Rekor log key (ECDSA P-256; Ed25519 for Rekor v2), the timestamp authority (ECDSA P-384), the TUF root (ECDSA P-256), and the GitHub Actions identity token (RS256). All P, read 2026-12-04 from the Sigstore `root-signing` repository, the public deployment spec, and the GitHub token discovery document. GitHub artifact attestations use the same Sigstore instance with an ECDSA P-256 key (P: `sigstore-js`).
+**What still holds:** a digest pin. A SHA-256 digest of an image or a file does not depend on a signature algorithm. A user who has the right digest has the right content. So the open problem is how a user gets the right digest.
+The release notes and `docs/release.md` say all of this in plain words, with no "quantum computer" condition.
+
+**Sigstore's PQ plan (P, read 2026-12-04).** Sigstore plans ML-DSA (FIPS 204) in a separate infrastructure stack with an ML-DSA-signed TUF root. Its blog of 2026-10-02 gives mid-2027 as the target for a production instance, and 2029 or 2030 for the end of the classical instance. It rejects hybrid signatures and has no plan for SLH-DSA.
+Fulcio 1.10.1, the timestamp authority 2.2.0, and rekor-tiles 2.4.0 have experimental ML-DSA. No released cosign has a PQ option: the work is open in sigstore/cosign issue 5269 and pull request 5270 (opened 2026-11-30, behind `--experimental-*` flags). Notary Project has no PQ algorithm in its signature specification. No PQ plan for GitHub artifact attestations was found (U).
+See `upstream-gaps.md`, UG-11. The project moves to the PQ instance when a released cosign and a production instance exist, and a rehearsal has verified a signature.
+
+**The second channel for the digest (user decision, 2026-12-04).** The digest in the release notes and the cosign signature come from one GitHub workflow, and every signature is classical. The second channel has three parts:
+
+1. **A hash-based signature from an offline key.** After the workflow ends, a maintainer checks the release on their own machine: pull each image by digest from GHCR and from Docker Hub, compare the digests, and run the published verify commands. Then the maintainer signs the file `DIGESTS` (one line per image tag and per binary archive: name, tag, `sha256:` digest) with an SLH-DSA key that never enters GitHub:
+   `openssl pkeyutl -sign -in DIGESTS -inkey <key> -out DIGESTS.sig` (OpenSSL 3.5 or later; P: the `openssl-pkeyutl` manual at the 3.5 branch). The maintainer adds `DIGESTS` and `DIGESTS.sig` to the GitHub release and commits them under `releases/` in the repository.
+   SLH-DSA needs hash functions only, so it does not rest on the lattice assumption or on a classical one. The parameter set is `SLH-DSA-SHA2-256s` (open question 6 holds the details that are still open). The public key is in the repository and in each README, and its SHA-256 fingerprint is on a second site that the user controls.
+   A user verifies with `openssl pkeyutl -verify -in DIGESTS -pubin -inkey pqtk-release.pub -sigfile DIGESTS.sig`.
+   The channel is independent in two ways: the key is not in the workflow, and a person compares the registries before the signature.
+2. **Immutable releases and tags.** Turn on GitHub immutable releases for the repository (GA since 2025-10-28, P): the tag and the release files cannot change after the release. Turn on immutable tags for each Docker Hub repository (P for the feature; the plan tier is not verified). GHCR has no such setting (S); the digest pin covers it. These are platform rules, not cryptography.
+3. **Tell users to pin by digest.** Every example in the docs uses `image@sha256:…`, not a tag, and names the `DIGESTS` file as the source.
+
+Not used: an OpenSSH `ssh-mldsa44-ed25519` signature of a Git tag. The key type exists since OpenSSH 10.6 (P), but Git and GitHub support for it is not tested, and the tag exists before the build.
+Rule 7 of `CLAUDE.md` ("Pin and sign") stays true in its text: the project pins by digest, signs with cosign, and adds the hash-based signature.
 
 **Updates.** Renovate runs every 6 hours as a scheduled workflow (`renovate.yml`, `renovate.json`). One regex manager reads each file that holds an image pin, so a pin gets the same digest in `images/_shared/versions.env`, `images/Dockerfile`, and the Compose examples, in one pull request. Renovate also updates crates, Python packages, and actions. A person merges.
 A pin on a moving tag (`nginx:mainline`, `haproxy:lts`, `caddy:2`) follows a new upstream release through its digest. For a tag with a version (`haproxy:3.3`, `envoyproxy/envoy:v1.39-latest`), Renovate also opens a pull request for a new release line.
@@ -270,7 +289,7 @@ Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `c
 - **IMG-R20** A FIPS variant exists for `pqtk-nginx` and `pqtk-haproxy`, for linux/amd64 and linux/arm64. Its tag carries the suffix `-fips`. Its startup line names the module, the module version, and that the module runs in FIPS mode. It passes the same handshake tests as the standard image, with the same group order and one permitted difference: it refuses a client that offers ChaCha20-Poly1305 cipher suites only, because the module does not have that algorithm. (Changed 2026-12-04: the permitted difference for `SecP256r1MLKEM768` is gone; `X25519MLKEM768` is approved in FIPS mode. The ChaCha20 difference is new; T, the profile matrix.)
 - **IMG-R21** The `pqtk-nginx` docs ship a Compose example with an ACME client sidecar that obtains a certificate and triggers a reload.
 - **IMG-R22** Each image applies the profile's cipher list. `pqtk-nginx` and `pqtk-haproxy` refuse a client that offers only AES-128 suites, in TLS 1.3 and TLS 1.2. `pqtk-caddy` and `pqtk-envoy` refuse it in TLS 1.2 and state the TLS 1.3 limit at startup and in the README.
-- **IMG-R23** The startup output names each active limit in plain words: classical fallback under `compat`, the AES-128 limit, and a weak certificate.
+- **IMG-R23** The startup output names each active limit in plain words: classical fallback under `compat`, the AES-128 limit, and a weak certificate. The fallback line says that the fallback connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange. It does not tie the risk to a quantum computer. (Changed 2026-12-04.)
 - **IMG-R24** Each line on stdout is one JSON access log object. The image writes status lines and errors to stderr.
 - **IMG-R25** `PQTK_FALLBACK_GROUPS` changes the fallback tier only. The image exits non-zero before it listens when the value names a group that is not a known classical group, or a group that the proxy does not support.
 - **IMG-R27** `pqtk-caddy` with `PQTK_ACME=on` obtains its certificate with ACME. The self-test waits for the first certificate and then runs as in every other mode. The other images exit non-zero before they listen when `PQTK_ACME` is `on`.
@@ -283,6 +302,9 @@ Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `c
 - **IMG-R33** At each start, the FIPS variant runs the install step of the module (integrity check and self-tests) and the canary check. If one fails, the container exits non-zero before it listens, and names the reason.
 - **IMG-R34** The FIPS variant refuses a client that offers standalone `X25519` only, in TLS 1.3 and TLS 1.2. It refuses to start when a group list names `X25519` or `X448`, and names the reason.
 - **IMG-R35** The startup output and the README of the FIPS variant state that the image is not FIPS 140-3 validated, and name the certificate. No text claims compliance or validation for the image.
+- **IMG-R36** The default profile of every image is `pq-required`. An image applies `compat` only when the user sets `PQTK_PROFILE=compat`. Each Compose example and each README quick start uses the default, and names `compat` as a choice with its limit.
+- **IMG-R37** (New 2026-12-04.) Each release has a file `DIGESTS` and an SLH-DSA signature of it, made with a key that is not in GitHub, after a person compared the digests of both registries. A documented `openssl` command verifies it.
+- **IMG-R38** (New 2026-12-04.) The release notes and `docs/release.md` state that the cosign signature and the provenance are classical signatures that an attacker on classical signatures can forge, and that the digest pin does not depend on them. Every image example in the docs pins by digest.
 
 ## Security requirements
 
@@ -317,7 +339,7 @@ Answered on 2026-12-02 and moved into Design: the HAProxy source-build question 
 3. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. The image uses one `server` block, so the image is not affected. Spec 02 is.
 4. Answered on 2026-12-04 (user): the Unix socket backend is in version 1 (IMG-R28).
 5. Answered on 2026-12-04 (user): `pqtk-caddy` has an ACME mode (IMG-R27).
-6. Which second channel carries the release digest? The plan named the Git tag message, but the tag exists before the build, so it cannot hold the digest. Options: a signed file in the repository after the release, or a transparency log entry that the user checks. This shapes how strong IMG-R10 is against a compromise of the GitHub account.
+6. The second channel for the release digest: answered on 2026-12-04 (user) and moved into Design: an offline SLH-DSA key, plus immutable releases and tags. Still open, and needed before the first release: who holds the key and how it is stored; the parameter set (`SLH-DSA-SHA2-256s` is the working choice); and the second site for the key fingerprint. The sign and verify commands are tested with OpenSSL 3.5.9 (T, 2026-12-04; `tests/e2e/test_release_digests.py`): a signature has 29,792 bytes, and a changed file fails the check.
 
 ## Facts to verify
 

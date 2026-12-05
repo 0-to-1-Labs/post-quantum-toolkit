@@ -90,3 +90,20 @@ Search the upstream tracker for a duplicate before you report. That search is no
   With the two values exchanged, every name gets `X25519MLKEM768`.
 - **Effect:** an administrator who adds a hybrid group to one virtual host gets no PQ key exchange and no message.
 - **Next step:** read the nginx documentation and the open tickets for this directive first. Then propose a documentation sentence for `ssl_ecdh_curve`, and ask whether a config-test warning is acceptable.
+
+## UG-11 Sigstore and cosign: no released PQ signature
+
+- **Project:** sigstore/cosign and the Sigstore public instance. **Status:** found; upstream works on it. **Blocks:** a PQ release signature (spec 01, "Limits of the signature"; IMG-R10).
+- **Evidence (P, 2026-12-04):** cosign 3.1.6 offers ECDSA and RSA only (`doc/cosign_sign-blob.md`, `pkg/cosign/keys.go` at the tag). Every key of the public instance is classical (the `root-signing` repository; the public deployment spec).
+  ML-DSA is experimental in Fulcio 1.10.1, the timestamp authority 2.2.0, and rekor-tiles 2.4.0. The cosign work is issue 5269 and pull request 5270, both open. The Sigstore blog of 2026-10-02 targets mid-2027 for a production PQ instance.
+  Sigstore has no plan for SLH-DSA or for a hybrid signature (`protobuf-specs`, the PQC design document).
+- **Next step:** no patch from this project. Watch the cosign issue. When a released cosign signs with ML-DSA against a production instance, run a rehearsal and change the release workflow. Offer a test report from the rehearsal to the issue.
+- **Size:** none now.
+
+## UG-12 GitHub Container Registry: no immutable tags
+
+- **Project:** GitHub Packages. **Status:** found; not reported by this project. **Blocks:** nothing. A digest pin covers it.
+- **Evidence (2026-12-04):** the GHCR docs name no immutable tag setting (P for the silence). A community discussion asks for it (github.com/orgs/community/discussions/181783, opened 2025-12-12; S). Docker Hub has the setting (P).
+- **Next step:** add a comment with the use case to the discussion. Keep the digest in the signed `DIGESTS` file.
+- **Size:** none.
+

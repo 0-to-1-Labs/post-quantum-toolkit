@@ -1,6 +1,6 @@
 # 00 — Shared context
 
-Last research date: 2026-12-02. Facts in this file can be out of date. Check the "Confidence" column before you rely on a fact.
+Last research date: 2026-12-04. Facts in this file can be out of date. Check the "Confidence" column before you rely on a fact.
 
 ## 1. Why this project exists
 
@@ -73,9 +73,11 @@ His reason: AI companies made the disclosure, and the flagged list excludes RSA 
 A second reading: P-256 and Ed25519 were never in the CNSA suites, so the list is routine compliance language.
 NSA has confirmed neither reading. The advisory text itself frames the list as "algorithms not approved in CNSA 2.0 or CNSA 1.0" (section 1.3). That fits the second reading; it does not disprove the first.
 
-**Design consequence:** treat 256-bit curves as suspect for standalone use. A hybrid group stays safe if either part holds,
-so `X25519MLKEM768` remains a sound default. For classical fallback, prefer `secp384r1` over `X25519` and `secp256r1`.
-Make the fallback list a setting so the project can react in one release if facts change.
+**Design consequence (changed 2026-12-04; section 1.6 replaces the earlier text):** the question above no longer drives the design.
+Under the planning assumption, every classical group has the same standing: none protects a connection, and a larger curve is not safer.
+A hybrid group is safe because of its PQ part only, so `X25519MLKEM768` remains a sound default.
+The default fallback list stays `secp384r1` for one reason: it is the CNSA 1.0 choice, so it fits the compliance rules that old client fleets follow. That is a compatibility reason, not a security reason.
+The fallback list stays a setting.
 
 ### 1.5 Public claims after the advisory (2026-12-03, not verified)
 
@@ -85,16 +87,45 @@ The posts give no evidence, and some call themselves speculative. No primary sou
 
 Design consequences, valid whether the claims hold or not:
 
-- The claims list P-384 as at risk, and also repeat the NSA interim choice of RSA 3072 and P-384. Keep P-384 as the default fallback, keep the fallback a setting, and treat `pq-required` as the destination.
+- The claims list P-384 as at risk, and also repeat the NSA interim choice of RSA 3072 and P-384. Keep P-384 as the default fallback, keep the fallback a setting, and treat `pq-required` as the destination. (2026-12-04: section 1.6 goes further. `pq-required` is the default.)
 - If classical signatures fail, an attacker can forge a certificate and intercept a live connection. PQ key exchange does not stop that. The "forged authentication" row below is then a near-term threat, not a later one.
 - Symmetric strength matters: prefer AES-256 and ChaCha20, and SHA-384 or better. See section 6.
 
+### 1.6 The planning assumption (user decision, 2026-12-04)
+
+The project designs for this assumption as true. It is a decision of the user, not a fact, and no primary source states it. The project spends no effort on whether it is true.
+
+**The assumption:** P=BQP is proven, by a proof that gives a galactic algorithm. A public announcement is expected.
+
+What it means for this project:
+
+- **Classical public-key cryptography has a classical polynomial-time attack.** This covers RSA, finite-field Diffie-Hellman, and every elliptic curve algorithm. The attacker needs no quantum computer.
+- **The attack is galactic.** It exists, but its cost today can be beyond any real computer. The date of a practical attack is unknown. Plan as if it comes.
+- **Key size no longer buys safety.** A polynomial attack scales with the key. RSA 3072 and P-384 have no special standing over smaller classical keys, except against the attacks that are practical today.
+- **AES and hash functions are not affected.** The cipher policy stays: AES-256 or ChaCha20, and SHA-384 or better.
+- **ML-KEM, ML-DSA, and SLH-DSA are not broken by the result.** Lattice problems are not known to be in BQP. ML-KEM and ML-DSA rest on one assumption family, so the project needs a second line of defense where upstream offers one (section 4.8). SLH-DSA rests on hash functions only.
+- **A hybrid group is still safe, but only because of its PQ part.** The classical part is no longer a hedge.
+
+**The wording rule.** The assumption drives the design. It is not a citation. Until a primary source exists, a tool, a README, or a guide must not say "P=BQP is proven", and must not name the assumption as a fact.
+User-facing text must be correct without the claim. Example: "classical fallback is ON: these connections have no protection against an attack on classical key exchange."
+A spec and a plan can name the assumption, with this section as the reference.
+
+Design consequences:
+
+- The default profile of every tool is `pq-required`. `compat` is an explicit choice of the user (section 6).
+- Authentication is a near-term problem, at the level of key exchange (section 2). The private PKI work moves up (`specs/README.md`).
+- No class name and no text suggests that a classical key, certificate, or signature is safe because it is large. This covers the certificate strength classes (spec 11), SSH keys (spec 07), and the release signature (spec 01).
+- The threat is not tied to a quantum computer. No text says "until a quantum computer exists".
+
 ## 2. Threat model
+
+The attacker is classical: an attacker with ordinary computers and the attack of section 1.6. The date of a practical attack is unknown, so each threat below counts as near-term.
+RSA 3072 and P-384 are not a fix for a row of this table. They are a compatibility choice for systems that cannot use a PQ algorithm yet.
 
 | Threat | What it means | Fix | Difficulty |
 |---|---|---|---|
-| Harvest now, decrypt later | An attacker records traffic today and decrypts it when an attack exists. | PQ or hybrid key exchange | Low: a server setting |
-| Forged authentication | An attacker breaks a signature key and impersonates a server, a user, or a software vendor. | PQ signatures (ML-DSA) in certificates and keys. Interim: RSA 3072 or P-384. | High: needs CA and client support |
+| Harvest now, decrypt later | An attacker records traffic today and decrypts it when the attack on classical key exchange is practical. | PQ or hybrid key exchange | Low: a server setting |
+| Forged authentication | An attacker computes a classical signature key and impersonates a server, a user, or a software vendor in a live connection. A near-term threat, at the same level as the row above. | PQ signatures (ML-DSA, SLH-DSA) in certificates and keys. The public web has no fix today (section 4.6). | High: needs CA and client support |
 | Exposed secrets | A credential crossed a classical TLS or SSH connection in the past. A recorded session can reveal it later. | Find the exposed services, then rotate the credentials | Medium: needs an inventory |
 | Weak symmetric cipher | A connection uses AES-128 or a hash below SHA-384. | Cipher policy in each profile | Low on OpenSSL-based servers; not possible in TLS 1.3 on Caddy and Envoy |
 | Downgrade | An attacker or an old client forces a classical handshake. | Refuse classical groups (`pq-required` profile) | Medium: breaks old clients |
@@ -267,7 +298,12 @@ This table is the reason spec 03 exists. Most production hosts run a distro with
 - The default client list of OpenSSH 10.3 (T, `ssh -G`): `mlkem768x25519-sha256`, `sntrup761x25519-sha512`, `sntrup761x25519-sha512@openssh.com`, `curve25519-sha256`, `curve25519-sha256@libssh.org`, the three `ecdh-sha2-nistp` algorithms, `diffie-hellman-group-exchange-sha256`, `diffie-hellman-group16-sha512`, `diffie-hellman-group18-sha512`, `diffie-hellman-group14-sha256`.
 - The OpenSSH 10.3 server list has no finite-field Diffie-Hellman algorithm (T). The 8.8 and 9.9 lists have four.
 - The 9.9 and 10.3 server lists end with `ext-info-s` and `kex-strict-s-v00@openssh.com`. These are protocol flags, not key exchange algorithms.
-- OpenSSH 10.4 reportedly added an experimental composite key type, `mldsa44-ed25519`, off by default (S, sources conflict).
+- **PQ signature keys (P, the official release notes, read 2026-12-04).** OpenSSH 10.4 (2026-07-06) added an experimental composite signature scheme of ML-DSA-44 and Ed25519, off by default. OpenSSH 10.6 (2026-10-06) enabled it as `ssh-mldsa44-ed25519` ("enable hybrid post-quantum ssh-mldsa44-ed25519 signature algorithm"); a key from the 10.4 form must be made again. Portable 10.6p2 (2026-11-05), the newest release, allows it as a CA signature algorithm.
+  Names: key algorithm `ssh-mldsa44-ed25519`, certificate `ssh-mldsa44-ed25519-cert`, `ssh-keygen -t mldsa44-ed25519`. `ssh-keygen -A` of 10.6p2 makes a host key of this type also.
+  The type is in the default `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`, and `CASignatureAlgorithms` of 10.6p2, but last in each list: a classical type has preference (P: `ssh_config.5` at tag `V_10_6_P2`).
+  OpenSSH has no pure ML-DSA and no SLH-DSA key type. The IETF draft is `draft-ietf-sshm-composite-sigs-01` (2026-11-17, a working group document); it names `ssh-mldsa87-p384` also, which no OpenSSH release note shows (U).
+  Not tested by this project: a handshake with this host key type; a Git or GitHub signature with it.
+- OpenSSH warns about a key exchange that is not PQ: the client since 10.1 and the server since 10.6, with the option `WarnWeakCrypto`, on by default (P: release notes).
 - OpenSSH 10.5 reportedly added `mlkem768nistp256-sha256` (S).
 
 ### 4.6 Certificates and PKI
@@ -275,7 +311,24 @@ This table is the reason spec 03 exists. Most production hosts run a distro with
 - Public CAs cannot issue ML-DSA certificates for websites. The CA/Browser Forum has no ballot that allows it (S).
 - Let's Encrypt plans Merkle Tree Certificates: staging in late 2026, production in 2027 (S). These are targets.
 - Private PKI can use ML-DSA today: AWS Private CA (since 2025-11-10), Microsoft AD CS, Infisical, OpenSSL 3.5 (S/P).
-- step-ca and cert-manager ML-DSA support: U.
+- step-ca: ML-DSA is merged and not released; the newest release 0.30.2 has none (P: smallstep/certificates issue 2717, a maintainer comment of 2026-12-04). cert-manager: a design for ML-DSA private keys is in 1.22.0-alpha.0 behind a feature gate; SLH-DSA is a non-goal (P: the design document of 2026-10-07).
+- HashiCorp Vault PKI and AWS Private CA have ML-DSA and no SLH-DSA (P: the API references). EJBCA has SLH-DSA CA keys from 9.3 (P: Keyfactor docs).
+- **Under section 1.6 the public web has no fix for authentication.** A public site must use a classical certificate. The project states this limit and invents no mitigation.
+
+**ML-DSA and SLH-DSA in certificates: who can verify (read 2026-12-04).**
+
+| Software | ML-DSA certificate signature | SLH-DSA certificate signature | Level |
+|---|---|---|---|
+| X.509 standard | RFC 9881 | RFC 9909 (December 2025) | P |
+| OpenSSL 3.5 and later | Yes (T for an ML-DSA-65 leaf) | Keys and signatures since 3.5.0, in the default and the FIPS provider. `openssl req -x509` makes an SLH-DSA certificate (upstream test). Chain verification in a TLS handshake with an SLH-DSA-signed CA certificate: not stated, not tested (U). TLS handshake signatures with SLH-DSA: only on the 4.1 branch. | P, with the U parts named |
+| Go | Yes from Go 1.27 (`crypto/mldsa`, `crypto/x509`, TLS 1.3). Not in 1.26. | No package and no accepted proposal found. | P |
+| rustls 0.23.44 and later with aws-lc-rs | Yes, on by default | No | P (T for ML-DSA-65 with 0.23.47) |
+| BoringSSL (main) | Yes | Key types exist; the X.509 code does not verify SLH-DSA | P (source) |
+| AWS-LC 5.15.0 | Yes | No | P (source) |
+| Bouncy Castle Java | Yes from 1.79 | Yes from 1.79; TLS 1.3 schemes in BCJSSE from 1.83 | P |
+
+SLH-DSA sizes (FIPS 205, table 2): the public key has 32, 48, or 64 bytes. A signature has 7,856 bytes (128s), 16,224 bytes (192s), or 29,792 bytes (256s); the `f` sets are about twice as large.
+**Consequence:** an SLH-DSA root rests on hash functions only, but a client must verify the root's signature on the next certificate. Go, rustls, BoringSSL, and AWS-LC clients cannot do that today. Caddy and Traefik (Go) and Envoy (BoringSSL) are in that group.
 
 ### 4.7 FIPS modules (2026-12-04)
 
@@ -294,6 +347,26 @@ This table is the reason spec 03 exists. Most production hosts run a distro with
 
 A module that runs outside its tested environments is not a validated configuration. The test build above runs on Debian 13 in a container, so it is outside table 3.
 Not verified: the module version of certificate 5298; the hybrid groups of AWS-LC in FIPS mode; a FIPS build of nginx or HAProxy with AWS-LC.
+
+### 4.8 A second KEM family: HQC (read 2026-12-04)
+
+Reason: ML-KEM and ML-DSA rest on one assumption family (section 1.6). HQC is a code-based KEM, so it is a second line of defense for key exchange. **No released production TLS library has HQC today. No profile holds an HQC group.**
+
+| Item | Status | Level | Source |
+|---|---|---|---|
+| NIST standard | NIST selected HQC on 2025-03-11 (NIST IR 8545). No FIPS exists, draft or final. The NIST project page says the standardization "is underway". | P | csrc.nist.gov: the PQC project page, the FIPS list, the news item of 2025-03-11 |
+| OpenSSL 3.5.10, 3.6.5, 4.0.4, 4.1.1 | No HQC: no KEM and no TLS group. A draft pull request (openssl/openssl #30413, key management only) waits on a feature branch for the NIST standard. | P | The source and `CHANGES.md` at each tag; the pull request |
+| AWS-LC 5.15.0 | No HQC. | P | The source at the tag |
+| BoringSSL (main, 2026-12-04) | No HQC. | P (the GitHub mirror) | `include/openssl/ssl.h` |
+| rustls 0.23.48, aws-lc-rs 1.19.0 | No HQC. | P | The source at each tag |
+| Go 1.27.4 | No HQC package, no TLS group, no proposal. | P | `src/crypto` at the tag; the issue search |
+| IANA TLS Supported Groups | No HQC entry (registry of 2026-11-05). | P | The registry CSV |
+| IETF | `draft-preussmattsson-tls-hqckem-03` (2026-10-20): an individual draft, not adopted by the TLS working group. Nine groups, with ML-KEM and HQC hybrids among them. No code point. | P | datatracker.ietf.org |
+| Open Quantum Safe | liboqs 0.16.0 and oqs-provider 0.12.0 offer HQC groups with code points that the project chose, and that changed in November 2026. The project says: do not use it in production. | P | The release notes and `ALGORITHMS.md` at each tag |
+
+The absence results come from a word search for "HQC" in the named files and issue lists. Not verified: the NIST target date for the draft standard.
+
+**Watch item.** Read these again at each update of this file: the NIST FIPS list (a FIPS for HQC), the OpenSSL pull request #30413, and the IANA registry. The project adds an HQC group to a profile only after a release of an upstream library has it and a test of this project has negotiated it. The project does not use Open Quantum Safe in an image (hard rule 2 and its own warning).
 
 ## 5. Existing tools (do not rebuild)
 
@@ -316,8 +389,8 @@ All tools in this project use the same three profiles.
 
 | Profile | TLS groups, in order | Minimum TLS | Cipher suites | Use |
 |---|---|---|---|---|
-| `compat` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `secp384r1` | 1.2 (1.3 preferred) | AES-256-GCM, ChaCha20-Poly1305 | Default. PQ for modern clients, service for old clients. |
-| `pq-required` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | 1.3 | AES-256-GCM, ChaCha20-Poly1305 | Refuse every classical handshake. |
+| `pq-required` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | 1.3 | AES-256-GCM, ChaCha20-Poly1305 | **Default (2026-12-04).** Refuse every classical handshake. |
+| `compat` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `secp384r1` | 1.2 (1.3 preferred) | AES-256-GCM, ChaCha20-Poly1305 | An explicit choice of the user. PQ for modern clients; old clients connect with no protection of the key exchange. |
 | `cnsa` | `MLKEM1024`, then `SecP384r1MLKEM1024` (two tiers) | 1.3 | AES-256-GCM only | Nearest match to CNSA 2.0. Verify library support first. |
 
 Cipher suite names in `profiles.toml`: `TLS_AES_256_GCM_SHA384` and `TLS_CHACHA20_POLY1305_SHA256` for TLS 1.3; the ECDHE suites with AES-256-GCM or ChaCha20-Poly1305 for TLS 1.2.
@@ -328,7 +401,10 @@ Rules:
 - A server that does not support a group in the list omits that group. Caddy 2.11.9 and Envoy 1.39.6 support `X25519MLKEM768` only. A tool never renders a tier 1 that is empty; it refuses.
 - `cnsa` works on nginx, HAProxy, and Apache httpd with OpenSSL 3.5 (T). Caddy cannot do it. Envoy negotiates `MLKEM1024` and rejects the name `SecP384r1MLKEM1024` at config load (T, 2026-12-04); the Envoy image refuses `cnsa` because of the cipher limit below. Traefik is not tested for the full list. A default OpenSSL 3.5 client fails against a `cnsa` server, because it does not offer `SecP384r1MLKEM1024`. Browser behavior against `cnsa` is not verified.
 - The cipher list is part of the profile. nginx and HAProxy enforce it in TLS 1.3 and TLS 1.2 (T). Caddy and Envoy enforce it in TLS 1.2 only; they accept `TLS_AES_128_GCM_SHA256` in TLS 1.3 and no setting changes that (T). See section 4.2.4. Each tool states this limit. `cnsa` is not available on Caddy and Envoy for this reason also.
-- The fallback list in `compat` is a setting. The default excludes `X25519` and `secp256r1` as standalone groups. See section 1.4.
+- **The default profile of every tool is `pq-required` (user decision, 2026-12-04; section 1.6).** A tool applies `compat` only when the user names it. Before this date the default was `compat`.
+- A tool that applies `compat` says in plain words that the fallback connections are not protected: the startup line of an image (IMG-R23) and the comment in a generated config (spec 02).
+- The fallback list in `compat` is a setting. The default is `secp384r1`, and it excludes `X25519` and `secp256r1` as standalone groups. This is a compatibility choice (section 1.4). Every classical group has the same standing: none protects the key exchange.
+- `compat` permits TLS 1.2. Every TLS 1.2 cipher suite of the profiles uses classical key exchange (ECDHE). A TLS 1.2 connection is a classical connection, with any cipher. `pq-required` and `cnsa` refuse TLS 1.2.
 - A profile is one data file (`profiles.toml`) that all tools read. One change updates every tool.
 - The `cnsa` profile makes no compliance claim. It is a best effort.
 
@@ -354,12 +430,12 @@ Two facts do not change: the profile makes no compliance claim, and a public CA 
 
 ## 7. Known limits (state these in every user-facing README)
 
-1. PQ key exchange protects confidentiality. It does not protect authentication. Certificates stay classical on the public web.
+1. PQ key exchange protects confidentiality. It does not protect authentication. Certificates stay classical on the public web: a public CA cannot issue a PQ certificate (section 4.6), and no setting changes that. A classical certificate is the weakest part of a PQ connection.
 2. A front proxy protects the client-to-proxy hop only. The proxy-to-backend hop needs its own protection.
-3. The `compat` profile permits classical handshakes for old clients. Those connections have no PQ protection.
+3. The `compat` profile permits classical handshakes for old clients. Those connections have no PQ protection: they have no protection against an attack on classical key exchange. This covers every TLS 1.2 connection.
 4. Hybrid handshakes are larger. Some old network devices drop them.
 5. These tools do not make a system compliant with CNSA 2.0, FIPS 140-3, or any other standard.
-6. A classical certificate can be forged if its signature algorithm fails. PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live.
+6. A classical certificate can be forged by an attacker who can attack its signature algorithm; the size of the key does not change that. PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live. With a classical certificate, the certificate is the weakest part of the connection.
 7. A secret that crossed a classical connection before the change stays exposed. These tools protect new connections only. Rotate such secrets.
 
 ## 8. Audience
@@ -371,8 +447,8 @@ Deployment targets, in priority order: Docker and Compose, Kubernetes, Debian an
 
 ## 9. Glossary
 
-- **PQ**: post-quantum. Resistant to known quantum attacks.
-- **classical**: RSA, finite-field Diffie-Hellman, elliptic curve algorithms.
+- **PQ**: post-quantum. The name of the NIST algorithm family (ML-KEM, ML-DSA, SLH-DSA) and of the protection that these algorithms give. No efficient attack on them is known, with a classical or with a quantum computer. The project keeps the name and the term. The attacker in the threat model needs no quantum computer (section 1.6).
+- **classical**: RSA, finite-field Diffie-Hellman, elliptic curve algorithms. Under section 1.6, all of them have the same standing, at every key size.
 - **hybrid group**: a TLS group that combines one classical and one PQ algorithm.
 - **negotiated group**: the group a real handshake selected.
 - **profile**: a named policy from section 6.
@@ -394,7 +470,7 @@ A planner must confirm these items against primary sources before the related wo
 6. OpenSSL support for `SecP384r1MLKEM1024` and pure `MLKEM1024` as TLS groups. **Done (T): both work** as server and client in 3.5.9 and 4.1.0.
 7. rustls current default group order and ML-DSA support. **Done (T)** for rustls 0.23.47. See section 4.1 and spec 11.
 8. Python `ssl` API for group selection, per Python version.
-9. OpenSSH 10.4+ ML-DSA key type name and status. Read the official release notes.
+9. OpenSSH 10.4+ ML-DSA key type name and status. **Done 2026-12-04 (P).** See section 4.5: `ssh-mldsa44-ed25519`, enabled in 10.6.
 10. The relation between RFC 9954 and RFC 10024.
 11. OpenSSL versions in RHEL 9, RHEL 10, Ubuntu 26.04, Alpine, and Amazon Linux 2023.
 12. The NSA advisory text. **Done 2026-12-03 (P).** The user downloaded the PDF. See sections 1.2 and 1.3.

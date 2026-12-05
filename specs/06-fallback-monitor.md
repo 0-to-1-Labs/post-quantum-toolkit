@@ -4,8 +4,9 @@ Prefix: `MON`. Language: Rust. Phase: 1. Depends on: spec 01 (log format).
 
 ## Problem
 
-Under the `compat` profile, a server accepts classical handshakes from old clients.
-A team cannot move to `pq-required` until it knows which clients still fall back, and how many.
+The default profile is `pq-required` (`00-context.md` section 6). A team that cannot use it yet chooses `compat`, and then the server accepts classical handshakes from old clients.
+Those connections are not protected: they have no protection against an attack on classical key exchange.
+The team cannot leave `compat` until it knows which clients still fall back, and how many.
 This also matches NSA action 6: detect weak cryptography in live traffic.
 
 ## Users
@@ -62,6 +63,7 @@ Aggregate by class, by client network (configurable prefix length), and by user 
 - **Dashboards:** a Grafana dashboard JSON and example alert rules.
 - **Exposure report:** `pqtk-monitor exposure [--since DATE]` lists, per service: the first and last date with a classical handshake, the count and share of classical handshakes, and the weakest cipher seen.
   A team uses it to decide which credentials to rotate: a secret that a service received or sent over a classical connection can be in a recorded session.
+  The report treats each classical connection as not protected from the day it happened. The rotation guidance does not change (spec 09, page 9).
   The report states its own limit on every run: it knows nothing about traffic before the monitor started. For that period, treat every service as exposed.
 
 ### Commands (2026-12-04)
@@ -118,6 +120,7 @@ A local embedded store (SQLite) with daily roll-ups. Raw lines are not kept.
 - **MON-R16** The monitor counts connections per certificate signature class when the input carries the field. The report shows the share per class. An input with no such field shows "not available", never zero.
 - **MON-R17** The monitor parses Zeek `ssl.log` and produces the same metrics and report as for proxy logs.
 - **MON-R18** `exposure` reports, per service, the first and last classical handshake, the classical count and share, and the weakest cipher suite seen. It exports table, JSON, and CSV. It prints the date the monitor's data starts and says that earlier traffic is unknown.
+- **MON-R19** Every text of the monitor (report, exposure report, dashboard, alert) calls a classical connection "not protected". No text says that a classical connection is protected until a future event, and no text names a quantum computer as the condition of the risk. (New 2026-12-04; `00-context.md` section 1.6.)
 
 ## Security requirements
 

@@ -14,6 +14,10 @@ Phase 1 leaves these things for the later phases:
 - Four signed proxy images with a self-test.
 - A test harness that starts a server and asserts the negotiated group.
 
+## New order (user decision, 2026-12-04)
+
+Authentication moves up: spec 08 goes ahead of the remaining Phase 2 and Phase 3 work. The table and the reason are in `specs/README.md`, "Order of the remaining work". It replaces the Phase 2 and Phase 3 order below; the text below stays for its notes on each spec. Write a full plan for spec 08 before its build starts.
+
 ## Phase 2: widen the reach
 
 The order changed on 2026-12-03 (user decision): SSH moves to the front, VPN keys are new, and the PKI research moves up from Phase 3.

@@ -1,10 +1,11 @@
 # 08 — Private PKI with ML-DSA
 
-Prefix: `PKI`. Language: Python, Rust (probe additions). Phase: 3. Depends on: specs 01, 11.
+Prefix: `PKI`. Language: Python, Rust (probe additions). Phase: first after Phase 1 (user decision, 2026-12-04; `specs/README.md`, "Order of the remaining work"). Depends on: specs 01, 11.
 
 ## Problem
 
-PQ key exchange does not protect authentication. Certificates on the public web must stay classical until public CAs can issue PQ certificates.
+PQ key exchange does not protect authentication. Under `00-context.md` section 1.6, a forged classical certificate is a near-term threat, and a classical certificate is the weakest part of a PQ connection.
+Certificates on the public web must stay classical until public CAs can issue PQ certificates. This spec has no fix for the public web and invents none.
 Inside an organization the situation is different: the team controls the CA, the servers, and the clients.
 Internal mTLS can move to ML-DSA now. This matches NSA action 3. Few teams know how to start, and tool support is uneven.
 
@@ -30,14 +31,16 @@ Internal mTLS can move to ML-DSA now. This matches NSA action 3. Few teams know 
 
 - OpenSSL 3.5 creates ML-DSA-44, -65, and -87 keys and X.509 certificates (RFC 9881).
 - AWS Private CA, Microsoft AD CS, and Infisical issue ML-DSA certificates.
-- step-ca and cert-manager: ML-DSA support is not confirmed. **First task:** verify both.
+- step-ca: ML-DSA is merged, not released (P, 2026-12-04). cert-manager: a design in 1.22.0-alpha.0, behind a feature gate (P). See `00-context.md` section 4.6.
+- HashiCorp Vault PKI has ML-DSA (P). EJBCA has ML-DSA and SLH-DSA CA keys (P).
+- Go 1.27 verifies ML-DSA certificates (P). rustls with aws-lc-rs does (T). Neither verifies SLH-DSA.
 - Chrome 150 reportedly accepts ML-DSA trust anchors for private PKI.
 
 ## Design
 
 ### Part 1: Compatibility research (do this first)
 
-Schedule (user decision, 2026-12-03): Part 1 runs in Phase 2, directly after spec 05, because it extends that harness. Parts 2 to 4 stay in Phase 3.
+Schedule (user decision, 2026-12-04; it replaces the decision of 2026-12-03): Part 1 is the first work after Phase 1. It includes the smallest part of the spec 05 harness that it needs. Parts 2 and 3 follow it directly. Part 4 follows spec 04.
 Reason: if classical signatures are at near-term risk, the team must know early how much of a PQ private PKI is possible.
 Known input (tested 2026-12-02): rustls 0.23.47 verifies an ML-DSA-65 certificate from OpenSSL 3.5 over TLS 1.3. So `pqtk-probe` can test ML-DSA servers without new upstream work.
 
@@ -49,7 +52,10 @@ The result decides how much of Parts 2 to 4 is possible today.
 
 A documented, scripted setup with a two-level hierarchy:
 
-- **Root CA:** offline, ML-DSA-87.
+- **Root CA:** offline, ML-DSA-87 by default.
+  **Option (2026-12-04): an SLH-DSA root.** Reason: SLH-DSA needs hash functions only, so the root does not rest on the lattice assumption (`00-context.md` section 1.6). A root signs seldom, so the large signature (29,792 bytes for `SLH-DSA-SHA2-256s`) and the slow signing cost little.
+  The limit: every client must verify the root's SLH-DSA signature on the issuing CA certificate. OpenSSL 3.5 has the algorithm, but chain verification in a TLS handshake is not tested (U). Go, rustls, BoringSSL, and AWS-LC cannot verify it today (`00-context.md` section 4.6). So the SLH-DSA root is an option for fleets of OpenSSL-based clients, after Part 1 proves it with a handshake. It is not the default.
+  A second way to get the same property with wider client support: cross-sign the issuing CA from an ML-DSA root and from an SLH-DSA root, and let each client trust the root it can verify. Part 1 tests it.
 - **Issuing CA:** online, ML-DSA-65 by default, short-lived leaf certificates.
 
 Three backends behind one interface:
@@ -74,7 +80,7 @@ If cert-manager supports ML-DSA, provide an `Issuer` example. If it does not, pr
 
 ### Interim guidance
 
-Where ML-DSA is not possible, the docs give the NSA interim choice: RSA 3072 or P-384 roots.
+Where ML-DSA is not possible, the docs say plainly that no fix exists for that system. RSA 3072 or P-384 roots are a compatibility choice from the NSA advisory. The docs do not call them safe or interim-safe (changed 2026-12-04).
 
 ## Requirements
 
@@ -90,6 +96,9 @@ Where ML-DSA is not possible, the docs give the NSA interim choice: RSA 3072 or 
 - **PKI-R10** The Terraform module creates an ML-DSA hierarchy in AWS Private CA.
 - **PKI-R11** The docs record handshake size for each ML-DSA parameter set and the effect on latency.
 - **PKI-R12** The parameter sets are settings. A `cnsa` option uses ML-DSA-87 at every level.
+- **PKI-R13** The scripted setup can create the root with SLH-DSA in place of ML-DSA. The option is off by default. The docs name the clients that cannot verify such a chain.
+- **PKI-R14** The compatibility table (PKI-R2) has a column for a chain with an SLH-DSA root, from real handshakes.
+- **PKI-R15** No text of this spec's docs calls a classical root or certificate safe because of its key size.
 
 ## Security requirements
 
@@ -112,7 +121,9 @@ Where ML-DSA is not possible, the docs give the NSA interim choice: RSA 3072 or 
 ## Open questions
 
 1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener?
-2. Do rustls and Go support ML-DSA certificate verification today? Go is reported as blocked on `crypto/mldsa`.
+2. Answered on 2026-12-04: rustls 0.23.44 and later with aws-lc-rs verifies ML-DSA (P; T for 0.23.47). Go verifies ML-DSA from 1.27 (P: the release notes); Go 1.26 does not. So Caddy and Traefik need a build with Go 1.27. Not tested by this project for Go.
+6. Does an OpenSSL 3.5 client verify a chain with an SLH-DSA root and an ML-DSA issuing CA in a TLS handshake? Not stated upstream. Part 1 tests it.
+7. Which proxies and clients accept a cross-signed issuing CA (an ML-DSA root and an SLH-DSA root)?
 3. Does ML-DSA chain size (about 2,420 bytes per ML-DSA-44 signature) cause handshake failures in real networks?
 4. Should the project wait for composite certificate standards before it recommends a dual approach?
 5. What do SPIFFE and SPIRE support for ML-DSA?

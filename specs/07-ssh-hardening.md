@@ -45,7 +45,7 @@ A role that writes a drop-in file in `/etc/ssh/sshd_config.d/`:
 
 | Profile | `KexAlgorithms` |
 |---|---|
-| `compat` | Hybrid algorithms first, then the existing classical list. |
+| `compat` | Hybrid algorithms first, then the existing classical list. An explicit choice; the default is `pq-required` (`00-context.md` section 6). The report names a classical key exchange as not protected. |
 | `pq-required` | `mlkem768x25519-sha256`, `sntrup761x25519-sha512`, and newer hybrids only. |
 
 The role selects algorithms that the installed OpenSSH version supports. It never writes an algorithm the server rejects.
@@ -60,10 +60,12 @@ Lockout protection:
 
 - **Host keys:** generate a new key of the target type, publish it with `UpdateHostKeys` so clients learn it, keep the old key for a window, then remove it.
 - **User keys:** report every weak key with its owner and last use, where logs allow. Rotation of user keys needs the user, so the tool produces instructions and tracks progress.
-- **Target types, today:** RSA 3072 or larger, or ECDSA P-384, as the interim choice. This follows the NSA root guidance.
-- **Target types, later:** the OpenSSH ML-DSA composite key type, once it is stable and on by default. The target is a setting.
+- **Host keys and user keys are signatures.** Under `00-context.md` section 1.6, an attacker who can attack a classical signature can impersonate a host or a user. A larger classical key is not a fix.
+- **Target type (changed 2026-12-04):** `ssh-mldsa44-ed25519` where the server and every client have OpenSSH 10.6 or later (`00-context.md` section 4.5). It is a composite of ML-DSA-44 and Ed25519; its protection comes from the ML-DSA part. The role adds this host key and keeps a classical host key for older clients, and the report says that a client that uses the classical key has no protection against a forged host key.
+- **Where OpenSSH is older than 10.6:** no PQ signature key type exists. The role reports that as a finding with no fix on that version. RSA 3072 or ECDSA P-384 is a compatibility choice there, not a safe state. The target is a setting.
+- The classical types have preference in the default lists of OpenSSH 10.6. The role puts `ssh-mldsa44-ed25519` first in `HostKeyAlgorithms` (server and the generated client config) when the profile is `pq-required`.
 
-The tool treats Ed25519 as "review", not "broken". The evidence is an inference, and Ed25519 is the common default. State this in the report.
+The report gives each key a class: `hybrid` for `ssh-mldsa44-ed25519`, `classical` for every other type. Every classical type has the same standing (changed 2026-12-04): the report does not rank Ed25519 below RSA 3072 or P-384. It marks a key that is weak against the attacks of today (for example RSA below 3072 bits) as `weak` also.
 
 ### Part 4: Client configuration
 
@@ -79,12 +81,15 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 - **SSH-R6** After hardening, `pqtk-probe ssh` shows a hybrid algorithm as the predicted negotiation.
 - **SSH-R7** Host key rotation keeps old and new keys valid together for a configurable window.
 - **SSH-R8** The inventory lists every user key with type, size, file, owner, and last use when known.
-- **SSH-R9** The target key type is one variable, with a documented default and reason.
+- **SSH-R9** The target key type is one variable, with a documented default and reason. The default is `ssh-mldsa44-ed25519` where the fleet supports it (changed 2026-12-04).
 - **SSH-R10** The role supports OpenSSH 8.9 and later. On versions with no hybrid support, it reports and stops.
 - **SSH-R11** The role supports Debian, Ubuntu, RHEL-family, and Amazon Linux.
 - **SSH-R12** `--check` mode reports all planned changes and makes none.
 - **SSH-R13** The docs cover SSH certificates and a CA, and how rotation differs there.
 - **SSH-R14** The docs cover Git hosting, CI deploy keys, and bastion hosts as special cases.
+- **SSH-R15** The assess report gives each host key and each user key a class: `hybrid` or `classical`, and marks a key that is weak today. No text calls a classical key safe because of its size.
+- **SSH-R16** On OpenSSH 10.6 or later, the role can add an `ssh-mldsa44-ed25519` host key and publish it with `UpdateHostKeys`. A test shows with `ssh -vv` that a 10.6 client uses that host key algorithm.
+- **SSH-R17** The default profile of the role and of the client fragment is `pq-required`.
 
 ## Security requirements
 
@@ -104,8 +109,9 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 
 ## Open questions
 
-1. What is the exact name and status of the OpenSSH ML-DSA key type? Sources conflict.
-2. Should the default interim host key be RSA 3072 or ECDSA P-384? Check client support in old fleets.
+1. Answered on 2026-12-04 from the official release notes (P) and moved into Design and `00-context.md` section 4.5: the type is `ssh-mldsa44-ed25519`, a composite of ML-DSA-44 and Ed25519, experimental in 10.4 and enabled in 10.6. No pure ML-DSA type exists.
+2. Which classical host key type stays for old clients: RSA 3072 or ECDSA P-384? It is a compatibility question only. Check client support in old fleets.
+5. ML-DSA-44 is NIST category 2. Is that acceptable for the `cnsa` use case? The IETF draft names `ssh-mldsa87-p384`; no OpenSSH release has it (U).
 3. How should the tool handle FIPS-mode hosts, where some hybrid algorithms may be off?
 4. Should version 1 cover network devices through a read-only audit?
 

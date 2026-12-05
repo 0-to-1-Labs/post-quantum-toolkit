@@ -148,7 +148,7 @@ Not done: a `cargo-fuzz` target. A unit test feeds the parser every cut and 2000
   "cert_key_algorithm": "ECDSA P-384",
   "cert_key_bits": 384,
   "cert_key_class": "classical",
-  "cert_strength": "interim",
+  "cert_strength": "classical",
   "error": null,
   "duration_ms": 41
 }
@@ -167,13 +167,13 @@ The parser is the `x509-cert` crate (RustCrypto). The probe completes a handshak
 
 `cert_strength` is one of:
 - `pq`: ML-DSA or SLH-DSA key and signature.
-- `interim`: RSA 3072 bits or more, or ECDSA P-384 or P-521. RSA 3072 and P-384 are the CNSA 1.0 choice in the NSA advisory (`00-context.md` sections 1.2 and 1.3). P-521 is in the advisory's inventory line only, not in its CNSA 1.0 table.
+- `classical`: a classical certificate with a current key size and hash. It is a compatibility class, not a safe state (`00-context.md` section 1.6). Before 2026-12-04 the name was `interim`; the user changed it, because that name suggested safety. RSA 3072 bits or more, or ECDSA P-384 or P-521. RSA 3072 and P-384 are the CNSA 1.0 choice in the NSA advisory (`00-context.md` sections 1.2 and 1.3). P-521 is in the advisory's inventory line only, not in its CNSA 1.0 table.
 - `weak`: everything else, for example RSA 2048, ECDSA P-256, Ed25519.
-The value uses the weaker of the leaf key and the leaf signature. The thresholds live in `profiles.toml` (`[cert_strength]`), because the facts can change.
-The signature on the leaf has its own strength (decided 2026-12-03): `pq` for ML-DSA or SLH-DSA; `interim` for RSA or ECDSA with SHA-384 or SHA-512, the CNSA 1.0 hash; `weak` for everything else, for example SHA-256.
+The value uses the weaker of the leaf key and the leaf signature. The thresholds live in `profiles.toml` (`[cert_strength]`), because the facts can change. The keys are `rsa_classical_min_bits`, `ecdsa_classical_curves`, and `classical_signatures` (new names, 2026-12-04).
+The signature on the leaf has its own strength (decided 2026-12-03): `pq` for ML-DSA or SLH-DSA; `classical` for RSA or ECDSA with SHA-384 or SHA-512, the CNSA 1.0 hash; `weak` for everything else, for example SHA-256.
 So an RSA 4096 leaf with a `sha256WithRSAEncryption` signature is `weak`. The probe does not read the issuer's key size; the signature algorithm is all that the leaf shows.
 An algorithm that the probe's table does not hold is `weak`.
-`weak` is a finding, not a failure: public CAs issue such certificates by default. `check --require-cert interim|pq` makes it a failure.
+`weak` means weak against the attacks of today. `classical` and `weak` are both classical algorithms: an attacker who can attack the signature algorithm forges either one. `weak` is a finding, not a failure: public CAs issue such certificates by default. `check --require-cert classical|pq` makes it a failure.
 With `--require-cert`, a handshake in which the probe read no certificate is a failure also.
 
 Cipher check. The cipher lists come from `profiles.toml`. `tls` offers every suite that rustls has. `check` does this:
@@ -194,7 +194,7 @@ The probe cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite; rus
 ```
 pqtk-probe tls <host:port> [--mode default|pq-only|classical-only] [--json] [common options]
 pqtk-probe ssh <host:port> [--json] [--timeout SECONDS]
-pqtk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check [--openssl PATH]] [--allow-aes128-tls13] [--require-cert interim|pq] [common options]
+pqtk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check [--openssl PATH]] [--allow-aes128-tls13] [--require-cert classical|pq] [common options]
 common options: [--sni NAME] [--verify-cert [--ca-file PATH]] [--timeout SECONDS] [--starttls none]
 pqtk-probe profile <name> [--server nginx|haproxy|caddy|envoy] [--syntax groups|ciphers-tls13|ciphers-tls12|min-tls|classical] [--first-tier] [--fallback-groups LIST]
 ```
@@ -278,9 +278,10 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R15** `check --cross-check` tests each group in `not_tested` with a local `openssl s_client` and merges the results. Under `pq-required` and `cnsa`, the check fails when a classical group that only the cross-check can offer (`secp521r1`, `X448`, a finite-field group) completes a handshake. Under `compat`, it fails when the server selects such a group for a client that also offers the hybrid groups.
 - **PRB-R16** Every `check` result carries a `not_tested` list. It is empty only when the probe, with or without the cross-check, offered every group that the profile decision needs.
 - **PRB-R17** `check` fails when the server completes a handshake with a client that offers only AES-128 cipher suites. `--allow-aes128-tls13` reports it as a finding under `compat` and `pq-required`, for TLS 1.3 only. Under `cnsa` it always fails.
-- **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert interim|pq` fails on a weaker certificate. Without the flag, `check` reports a `weak` certificate as a finding.
+- **PRB-R18** The probe reports the leaf certificate key algorithm, key size, and `cert_strength`. `check --require-cert classical|pq` fails on a weaker certificate. Without the flag, `check` reports a `weak` certificate as a finding. (Changed 2026-12-04: the class `interim` is now `classical`. The value means "classical, with a current key size and hash"; it does not mean safe.)
 - **PRB-R21** `pqtk-probe cert <file>` reads the first certificate of a PEM file and prints its signature algorithm, key algorithm, key size, and strength, with the same names and rules as the `tls` command. It makes no connection and validates no chain. Exit code 2 when the file has no certificate. The proxy images use it to put the certificate signature algorithm in each access log line. (Added 2026-12-04; text output only.)
 - **PRB-R20** `check` fails for a profile with `exclusive = true` when the server completes a handshake with a hybrid or PQ group, or with a cipher suite, that is not in the profile. (Added 2026-12-03.)
+- **PRB-R22** (New 2026-12-04.) `pqtk-probe ssh` gives each server host key algorithm a class: `hybrid` for `ssh-mldsa44-ed25519` and its certificate form, `classical` for every other known name, `unknown` for a name that the table does not hold. The table lives in `profiles.toml`, `[ssh]`. The JSON result has a field with the classes and a field that says whether the server offers a host key type that is not classical. An e2e test runs against OpenSSH 10.6 or later.
 - **PRB-R19** `pqtk-probe profile <name>` prints the group list of the profile in OpenSSL syntax, with `/` between tiers. `--fallback-groups` changes the fallback tier only. The command refuses a fallback group that is not a known classical group.
   `--server <name>` prints each list in the spelling of that server, from the `[servers]` table in `profiles.toml`. It omits a group that the server does not support. A server with no tuple syntax gets `:` between all groups.
   With `--server`, the command exits with code 64 and prints the reason in three cases: the server supports no group of the first tier; the fallback override names a group that the server does not support; the server cannot limit the TLS 1.3 cipher suites and the profile has `aes128_waiver = false`.
@@ -314,6 +315,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 All four first questions are answered and moved into Design and PRB-R12 (2026-12-02).
 
 1. Should the image self-test for `cnsa` add an `openssl s_client` cross-check for `SecP384r1MLKEM1024`, where the image has OpenSSL? Recommendation: yes, as a test-only step in CI, not in the image.
+2. Answered on 2026-12-04 (user) and moved into Design: the class `interim` has the new name `classical`, inside schema version 1. No release has shipped that schema.
 
 ## Facts to verify
 
@@ -321,4 +323,4 @@ All four first questions are answered and moved into Design and PRB-R12 (2026-12
 
 - The static build for `x86_64-unknown-linux-musl` and for macOS arm64. Only `aarch64-unknown-linux-musl` is tested (static, 4.1 MB, no CMake needed).
 - `negotiated_key_exchange_group()` returns `None` for a TLS 1.2 resumption, per the rustls docs. Not tested. The probe makes full handshakes only.
-- SSH host key algorithms: the probe reports the list and gives it no class. See `00-context.md` section 10, item 9, for the ML-DSA key type.
+- SSH host key algorithms: a PQ type exists since OpenSSH 10.6 (`ssh-mldsa44-ed25519`; `00-context.md` section 4.5, P). PRB-R22 gives the list a class. Not tested yet: the probe against an OpenSSH 10.6 server.

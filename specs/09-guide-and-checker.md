@@ -37,11 +37,11 @@ They need to know three things: am I affected, what do I do first, and how do I 
 
 A set of Markdown pages in `docs/guide/`, each one screen long where possible:
 
-1. **What changed and what did not.** The facts from `00-context.md` section 1, with the open question stated plainly.
+1. **What changed and what did not.** The facts from `00-context.md` section 1, with the open question stated plainly. The page does not name the planning assumption of section 1.6 as a fact; it says what to do if classical public-key cryptography fails, and that the date is unknown.
 2. **Are you affected?** A decision list by situation: you use a cloud CDN or load balancer; you run your own proxy; you run Kubernetes; you have only SaaS.
 3. **The first hour.** Check your domains. Turn on hybrid key exchange where it is a setting. Update SSH.
 4. **The first month.** Inventory, old clients, internal traffic, backend hops.
-5. **What you cannot fix yet.** Public certificates. What to watch for.
+5. **What you cannot fix yet.** Public certificates: a public CA cannot issue a PQ certificate, and the page invents no mitigation. A classical certificate is the weakest part of a PQ connection. What to watch for.
 6. **Questions to ask your vendors.** A short list for cloud, CDN, SaaS, and appliance vendors.
 7. **How to explain this to management.** One page, no jargon.
 8. **Cloud quick references.** Where the setting lives in AWS, Google Cloud, Azure, and Cloudflare, with verification dates.
@@ -52,7 +52,8 @@ A set of Markdown pages in `docs/guide/`, each one screen long where possible:
    4. Rotate over a connection that `pqtk-probe` shows as hybrid. Record the date.
    5. Revoke the old secret. Confirm that it no longer works.
    The page states the limit plainly: rotation does not protect data that was already recorded, only future use of the secret.
-10. **Outside this project.** One short paragraph each, with links to primary sources and no tool: encrypted email (PGP, S/MIME), messaging applications, software and firmware signing, disk and backup encryption, cryptocurrency. VPN keys point to spec 12.
+10. **Outside this project.** One short paragraph each, with links to primary sources and no tool: encrypted email (PGP, S/MIME), messaging applications, disk and backup encryption, cryptocurrency. VPN keys point to spec 12.
+    Three items get more weight (2026-12-04), because they rest on classical signatures and a forged signature is a near-term threat: **JWT and other signed tokens**, **DNSSEC**, and **software and firmware signing**. They stay out of scope for the tools. Each one gets a short "what to do now" entry: what breaks if the signature algorithm fails, the steps a team can take today, and at least one outside primary source (GDE-R15).
 
 Rules for the guide:
 - Each factual claim links to a source and carries a date.
@@ -70,8 +71,8 @@ It wraps `pqtk-probe` and prints a short verdict per endpoint:
 ```
 example.com:443  TLS 1.3
   Key exchange:  X25519MLKEM768 (hybrid)      GOOD: recorded traffic stays protected
-  Old clients:   accepted (secp384r1)         NOTE: these connections have no PQ protection
-  Certificate:   ECDSA P-256 (classical)      EXPECTED: no public CA issues PQ certificates yet
+  Old clients:   accepted (secp384r1)         ACTION: these connections have no protection against an attack on classical key exchange
+  Certificate:   ECDSA P-256 (classical)      EXPECTED: no public CA issues PQ certificates yet; the certificate is the weakest part of this connection
   Next step:     see docs/guide/04-first-month.md
 ```
 
@@ -92,14 +93,16 @@ The checker also takes a file of hosts and prints a summary table.
 - **GDE-R4** `pqtk-check` reports key exchange, classical acceptance, and certificate class for a TLS endpoint.
 - **GDE-R5** `pqtk-check` reports the SSH key exchange status for an SSH endpoint.
 - **GDE-R6** Every verdict line has a status, a reason of one sentence, and a guide pointer.
-- **GDE-R7** `pqtk-check` never calls a classical certificate on a public site a failure. It marks an `interim` certificate `EXPECTED`. See GDE-R14 for a `weak` certificate.
+- **GDE-R7** `pqtk-check` never calls a classical certificate on a public site a failure. It marks it `EXPECTED`, and the reason says that the certificate is the weakest part of the connection and that no public CA issues a PQ certificate. See GDE-R14 for a `weak` certificate. (Changed 2026-12-04. The class is `classical` in spec 11; its former name was `interim`.)
 - **GDE-R8** `pqtk-check` accepts a host list and prints a summary.
 - **GDE-R9** `--json` output uses the spec 11 schema plus the verdict fields.
 - **GDE-R10** The guide reads at a general technical level. Test it with at least three readers outside security.
 - **GDE-R11** The guide is written so it can be translated. Keep sentences short and avoid idiom.
 - **GDE-R12** The cloud quick references are tested against real accounts or marked untested.
 - **GDE-R13** The rotation runbook (page 9) gives an ordered procedure, names the tool command for each step that has one, and states what rotation does not fix.
-- **GDE-R14** `pqtk-check` reports the cipher suite and the certificate strength (`pq`, `interim`, `weak`) from spec 11. A `weak` public certificate gets status `ACTION` with the interim choice (RSA 3072 or P-384) where the CA offers it, never `EXPECTED`.
+- **GDE-R14** `pqtk-check` reports the cipher suite and the certificate strength (`pq`, `classical`, `weak`) from spec 11. A `weak` public certificate gets status `ACTION`, never `EXPECTED`: the key or the hash is weak against the attacks of today. The action is a certificate with a current key size and hash; the text does not call that certificate safe. (Changed 2026-12-04.)
+- **GDE-R15** Page 10 has a "what to do now" entry for JWT and signed tokens, for DNSSEC, and for software and firmware signing. Each entry has an outside primary source with a date and names no project tool.
+- **GDE-R16** `pqtk-check` gives classical acceptance the status `ACTION`. No verdict text says that a classical connection or certificate is protected until a future event.
 
 ## Security requirements
 

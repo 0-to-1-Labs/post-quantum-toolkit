@@ -10,6 +10,7 @@ Site-to-site and remote-access VPN tunnels carry internal traffic for years. The
 A recorded tunnel can be decrypted later if the key exchange fails.
 A full move to a PQ key exchange needs new software versions on both ends. A pre-shared symmetric key needs one config change per peer.
 Several VPN protocols can mix a pre-shared key (PSK) into the session key. Then the tunnel stays confidential if the classical key exchange fails, as long as the PSK stays secret.
+A PSK is a symmetric key, so the planning assumption of `00-context.md` section 1.6 does not weaken it.
 Few teams use the setting, and the key handling is easy to get wrong.
 
 ## Users
@@ -29,7 +30,7 @@ Few teams use the setting, and the key handling is easy to get wrong.
 - PQ key exchange in VPN protocols. Record the upstream status; do not build for it in version 1.
 - Hosted VPN services and mesh products (for example Tailscale, cloud VPN gateways). Document their status only.
 - Key distribution infrastructure. The tool works with a secret store that the user already has.
-- Authentication. A PSK protects confidentiality. Peer authentication stays classical.
+- Authentication. A PSK protects confidentiality. Peer authentication stays classical, so an attacker who can forge the peer's signature can still impersonate a peer in a live connection. The docs say so.
 
 ## Existing work
 

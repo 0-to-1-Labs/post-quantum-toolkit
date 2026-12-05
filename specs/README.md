@@ -24,6 +24,23 @@ Read `00-context.md` first. Every spec depends on it.
 - **Phase 2** widens the reach: SSH first, then client compatibility data, VPN keys, old distros, and Kubernetes.
 - **Phase 3** covers authentication and policy: private PKI, CI enforcement, and guidance for non-experts.
 
+## Order of the remaining work (user decision, 2026-12-04)
+
+Reason: under `00-context.md` section 1.6, forged authentication is a near-term threat. Spec 08 is the only spec that fixes authentication, so it moves ahead of the remaining Phase 2 and Phase 3 work. This order replaces the Phase column of the table above for the specs after Phase 1. The user approved it on 2026-12-04. A full plan for spec 08, with its fact list, comes before its build.
+
+| Order | Work | Was |
+|---|---|---|
+| 1 | Spec 08, Part 1: ML-DSA and SLH-DSA compatibility research. It includes the smallest part of the spec 05 harness that it needs: start a client, record the handshake result. | Phase 2, third |
+| 2 | Spec 08, Parts 2 and 3: the reference CA (with an SLH-DSA root as an option) and the dual-chain transition. | Phase 3, last |
+| 3 | Spec 07: SSH hardening. Key exchange first. Host keys and user keys are signatures also: spec 07 names the PQ key type of OpenSSH and its status. | Phase 2, first |
+| 4 | Spec 05: the rest of the client compatibility harness. | Phase 2, second |
+| 5 | Spec 12: VPN pre-shared keys. | Phase 2, fourth |
+| 6 | Spec 03, then spec 04. Spec 08, Part 4 (Kubernetes) follows spec 04. | Phase 2, fifth and sixth |
+| 7 | Spec 09: guide and checker. Page 10 gets the entries for JWT, DNSSEC, and software signing. | Phase 3, second |
+| 8 | Spec 10: CI gate. | Phase 3, first |
+
+The user did not take the option to write guide pages 5 and 10 early; they stay with spec 09.
+
 ## License
 
 The project license is Apache-2.0 (user decision, 2026-12-03).
@@ -39,6 +56,7 @@ Each requirement has an ID (`IMG-R1`). Plans, tests, and commits refer to these 
 - A fork of a proxy or a TLS library.
 - New cryptographic code.
 - Email, messaging, DNSSEC, JWT, disk encryption, software signing, and cryptocurrency. These can become later specs. Spec 09 points to outside sources for them.
+  JWT, DNSSEC, and software signing rest on classical signatures, so they have more weight since 2026-12-04. They stay out of scope for the tools. The guide gives each one a "what to do now" entry (GDE-R15).
 - VPN protocols other than the pre-shared key setting in spec 12.
 
 ## Related files

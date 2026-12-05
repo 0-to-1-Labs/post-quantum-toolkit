@@ -45,7 +45,7 @@ Contribute the small fixes upstream. See `upstream-gaps.md`, UG-4. Use the tlsre
 
 ```
 pqtk-config generate --server nginx --server-version 1.29.3 \
-  --tls-lib openssl --tls-lib-version 3.5.4 --profile compat [--format fragment|json|full]
+  --tls-lib openssl --tls-lib-version 3.5.4 [--profile pq-required|compat|cnsa] [--format fragment|json|full]
 pqtk-config detect            # read versions from the local host
 pqtk-config detect --ssh user@host [--ssh-config FILE]   # read versions from a remote host
 pqtk-config explain <group>   # describe a group or algorithm
@@ -111,6 +111,8 @@ Later: Postfix, Dovecot, PostgreSQL, MySQL, Node.js, Java (JSSE), Go, Python, .N
 ### Output
 
 - The config fragment, with a comment that names the profile, the tool version, and the data date.
+  `--profile` has the default `pq-required` (changed 2026-12-04; `00-context.md` section 6). The library API has no default: the caller names the profile.
+  Under `compat`, the comment says: "Classical fallback is ON (<list>). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange."
 - A list of warnings: unsupported version, classical fallback present, entry older than 90 days.
 - The exact command to verify the result (`pqtk-probe check ...`).
 
@@ -139,12 +141,14 @@ The page is a local file in `docs/`. Hosting is the user's decision.
 - **GEN-R16** `detect --ssh` reads the server and TLS library versions from a remote host. It runs read-only version commands through the system `ssh` client, with the user's own SSH configuration. It stores no credential. `--ssh-config FILE` names another SSH configuration file (the `-F` option of `ssh`).
 - **GEN-R17** The fragment sets the profile's cipher list for TLS 1.3 and TLS 1.2 where the server has a setting. Where it has none (TLS 1.3 on Caddy, Traefik, Envoy), the tool prints a warning that names the limit, and it refuses a profile with `aes128_waiver = false` (`cnsa`). Tested directives: nginx `ssl_conf_command Ciphersuites` and `ssl_ciphers`; HAProxy `ciphersuites` and `ciphers`; Apache httpd `SSLCipherSuite`; Caddy `ciphers`; Traefik `cipherSuites`; Envoy `cipher_suites`.
 - **GEN-R18** The group list and the cipher lists of a fragment equal the lists that `pqtk-probe profile --server` prints for the same server and profile. A CI test compares them for the four servers that have an image.
+- **GEN-R19** The command line generates the `pq-required` profile when the user names no profile. `detect` prints a `generate` command with no `compat`.
+- **GEN-R20** A fragment for `compat` holds a comment that names the fallback list and says that the fallback connections and every TLS 1.2 connection have no protection against an attack on classical key exchange. The JSON output holds the same text as a warning.
 
 ## Security requirements
 
 - The tool never emits TLS 1.0, TLS 1.1, or an export cipher.
 - `detect --ssh` passes the host to `ssh` as one argument, never through a shell. It rejects a host value that starts with `-`.
-- A fragment with a classical fallback says so in a comment.
+- A fragment with a classical fallback says so in a comment, in the words of GEN-R20.
 - Data changes need a review and a passing CI run that tests the entry.
 
 ## Validation

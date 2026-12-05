@@ -24,8 +24,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 
 @pytest.fixture(scope="module")
-def harness() -> Iterator[Harness]:
-    with Harness() as active:
+def harness(probe_image: str) -> Iterator[Harness]:
+    """Every harness runs the probe, so the probe image exists before the first test."""
+    with Harness(probe_image=probe_image) as active:
         yield active
 
 

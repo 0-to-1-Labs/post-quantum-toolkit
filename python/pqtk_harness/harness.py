@@ -440,7 +440,9 @@ class Harness:
             f"printf 'subjectAltName=DNS:{dns_name}\nbasicConstraints=CA:FALSE\n' > {name}.ext; "
             f"openssl req -x509 {root.request} -nodes -keyout {name}-root.key "
             f"-out {name}-root.crt -days 3 -subj '/CN={names.PREFIX} test root {kind}' "
-            "-addext basicConstraints=critical,CA:TRUE 2>/dev/null; "
+            "-addext basicConstraints=critical,CA:TRUE "
+            # A strict client (Python 3.13 and later) refuses a CA with no key usage.
+            "-addext keyUsage=critical,keyCertSign,cRLSign 2>/dev/null; "
             f"openssl req -new {issuing.request} -nodes -keyout {name}-ca.key -out {name}-ca.csr "
             f"-subj '/CN={names.PREFIX} test issuing CA {kind}' 2>/dev/null; "
             f"openssl x509 -req -in {name}-ca.csr -CA {name}-root.crt -CAkey {name}-root.key "

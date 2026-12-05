@@ -240,6 +240,8 @@ pqtk_lists() {
     fi
     [ -n "$PQTK_GROUPS" ] || fail "the group list for the profile '$PQTK_PROFILE' is empty"
     PQTK_BACKEND_GROUPS=$(profile_list "backend group list" --first-tier)
+    # Empty for a proxy that offers ML-DSA to a backend with no setting (IMG-R39).
+    PQTK_BACKEND_SIGALGS=$(profile_list "backend signature algorithm list" --syntax backend-sigalgs)
     PQTK_CIPHERSUITES=$(profile_list "TLS 1.3 cipher suite list" --syntax ciphers-tls13)
     [ -n "$PQTK_CIPHERSUITES" ] || fail "the TLS 1.3 cipher suite list for the profile '$PQTK_PROFILE' is empty"
     PQTK_CIPHERS=$(profile_list "TLS 1.2 cipher list" --syntax ciphers-tls12)
@@ -251,6 +253,7 @@ pqtk_lists() {
     PQTK_GROUPS_COMMA=$(printf '%s' "$PQTK_GROUPS" | sed 's/:/, /g')
     PQTK_BACKEND_GROUPS_SPACE=$(printf '%s' "$PQTK_BACKEND_GROUPS" | sed 's/:/ /g')
     PQTK_BACKEND_GROUPS_COMMA=$(printf '%s' "$PQTK_BACKEND_GROUPS" | sed 's/:/, /g')
+    PQTK_BACKEND_SIGALGS_COMMA=$(printf '%s' "$PQTK_BACKEND_SIGALGS" | sed 's/:/, /g')
     PQTK_CIPHERS_SPACE=$(printf '%s' "$PQTK_CIPHERS" | sed 's/:/ /g')
     PQTK_CIPHERS_COMMA=$(printf '%s' "$PQTK_CIPHERS" | sed 's/:/, /g')
 }
@@ -342,6 +345,7 @@ pqtk_render() { # TEMPLATE OUTPUT
         PQTK_BACKEND PQTK_BACKEND_ADDR PQTK_BACKEND_UNIX PQTK_BACKEND_HOST PQTK_BACKEND_PORT PQTK_BACKEND_CA \
         PQTK_GROUPS PQTK_GROUPS_SPACE PQTK_GROUPS_COMMA \
         PQTK_BACKEND_GROUPS PQTK_BACKEND_GROUPS_SPACE PQTK_BACKEND_GROUPS_COMMA \
+        PQTK_BACKEND_SIGALGS PQTK_BACKEND_SIGALGS_COMMA \
         PQTK_CIPHERSUITES PQTK_CIPHERS PQTK_CIPHERS_SPACE PQTK_CIPHERS_COMMA \
         PQTK_ACCESS_LOG_FILE PQTK_CERT_SIG PQTK_DOMAIN PQTK_ACME_EMAIL PQTK_ACME_SERVER PQTK_ACME_CA_ROOT PQTK_ACME_DIR PQTK_ACME_HTTP_PORT; do
         eval "value=\${$var-}"

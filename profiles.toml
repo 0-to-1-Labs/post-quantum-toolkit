@@ -69,6 +69,24 @@ groups = { X25519MLKEM768 = "x25519mlkem768", X25519 = "x25519", secp256r1 = "se
 tls13_ciphers = false
 cipher_names = "openssl"
 groups = { X25519MLKEM768 = "X25519MLKEM768", MLKEM1024 = "MLKEM1024", X25519 = "X25519", secp256r1 = "P-256", secp384r1 = "P-384", secp521r1 = "P-521" }
+# The signature algorithms that Envoy offers to a backend (IMG-R39), by the
+# BoringSSL names. Envoy's default offer has no ML-DSA algorithm and holds
+# `rsa_pkcs1_sha1` (tested 2026-12-05, Envoy 1.39.6: an ML-DSA backend refuses
+# it). With this list Envoy verifies an ML-DSA backend and a classical one.
+backend_signature_algorithms = [
+    "mldsa65",
+    "mldsa87",
+    "mldsa44",
+    "ecdsa_secp384r1_sha384",
+    "ecdsa_secp521r1_sha512",
+    "ecdsa_secp256r1_sha256",
+    "rsa_pss_rsae_sha384",
+    "rsa_pss_rsae_sha512",
+    "rsa_pss_rsae_sha256",
+    "rsa_pkcs1_sha384",
+    "rsa_pkcs1_sha512",
+    "rsa_pkcs1_sha256",
+]
 
 # Certificate strength (probe field `cert_strength`). The value is the weaker
 # of the leaf key and the signature on the leaf.

@@ -127,6 +127,7 @@ Read these before you rely on the image.
 
 Limits of `pqtk-envoy`:
 
+- **Envoy cannot verify a backend certificate chain under an SLH-DSA root.** With `PQTK_BACKEND_TLS=verify`, Envoy verifies a backend with an ML-DSA chain. It refuses a chain whose root signs with SLH-DSA, because BoringSSL has no SLH-DSA verification. `pqtk-nginx` and `pqtk-haproxy` verify both.
 - **An ML-DSA private key must have the seed-only form.** Envoy serves an ML-DSA certificate (tested with Envoy 1.39.6). It refuses the key file that OpenSSL writes by default, with the message `PRIVATE_KEY_WAS_NOT_SEED`, and the container stops. Convert the key once: `openssl pkey -in key.pem -provparam ml-dsa.output_formats=seed-only -out key-seed.pem`.
 - **Envoy accepts `TLS_AES_128_GCM_SHA256` in TLS 1.3, and no setting changes that.** BoringSSL fixes the TLS 1.3 cipher suites. The image applies the profile's cipher list in TLS 1.2 only. For the full cipher policy, use `pqtk-nginx` or `pqtk-haproxy`.
 - **Envoy supports one hybrid group only: `X25519MLKEM768`.** It rejects `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`.

@@ -1,0 +1,7 @@
+name = "curl (OpenSSL)"
+base = "NGINX_IMAGE"
+
+[expect]
+classical = "pass"
+mldsa = "pass"
+slhdsa-root = "pass"

@@ -1,0 +1,8 @@
+name = "Java HttpClient (JDK provider)"
+base = "TEMURIN_IMAGE"
+
+# Tested 2026-12-05 with JDK 25.0.5 and default settings.
+[expect]
+classical = "pass"
+mldsa = "fail"
+slhdsa-root = "fail"

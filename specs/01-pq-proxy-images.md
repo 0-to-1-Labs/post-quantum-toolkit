@@ -172,6 +172,10 @@ HAProxy writes its own process messages to the log target also (tested 2026-12-0
 `PQTK_BACKEND_TLS=off` sends plain traffic to the backend. That is safe only on a private link, such as a shared network namespace.
 The README states this limit. For a remote backend, the image offers the same hybrid groups to the backend when `PQTK_BACKEND_TLS` is `on` or `verify`.
 The proxy offers the first tier of the profile only, and TLS 1.3 only. A backend with no group of that tier fails the connection; there is no classical fallback on this hop.
+**Signature algorithms on the hop (2026-12-05, IMG-R39).** A backend can serve an ML-DSA certificate (spec 08). The proxy is then a TLS client that must offer an ML-DSA signature algorithm.
+nginx, HAProxy, and Caddy offer one by default (T: each verifies an ML-DSA backend). Envoy 1.39.6 does not: its default offer is classical only and holds `rsa_pkcs1_sha1`, so an ML-DSA backend refuses it with "no suitable signature algorithm" (T).
+`pqtk-envoy` therefore sets `signature_algorithms` on the hop from `profiles.toml` (`[servers.envoy]`, `backend_signature_algorithms`): the three ML-DSA algorithms first, then ECDSA and RSA with SHA-256 or more. The list has no SHA-1 algorithm.
+A chain under an SLH-DSA root: nginx and HAProxy verify it; Caddy and Envoy do not, because Go and BoringSSL cannot verify an SLH-DSA signature (T). The README of each image says so.
 `on` encrypts and accepts every certificate. It does not stop an active attacker. `verify` checks the chain against `PQTK_BACKEND_CA` and the name against the host part of `PQTK_BACKEND`.
 The startup self-test does not test the backend hop. The proof is the backend's own log or a probe run against the backend.
 
@@ -305,6 +309,7 @@ Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `c
 - **IMG-R36** The default profile of every image is `pq-required`. An image applies `compat` only when the user sets `PQTK_PROFILE=compat`. Each Compose example and each README quick start uses the default, and names `compat` as a choice with its limit.
 - **IMG-R37** (New 2026-12-04.) Each release has a file `DIGESTS` and an SLH-DSA signature of it, made with a key that is not in GitHub, after a person compared the digests of both registries. A documented `openssl` command verifies it.
 - **IMG-R38** (New 2026-12-04.) The release notes and `docs/release.md` state that the cosign signature and the provenance are classical signatures that an attacker on classical signatures can forge, and that the digest pin does not depend on them. Every image example in the docs pins by digest.
+- **IMG-R39** (New 2026-12-05.) With `PQTK_BACKEND_TLS=verify`, each image completes the hop to a backend that serves an ML-DSA certificate chain. `pqtk-envoy` offers the signature algorithm list of `profiles.toml` on the hop; the list holds the ML-DSA algorithms and no SHA-1 algorithm. A test per image proves the hop with the access log of the backend.
 
 ## Security requirements
 

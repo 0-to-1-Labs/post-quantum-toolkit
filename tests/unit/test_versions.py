@@ -13,7 +13,11 @@ ARG_DEFAULT = re.compile(r"^ARG (\w+_IMAGE)=(\S+)$", re.MULTILINE)
 def dockerfiles() -> list[Path]:
     """Every Dockerfile of the project: the images and the test tools."""
     return sorted(
-        [REPO_ROOT / "images" / "Dockerfile", *(REPO_ROOT / "tools").glob("*/Dockerfile")]
+        [
+            REPO_ROOT / "images" / "Dockerfile",
+            *(REPO_ROOT / "tools").glob("*/Dockerfile"),
+            *(REPO_ROOT / "clients").glob("*/Dockerfile"),
+        ]
     )
 
 

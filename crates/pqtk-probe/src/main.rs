@@ -165,6 +165,9 @@ enum Syntax {
     MinTls,
     /// The classical groups in the list, by canonical name. Empty when there is none.
     Classical,
+    /// The signature algorithms that the server offers to a backend. Empty for
+    /// a server that needs no list.
+    BackendSigalgs,
 }
 
 fn usage(message: impl std::fmt::Display) -> ExitCode {
@@ -510,6 +513,7 @@ fn run() -> ExitCode {
                 Syntax::Classical => unreachable!("the arm above takes every other case"),
                 Syntax::CiphersTls13 => profiles.server_ciphers(&name, server, "1.3"),
                 Syntax::CiphersTls12 => profiles.server_ciphers(&name, server, "1.2"),
+                Syntax::BackendSigalgs => profiles.server_backend_sigalgs(&name, server),
             };
             match rendered {
                 Ok(list) => {

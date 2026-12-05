@@ -338,6 +338,24 @@ SLH-DSA sizes (FIPS 205, table 2): the public key has 32, 48, or 64 bytes. A sig
 **The form of the ML-DSA private key file (T).** OpenSSL 3.5.9 writes the seed and the expanded key by default. nginx reads that form and the seed-only form. Caddy refuses the default form ("ML-DSA private keys with both seed and expanded key …") and the expanded-only form, and Envoy refuses both also (`PRIVATE_KEY_WAS_NOT_SEED`). Both read the seed-only form: `openssl pkey -in key.pem -provparam ml-dsa.output_formats=seed-only -out key-seed.pem`.
 A server does not verify its own chain, so a Go or BoringSSL server can send a chain under an SLH-DSA root. A Go or BoringSSL client cannot verify it.
 
+**Clients with a PQ chain (T, 2026-12-05 UTC; `tests/e2e/test_pki_clients.py` and `test_pki_hop.py`; server `pqtk-nginx` with OpenSSL 3.5.9; default client settings).** The data is `pki-matrix.toml`.
+
+| Client | ML-DSA chain | Chain under an SLH-DSA root |
+|---|---|---|
+| curl 8.14.1, Python 3.14.10, and Node.js 24.23.0, each with OpenSSL 3.5.9 | pass | pass |
+| nginx 1.31.10 and HAProxy 3.3.19 as a client (the backend hop) | pass | pass |
+| Caddy 2.11.9 (Go 1.27.3) as a client | pass | fail |
+| Envoy 1.39.6 as a client, with the signature algorithm list of IMG-R39 | pass | fail |
+| Envoy 1.39.6 as a client, default settings | fail: it offers no ML-DSA signature algorithm | fail |
+| `pqtk-probe` (rustls 0.23.47) | pass | fail (UG-13) |
+| Go 1.27.4 `net/http` | fail (UG-14) | fail |
+| Java 25.0.5 `HttpClient`, JDK provider | fail | fail |
+| Java 25.0.5 with Bouncy Castle JSSE 1.87 | fail: it offers no ML-DSA signature algorithm | fail |
+
+- A Python client (3.13 and later) refuses a CA certificate with no key usage extension. The reference CA must set `keyUsage` on each CA certificate.
+- Go 1.27.4: the OpenSSL server answers "no suitable signature algorithm". With a TLS 1.3 minimum, the client's `signature_algorithms` list has the three ML-DSA algorithms and its `signature_algorithms_cert` list has none (T: a handshake trace). Caddy, built with Go 1.27.3, sends ML-DSA in both lists and passes. The cause of the difference is not known.
+- Not tested: a Java client with the signature schemes set by hand; a browser.
+
 **Consequence:** an SLH-DSA root rests on hash functions only, but a client must verify the root's signature on the next certificate. Go, rustls, BoringSSL, and AWS-LC clients cannot do that today. Caddy and Traefik (Go) and Envoy (BoringSSL) are in that group.
 
 ### 4.7 FIPS modules (2026-12-04)

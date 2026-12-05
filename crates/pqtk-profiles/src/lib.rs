@@ -89,6 +89,10 @@ pub struct Server {
     /// supports every group and uses the canonical spelling.
     #[serde(default)]
     pub groups: Option<BTreeMap<String, String>>,
+    /// The signature algorithms that the server offers to a backend, by its own
+    /// names (IMG-R39). Empty: the server needs no list.
+    #[serde(default)]
+    pub backend_signature_algorithms: Vec<String>,
 }
 
 impl Server {
@@ -569,6 +573,18 @@ impl Profiles {
         Ok(names.join(":"))
     }
 
+    /// The signature algorithms that a server offers to a backend, in its own
+    /// spelling, with `:` between them (IMG-R39). Empty for a server that
+    /// needs no list. The profile must be one that the server can apply.
+    pub fn server_backend_sigalgs(
+        &self,
+        profile: &str,
+        server: &str,
+    ) -> Result<String, ProfileError> {
+        let data = self.check_server(profile, server)?;
+        Ok(data.backend_signature_algorithms.join(":"))
+    }
+
     /// The profile names in the file.
     pub fn profile_names(&self) -> Vec<&str> {
         self.profiles.keys().map(String::as_str).collect()
@@ -842,6 +858,24 @@ mod tests {
         assert!(p.profile("compat").unwrap().aes128_waiver);
         assert!(p.profile("pq-required").unwrap().aes128_waiver);
         assert!(!p.profile("cnsa").unwrap().aes128_waiver);
+    }
+
+    #[test]
+    fn envoy_offers_ml_dsa_and_no_sha1_to_a_backend() {
+        let p = Profiles::embedded().unwrap();
+        let list = p.server_backend_sigalgs("pq-required", "envoy").unwrap();
+        let names: Vec<&str> = list.split(':').collect();
+        // The ML-DSA algorithms come first, and ML-DSA-65 is the first of them.
+        assert_eq!(&names[..3], ["mldsa65", "mldsa87", "mldsa44"]);
+        assert!(names.contains(&"ecdsa_secp384r1_sha384"));
+        assert!(names.iter().all(|n| !n.contains("sha1")));
+        assert!(names.iter().all(|n| !n.contains("md5")));
+        // The other servers offer ML-DSA with no setting: they have no list.
+        for server in ["nginx", "haproxy", "caddy"] {
+            assert_eq!(p.server_backend_sigalgs("pq-required", server).unwrap(), "");
+        }
+        // A profile that the server cannot apply is refused here also.
+        assert!(p.server_backend_sigalgs("cnsa", "envoy").is_err());
     }
 
     #[test]

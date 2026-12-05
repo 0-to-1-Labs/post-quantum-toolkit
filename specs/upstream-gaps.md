@@ -115,3 +115,26 @@ Search the upstream tracker for a duplicate before you report. That search is no
 - **Next step:** read the rustls and aws-lc-rs issue lists for SLH-DSA first. The work starts in AWS-LC (the algorithm), then aws-lc-rs, then webpki. Ask upstream for the plan; send no patch that holds cryptography.
 - **Size:** large, and not in this project.
 
+## UG-14 Go `net/http`: the default client fails against a server with an ML-DSA certificate chain
+
+- **Project:** golang/go (`crypto/tls`). **Status:** found; cause not known; not reported. **Blocks:** a Go client in a fleet with an ML-DSA private PKI (PKI-R2).
+- **Evidence (T, 2026-12-05):** Go 1.27.4, `net/http` with default settings and the root in `RootCAs`. Against `pqtk-nginx` and `openssl s_server` (OpenSSL 3.5.9) with an ML-DSA-87 root, an ML-DSA-65 issuing CA, and an ML-DSA-65 leaf, the server logs "no suitable signature algorithm" and the client reports "remote error: tls: handshake failure". The classical control chain passes.
+  With `MinVersion: tls.VersionTLS13`, a trace shows `signature_algorithms` with `mldsa44`, `mldsa65`, and `mldsa87`, and `signature_algorithms_cert` with no ML-DSA algorithm and with two SHA-1 algorithms.
+  Caddy 2.11.9 (Go 1.27.3) as a client sends ML-DSA in both lists and completes the same handshake.
+- **Next step:** read `crypto/tls` at tag `go1.27.4` (the two default lists) and the Go issue list. Find what Caddy sets. Then report, with the trace, if no issue exists.
+- **Size:** not known.
+
+## UG-15 Envoy: the default client offer has no ML-DSA signature algorithm
+
+- **Project:** envoyproxy/envoy. **Status:** found; the image has a workaround; not reported. **Blocks:** nothing (IMG-R39).
+- **Evidence (T, 2026-12-05):** Envoy 1.39.6 as a TLS client (an upstream cluster). Its default `signature_algorithms` offer is classical only and holds `rsa_pkcs1_sha1`. An OpenSSL 3.5.9 server with an ML-DSA certificate answers "no suitable signature algorithm". With `signature_algorithms: [mldsa65, mldsa87, mldsa44, …]` in `tls_params`, the handshake completes. The names `ML-DSA-65` and `slhdsa_sha2_256s` are refused at config load.
+- **Next step:** read the Envoy docs and issues for the default list. Propose ML-DSA in the default, or a documentation line for `signature_algorithms`.
+- **Size:** small.
+
+## UG-16 Java (JDK 25 and Bouncy Castle JSSE 1.87): no ML-DSA signature algorithm in the default client offer
+
+- **Project:** OpenJDK and Bouncy Castle. **Status:** found; not reported. **Blocks:** a Java client in a fleet with an ML-DSA private PKI (PKI-R2).
+- **Evidence (T, 2026-12-05):** JDK 25.0.5 `HttpClient` with the JDK provider, and the same client with the BC and BCJSSE providers 1.87. Each one fails against a server with an ML-DSA chain with a handshake failure alert. The trace of the Bouncy Castle client shows no ML-DSA entry in `signature_algorithms`. Both pass with the classical control chain.
+- **Next step:** read the JDK release notes and the BCJSSE documentation for the property that sets the signature schemes. Test a client with that setting before a report.
+- **Size:** not known.
+

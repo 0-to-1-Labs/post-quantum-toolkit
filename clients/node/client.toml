@@ -1,0 +1,7 @@
+name = "Node.js https"
+base = "NODE_IMAGE"
+
+[expect]
+classical = "pass"
+mldsa = "pass"
+slhdsa-root = "pass"

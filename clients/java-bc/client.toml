@@ -1,0 +1,10 @@
+name = "Java HttpClient (Bouncy Castle JSSE)"
+base = "TEMURIN_IMAGE"
+
+# Tested 2026-12-05 with Bouncy Castle 1.87 and default settings. The client offers no
+# ML-DSA signature algorithm, so the server refuses each PQ chain. Not tested: a client
+# that sets the signature schemes of BCJSSE by hand.
+[expect]
+classical = "pass"
+mldsa = "fail"
+slhdsa-root = "fail"

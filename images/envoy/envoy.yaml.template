@@ -126,6 +126,8 @@ static_resources:
               tls_minimum_protocol_version: TLSv1_3
               tls_maximum_protocol_version: TLSv1_3
               ecdh_curves: [${PQTK_BACKEND_GROUPS_COMMA}]
+              # Envoy offers no ML-DSA signature algorithm to a backend by default (IMG-R39).
+              signature_algorithms: [${PQTK_BACKEND_SIGALGS_COMMA}]
 @begin bverify
             validation_context:
               trusted_ca: { filename: ${PQTK_BACKEND_CA} }

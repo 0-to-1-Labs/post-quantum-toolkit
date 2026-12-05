@@ -152,6 +152,7 @@ Read these before you rely on the image.
 
 Limits of `pqtk-caddy`:
 
+- **Caddy cannot verify a backend certificate chain under an SLH-DSA root.** With `PQTK_BACKEND_TLS=verify`, Caddy verifies a backend with an ML-DSA chain. It refuses a chain whose root signs with SLH-DSA, because Go has no SLH-DSA verification. `pqtk-nginx` and `pqtk-haproxy` verify both.
 - **An ML-DSA private key must have the seed-only form.** Caddy serves an ML-DSA certificate (tested with Caddy 2.11.9 and Go 1.27.3). It refuses the key file that OpenSSL writes by default, and the container stops with Caddy's message. Convert the key once: `openssl pkey -in key.pem -provparam ml-dsa.output_formats=seed-only -out key-seed.pem`.
 - **Caddy cannot log the negotiated group.** Each access log line has `"tls_group": null`. Caddy 2.11.9 has no log field and no placeholder for it (upstream gap UG-1). To see the group of a connection, use `pqtk-probe` from the client side.
 - **Caddy accepts `TLS_AES_128_GCM_SHA256` in TLS 1.3, and no setting changes that.** Go `crypto/tls` fixes the TLS 1.3 cipher suites. A default OpenSSL client gets AES-128 from this image. The image applies the profile's cipher list in TLS 1.2 only. For the full cipher policy, use `pqtk-nginx` or `pqtk-haproxy`.

@@ -61,9 +61,12 @@ A fact that fails here goes to the user before the next task, as in Phase 1.
 | P1.2 | Done. `Harness.make_pki` makes the three chains; `tests/e2e/test_pki_chains.py`. |
 | P1.3 | Done. The probe reports `cert_chain` and `cert_chain_signature_class`; 13 tests. |
 | P1.4 | Done. 28 tests in `tests/e2e/test_pki_images.py`. Each image serves both PQ chains under each of its profiles. `pki-matrix.toml` holds the 12 server entries. **Gate: reported to the user.** |
-| P1.5 to P1.9 | Not started. |
+| P1.5 | Done. 13 tests in `tests/e2e/test_pki_hop.py`. nginx and HAProxy verify both PQ chains as a client. Caddy and Envoy verify the ML-DSA chain and not the SLH-DSA root. Envoy needed a signature algorithm list on the hop: IMG-R39, new. |
+| P1.6 | Done. Six client directories under `clients/` and the probe as the rustls client; 22 tests in `tests/e2e/test_pki_clients.py`. **Gate: reported to the user.** |
+| P1.7 to P1.9 | Not started. |
 
 Facts 1, 2, 3, and 9 of section 3 are answered: yes, yes, yes, and yes (Caddy and Envoy need the seed-only key form).
+Facts 4 and 5 are answered in `specs/00-context.md` section 4.6, "Clients with a PQ chain". New upstream gaps: UG-14 (Go), UG-15 (Envoy), UG-16 (Java).
 
 ## 5. What Part 1 does not do
 

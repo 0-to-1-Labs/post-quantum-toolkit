@@ -29,6 +29,22 @@ Servers:
 | `pqtk-haproxy` | HAProxy 3.3.19-0cd243e | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
 | `pqtk-nginx` | 1.31.10 | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
 
+Clients:
+
+| Name | Version | TLS library | Classical chain (control) | ML-DSA chain | SLH-DSA root | Tested | Note |
+|---|---|---|---|---|---|---|---|
+| `Go net/http` | Go net/http go1.27.4 | crypto/tls go1.27.4 | pass | fail | fail | 2026-12-05 | remote error: tls: handshake failure |
+| `Java HttpClient (Bouncy Castle JSSE)` | Java HttpClient 25.0.5.1+2-LTS | Bouncy Castle JSSE 1.87 | pass | fail | fail | 2026-12-05 | javax.net.ssl.SSLException: org.bouncycastle.tls.TlsFatalAlertReceived: handshake_failure(40) |
+| `Java HttpClient (JDK provider)` | Java HttpClient 25.0.5.1+2-LTS | JSSE (the JDK provider) | pass | fail | fail | 2026-12-05 | javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure |
+| `Node.js https` | Node.js https v24.23.0 | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
+| `Python ssl` | Python urllib 3.14.10 | OpenSSL 3.5.9 29 Sep 2026 | pass | pass | pass | 2026-12-05 |  |
+| `curl (OpenSSL)` | curl 8.14.1 | OpenSSL/3.5.9 | pass | pass | pass | 2026-12-05 |  |
+| `pqtk-caddy (backend hop)` | Caddy 2.11.9 | Go 1.27.3 crypto/tls | pass | pass | fail | 2026-12-05 | x509: certificate signed by unknown authority |
+| `pqtk-envoy (backend hop)` | Envoy 1.39.6 | BoringSSL | pass | pass | fail | 2026-12-05 | upstream connect error or disconnect/reset before headers |
+| `pqtk-haproxy (backend hop)` | HAProxy 3.3.19-0cd243e | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
+| `pqtk-nginx (backend hop)` | 1.31.10 | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
+| `pqtk-probe (rustls)` | pqtk-probe 0.1.0 | rustls with aws-lc-rs | pass | pass | fail | 2026-12-05 | the TLS handshake failed: invalid peer certificate: UnsupportedSignatureAlgorithmContext |
+
 <!-- pki-matrix:end -->
 
 A server does not check its own chain. So a server row for "SLH-DSA root" says nothing about a client of the same software: Go, rustls, BoringSSL, and AWS-LC clients cannot verify a chain under an SLH-DSA root today.

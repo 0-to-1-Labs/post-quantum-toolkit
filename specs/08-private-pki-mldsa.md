@@ -112,7 +112,7 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 ## Requirements
 
 - **PKI-R1** `pqtk-probe` reports the signature algorithm of each certificate in the chain and its class.
-- **PKI-R2** A published table lists which servers and clients accept ML-DSA certificate chains, with versions and test dates.
+- **PKI-R2** A published table lists which servers and clients accept ML-DSA certificate chains, with versions and test dates. (Part 1, 2026-12-05: `pki-matrix.toml` holds 45 results for four servers and eleven clients; the table is in `docs/private-pki.md`.)
 - **PKI-R3** A scripted setup creates the two-level hierarchy with the OpenSSL backend.
 - **PKI-R4** Leaf certificates default to a lifetime of 7 days or less, with automated renewal.
 - **PKI-R5** The spec 01 images serve an ML-DSA certificate where the proxy and library support it. (Tested 2026-12-05: each of the four images serves an ML-DSA leaf with its chain, under each of its profiles. Caddy and Envoy need the seed-only form of the private key; the docs give the command.)
@@ -149,6 +149,7 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 ## Open questions
 
 1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener?
+9. Go 1.27.4 and Java 25 clients fail with an ML-DSA chain in the first tests (UG-14, UG-16). So an ML-DSA-only server refuses common service clients today, and the dual-chain transition of Part 3 is needed for a real fleet. Does Part 2 start before these two causes are known?
 8. Should the reference CA scripts (Part 2) write each ML-DSA leaf key in the seed-only form? It is the one form that all four proxies read (T). The seed-only form is also the smallest file.
 2. Answered on 2026-12-04: rustls 0.23.44 and later with aws-lc-rs verifies ML-DSA (P; T for 0.23.47). Go verifies ML-DSA from 1.27 (P: the release notes); Go 1.26 does not. So Caddy and Traefik need a build with Go 1.27. Not tested by this project for Go.
 6. Answered on 2026-12-04 (T, a manual test) and moved into Design: an OpenSSL 3.5.9 client verifies a chain with an SLH-DSA root in a TLS 1.3 handshake. Part 1 puts the test into the suite, with nginx and HAProxy as the server.

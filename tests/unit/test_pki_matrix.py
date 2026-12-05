@@ -65,7 +65,7 @@ def test_a_missing_file_is_an_empty_matrix(tmp_path: Path) -> None:
 
 def test_the_matrix_in_the_repository_parses() -> None:
     for item in pki_matrix.load():
-        assert item.chain in ("classical", "mldsa", "slhdsa-root")
+        assert item.chain in pki_matrix.CHAIN_TITLES
 
 
 def test_the_table_in_the_docs_equals_the_matrix_file() -> None:

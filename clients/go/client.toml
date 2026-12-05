@@ -10,3 +10,8 @@ base = "GOLANG_IMAGE"
 classical = "pass"
 mldsa = "fail"
 slhdsa-root = "fail"
+
+# The reference CA in the cross-signed form (pki/pqtk-ca.sh; SLH-DSA-SHA2-128s root and
+# ML-DSA-87 root). The client trusts both roots. Tested 2026-12-05.
+[expect_reference_ca]
+cross-signed = "fail"

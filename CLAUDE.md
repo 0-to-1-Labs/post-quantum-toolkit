@@ -46,6 +46,7 @@ specs/                 Specs. One file per solution.
 crates/                Rust workspace (probe, monitor, gate).
 python/                Python packages (generator, harness, checker).
 images/                Container build files, one directory per proxy.
+pki/                   The reference CA script (spec 08).
 ansible/               Roles and Molecule tests.
 charts/                Helm charts.
 docs/                  User guides.

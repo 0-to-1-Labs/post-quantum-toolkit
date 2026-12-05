@@ -1,6 +1,6 @@
 # 08 — Private PKI with ML-DSA
 
-Prefix: `PKI`. Language: Python, Rust (probe additions). Phase: first after Phase 1 (user decision, 2026-12-04; `specs/README.md`, "Order of the remaining work"). Depends on: specs 01, 11.
+Prefix: `PKI`. Language: POSIX shell (the reference CA script), Python (tests), Rust (probe additions). Phase: first after Phase 1 (user decision, 2026-12-04; `specs/README.md`, "Order of the remaining work"). Depends on: specs 01, 11.
 
 ## Problem
 
@@ -84,14 +84,42 @@ A documented, scripted setup with a two-level hierarchy:
   A second cost: the issuing CA certificate carries the root's signature, and the server sends it in each full handshake: 32,010 bytes with `SLH-DSA-SHA2-256s`, against 6,849 bytes with an ML-DSA-87 root (T).
   **The form of the option (user decision, 2026-12-05): a cross-signed issuing CA.** One issuing CA key has a certificate from the SLH-DSA root and a certificate from the ML-DSA root. The server sends the leaf, then the CA certificate of the SLH-DSA root, then the CA certificate of the ML-DSA root. Each client trusts the root that it can verify.
   Tested on one nginx listener (T, 2026-12-05; `tests/e2e/test_pki_dual.py`): an OpenSSL client that trusts the SLH-DSA root passes, and a rustls client that trusts the ML-DSA root passes. The limit: an OpenSSL client that trusts the ML-DSA root only fails, because OpenSSL takes the first CA certificate of the list. So the order of the CA certificates is part of the design, and the docs state it.
-  **The default parameter set of the option (user decision, 2026-12-05): `SLH-DSA-SHA2-128s`.** Reason: an `SLH-DSA-SHA2-256s` root gives a certificate message of 37,624 bytes, and Bouncy Castle refuses a message over 32,768 bytes (T). With `SLH-DSA-SHA2-128s`, the issuing CA certificate has 10,085 bytes (T, `docs/pki-sizes.md`). `SLH-DSA-SHA2-128s` is security category 1 (FIPS 205); the docs say so, and they name `SLH-DSA-SHA2-256s` as a setting with the Java limit. Not tested yet: the client matrix with a `SLH-DSA-SHA2-128s` root. Part 2 tests it before it documents the option.
+  **The default parameter set of the option (user decision, 2026-12-05): `SLH-DSA-SHA2-128s`.** Reason: an `SLH-DSA-SHA2-256s` root gives a certificate message of 37,624 bytes, and Bouncy Castle refuses a message over 32,768 bytes (T). With `SLH-DSA-SHA2-128s`, the issuing CA certificate has 10,085 bytes (T, `docs/pki-sizes.md`). `SLH-DSA-SHA2-128s` is security category 1 (FIPS 205); the docs say so, and they name `SLH-DSA-SHA2-256s` as a setting with the Java limit. Tested with that root (T, 2026-12-05; `tests/e2e/test_pki_ca.py`, `tests/e2e/test_pki_clients.py`): each of the four images serves the cross-signed chain. With both roots trusted, curl, Python, and Node.js (OpenSSL 3.5.9) and the probe (rustls) pass. Go 1.27.4 and Java with default settings fail against nginx, as with every ML-DSA chain (UG-14, UG-16).
+  **A limit found in Part 2:** a Java client with Bouncy Castle 1.87 and the signature schemes property passes with the ML-DSA root only (6 of 6 new CAs). With both roots it passed with 1 of 6 CAs; the result is fixed for one CA. The failure text: "Signature algorithm 'SLH-DSA-SHA2-128S' not permitted with given parameters and issuer public key". The cause is not checked (inference: the client takes one of the two CA certificates, and it cannot use the one from the SLH-DSA root). So the docs rule is: give a client the root that it can verify, and give both roots to OpenSSL clients only.
 - **Issuing CA:** online, ML-DSA-65 by default, short-lived leaf certificates.
 - **Leaf key form (user decision, 2026-12-05):** the scripts write each ML-DSA leaf key in the seed-only form by default (`openssl pkey -provparam ml-dsa.output_formats=seed-only`). It is the one form that all four proxies read (T): Caddy and Envoy refuse the default form of OpenSSL. An option writes the default form of OpenSSL, for other software.
 
-Three backends behind one interface:
-1. OpenSSL 3.5 command line, for learning and for small teams.
-2. step-ca or another open source CA, if it supports ML-DSA.
-3. AWS Private CA through Terraform, for teams that prefer a managed CA.
+Three backends:
+1. OpenSSL 3.5 command line, for learning and for small teams. **This is the first backend; the plan is `plans/pki-part-2.md` (2026-12-05).**
+2. step-ca or another open source CA, if it supports ML-DSA. Not started: step-ca has no release with ML-DSA (P, 2026-12-04).
+3. AWS Private CA through Terraform, for teams that prefer a managed CA. Not started: the test needs an AWS account.
+
+#### The OpenSSL backend: `pki/pqtk-ca.sh`
+
+One POSIX shell script. Reason for shell: the root machine is offline, and a shell script needs `openssl` only.
+Each key, request, certificate, and CRL comes from an `openssl` command (`genpkey`, `req`, `ca`). `openssl ca` signs and makes a CRL with an ML-DSA key and with an SLH-DSA key, and OpenSSL writes both key types with a passphrase (T, 2026-12-05, OpenSSL 3.5.9).
+
+```
+pqtk-ca.sh init-root       --dir DIR [--algorithm ML-DSA-87] [--days 3650] [--name TEXT] (--passfile FILE | --no-passphrase)
+pqtk-ca.sh init-issuing    --dir DIR [--algorithm ML-DSA-65] [--name TEXT]
+pqtk-ca.sh sign-issuing    --dir ROOT_DIR --csr FILE --out FILE [--days 365] [--passfile FILE]
+pqtk-ca.sh install-issuing --dir DIR --cert FILE --root FILE [--cert FILE --root FILE]
+pqtk-ca.sh issue           --dir DIR --dns NAME [--dns NAME]... --out DIR [--days 7] [--algorithm ML-DSA-65] [--key-form seed-only|openssl]
+pqtk-ca.sh revoke          --dir DIR --cert FILE [--passfile FILE]
+pqtk-ca.sh crl             --dir DIR --out FILE [--days 7] [--passfile FILE]
+```
+
+| Rule | Detail |
+|---|---|
+| Algorithms | A leaf and an issuing CA: `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`. A root: those, and `SLH-DSA-SHA2-128s`, `SLH-DSA-SHA2-192s`, `SLH-DSA-SHA2-256s`. The script makes no classical key. |
+| `--profile cnsa` | On `init-root`, `init-issuing`, and `issue`: ML-DSA-87, and any other `--algorithm` is refused (PKI-R12). |
+| The flow | `init-root` runs on the offline machine. `init-issuing` runs on the online machine and writes `ca.csr`. Only the request goes to the root machine; `sign-issuing` writes the certificate; only certificates come back. `install-issuing` verifies each certificate against its root and against the key of the directory. |
+| The cross-signed form | A second `init-root` with an SLH-DSA algorithm, a second `sign-issuing`, and `install-issuing` with two `--cert` and `--root` pairs. The script puts the certificate with the SLH-DSA signature first (PKI-R13). |
+| Files of a CA directory | `ca.key` (mode 0400), `ca.crt`, `ca.cnf`, `db/` (the `openssl ca` database). The issuing directory has also `ca.csr`, `chain.crt` (the CA certificates in the order that a server sends), and `roots.crt`. |
+| Files of `issue` | `tls.key` (mode 0400), `tls.crt` (the leaf, then `chain.crt`), `roots.crt`. A leaf has the DNS names, `CA:FALSE`, the key usage `digitalSignature`, and the extended key usages `serverAuth` and `clientAuth`. |
+| The root passphrase | `init-root` needs `--passfile` or `--no-passphrase`. With a passphrase, OpenSSL encrypts the key file (PKCS #8, AES-256). The issuing CA key has no passphrase: it signs with no person present. The docs state that limit. |
+| Lifetimes | Root 3,650 days, issuing CA 365 days, leaf 7 days, CRL 7 days. Each is a setting. A leaf lifetime over 7 days gives a `limit:` line. |
+| Fail closed | The script stops with a non-zero exit and one reason line when: `openssl` is older than 3.5 or is not OpenSSL; an algorithm is not in the list; a target exists already; a DNS name has a character outside letters, digits, `.`, `-`, and a leading `*.`; a certificate does not verify at `install-issuing`. |
 
 ### Part 3: Dual-chain transition
 
@@ -128,8 +156,8 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 
 - **PKI-R1** `pqtk-probe` reports the signature algorithm of each certificate in the chain and its class.
 - **PKI-R2** A published table lists which servers and clients accept ML-DSA certificate chains, with versions and test dates. (Part 1, 2026-12-05: `pki-matrix.toml` holds 45 results for four servers and eleven clients; the table is in `docs/private-pki.md`.)
-- **PKI-R3** A scripted setup creates the two-level hierarchy with the OpenSSL backend.
-- **PKI-R4** Leaf certificates default to a lifetime of 7 days or less, with automated renewal.
+- **PKI-R3** A scripted setup creates the two-level hierarchy with the OpenSSL backend. (Part 2, 2026-12-05: `pki/pqtk-ca.sh`; each of the four images serves its certificates.)
+- **PKI-R4** Leaf certificates default to a lifetime of 7 days or less, with automated renewal. (Part 2, 2026-12-05: the default is 7 days, and a renewal with a reload is tested. The script has no scheduler; the docs name the step. Automation is open.)
 - **PKI-R5** The spec 01 images serve an ML-DSA certificate where the proxy and library support it. (Tested 2026-12-05: each of the four images serves an ML-DSA leaf with its chain, under each of its profiles. Caddy and Envoy need the seed-only form of the private key; the docs give the command.)
 - **PKI-R6** The spec 01 images serve a classical and an ML-DSA certificate on one listener where the proxy supports it.
 - **PKI-R7** The docs give a cutover plan with a rollback step at each stage.
@@ -144,6 +172,11 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 - **PKI-R16** (New 2026-12-04.) The compatibility table is the data file `pki-matrix.toml`. A test writes each entry from a real handshake, with the version and the date. A unit test fails when the table in the docs differs from the file.
 - **PKI-R17** (New 2026-12-05.) The scripted setup writes each ML-DSA leaf key in the seed-only form by default. An option writes the default form of OpenSSL. A test loads a key of the default setting into each of the four images.
 - **PKI-R18** (New 2026-12-05.) The docs of the dual chain give, for each proxy, the config form and the chain that a client with both kinds of signature algorithm gets, from real handshakes. The HAProxy form uses two `default-crt` entries.
+- **PKI-R19** (New 2026-12-05.) `pki/pqtk-ca.sh` stops with a non-zero exit and a reason when `openssl` is older than 3.5, when an algorithm is not in its list, when a target file or directory exists already, and when a DNS name has a character that is not permitted.
+- **PKI-R20** (New 2026-12-05.) `init-root` stops when it gets no `--passfile` and no `--no-passphrase`. With a passphrase, the root key file is encrypted.
+- **PKI-R21** (New 2026-12-05.) The root signs a request file only. No command of the script reads the root key and the issuing CA key together.
+- **PKI-R22** (New 2026-12-05.) Each private key file of the script has the mode 0400. No output of the script holds private key text.
+- **PKI-R23** (New 2026-12-05.) `install-issuing` verifies each certificate against its root, and checks that its public key is the key of the directory. It installs nothing when a check fails.
 
 ## Security requirements
 
@@ -169,10 +202,10 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 9. Go 1.28 is not released. When it is, test a Go 1.28 client against nginx and HAProxy with an ML-DSA-only chain (UG-14). The result decides when the classical certificate of the dual chain can go.
 2. Answered on 2026-12-04: rustls 0.23.44 and later with aws-lc-rs verifies ML-DSA (P; T for 0.23.47). Go verifies ML-DSA from 1.27 (P: the release notes); Go 1.26 does not. So Caddy and Traefik need a build with Go 1.27. Not tested by this project for Go.
 6. Answered on 2026-12-04 (T, a manual test) and moved into Design: an OpenSSL 3.5.9 client verifies a chain with an SLH-DSA root in a TLS 1.3 handshake. Part 1 puts the test into the suite, with nginx and HAProxy as the server.
-7. Which proxies and clients accept a cross-signed issuing CA (an ML-DSA root and an SLH-DSA root)? Answered in part on 2026-12-05 (Design, Part 2): nginx serves it; an OpenSSL client and a rustls client pass, each with its root. Open: HAProxy, Caddy, and Envoy as the server; Go and Java as the client.
 3. Does ML-DSA chain size (about 2,420 bytes per ML-DSA-44 signature) cause handshake failures in real networks?
 4. Should the project wait for composite certificate standards before it recommends a dual approach?
 5. What do SPIFFE and SPIRE support for ML-DSA?
+13. Why does a Bouncy Castle 1.87 client with both roots of the cross-signed form fail with most CAs (Design, Part 2)? Read the BCJSSE path code, or ask upstream. It decides whether one trust file can serve a mixed fleet.
 
 ## Facts to verify
 

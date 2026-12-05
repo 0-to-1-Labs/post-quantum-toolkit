@@ -24,7 +24,7 @@ from typing import Any, Self
 from pqtk_harness import names
 from pqtk_harness.openssl import SClientResult, parse_s_client
 from pqtk_harness.schema import validate_access_log, validate_probe_result
-from pqtk_harness.versions import pinned
+from pqtk_harness.versions import REPO_ROOT, pinned
 
 CERT_DIR = "/certs"
 # Server cipher lists for the tests: AES-256-GCM and ChaCha20-Poly1305 only.
@@ -35,6 +35,8 @@ STRICT_CIPHERS = (
 )
 # Every proxy image runs as this uid. The key file belongs to it.
 SERVER_UID = 101
+CA_PASSFILE = "pass.txt"
+"""The passphrase file of the reference CA tests, in the volume. Each run makes it."""
 
 _MAKE_CERT = (
     "set -eu; umask 077; "
@@ -511,6 +513,73 @@ class Harness:
             "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}",
             self.toolbox_image, "sh", "-c", script,
         )  # fmt: skip
+
+    def toolbox(self, script: str, *, check: bool = True) -> subprocess.CompletedProcess[str]:
+        """Run a shell script in the toolbox image, in the certificate volume."""
+        return docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}", "-w", CERT_DIR,
+            self.toolbox_image, "sh", "-c", script,
+            check=check,
+        )  # fmt: skip
+
+    def ca(
+        self, *args: str, image: str | None = None, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the reference CA script ``pki/pqtk-ca.sh`` (specs/08, Part 2).
+
+        The working directory is the certificate volume, so a relative ``--dir`` is a
+        directory in the volume. ``image`` is another image with ``openssl``.
+        """
+        return docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}", "-w", CERT_DIR,
+            "-v", f"{REPO_ROOT / 'pki'}:/pki:ro",
+            image or self.toolbox_image, "sh", "/pki/pqtk-ca.sh", *args,
+            check=check,
+        )  # fmt: skip
+
+    def reference_ca(self, name: str, *, slh: str | None = None, cnsa: bool = False) -> str:
+        """Make a root and an issuing CA with the documented flow of ``pki/pqtk-ca.sh``.
+
+        Return the issuing directory. ``slh`` is the algorithm of a second, SLH-DSA
+        root (the cross-signed form). Files in the volume: ``<name>-root.crt`` (the
+        ML-DSA root), and with ``slh``: ``<name>-slh-root.crt`` and
+        ``<name>-both-root.crt``.
+        """
+        profile = ["--profile", "cnsa"] if cnsa else []
+        passfile = CA_PASSFILE
+        self.toolbox(f"[ -f {passfile} ] || echo 'a test passphrase, made per run' > {passfile}")
+        self.ca("init-root", "--dir", f"{name}-rootdir", "--passfile", passfile, *profile)
+        self.ca("init-issuing", "--dir", f"{name}-ca", *profile)
+        self.ca(
+            "sign-issuing", "--dir", f"{name}-rootdir", "--csr", f"{name}-ca/ca.csr",
+            "--out", f"{name}-ca-ml.crt", "--passfile", passfile,
+        )  # fmt: skip
+        install = ["--cert", f"{name}-ca-ml.crt", "--root", f"{name}-rootdir/ca.crt"]
+        self.toolbox(f"cp {name}-rootdir/ca.crt {name}-root.crt")
+        if slh:
+            self.ca("init-root", "--dir", f"{name}-slhdir", "--algorithm", slh,
+                    "--passfile", passfile)  # fmt: skip
+            self.ca(
+                "sign-issuing", "--dir", f"{name}-slhdir", "--csr", f"{name}-ca/ca.csr",
+                "--out", f"{name}-ca-slh.crt", "--passfile", passfile,
+            )  # fmt: skip
+            install += ["--cert", f"{name}-ca-slh.crt", "--root", f"{name}-slhdir/ca.crt"]
+            self.toolbox(f"cp {name}-slhdir/ca.crt {name}-slh-root.crt")
+        self.ca("install-issuing", "--dir", f"{name}-ca", *install)
+        if slh:
+            self.toolbox(f"cp {name}-ca/roots.crt {name}-both-root.crt")
+        return f"{name}-ca"
+
+    def reference_leaf(self, issuing: str, host: str, *more: str) -> dict[str, str]:
+        """Issue a leaf for ``host`` into ``<host>-tls``. Return the proxy settings for it."""
+        self.ca("issue", "--dir", issuing, "--dns", host, "--out", f"{host}-tls", *more)
+        # The deploy step of the docs: the server user must be able to read the files.
+        self.toolbox(f"chown -R {SERVER_UID}:{SERVER_UID} {host}-tls")
+        return {
+            "PQTK_BACKEND": "backend:80",
+            "PQTK_CERT": f"{CERT_DIR}/{host}-tls/tls.crt",
+            "PQTK_KEY": f"{CERT_DIR}/{host}-tls/tls.key",
+        }
 
     def openssl_verify(self, name: str, root: str | None = None) -> bool:
         """``openssl verify`` for the leaf of ``make_pki``. ``root`` names another chain's root."""

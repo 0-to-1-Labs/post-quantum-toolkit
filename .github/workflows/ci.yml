@@ -40,7 +40,7 @@ jobs:
       - name: mypy
         run: uv run mypy
       - name: shellcheck
-        run: shellcheck -x images/*/entrypoint.sh images/_shared/pqtk-lib.sh images/nginx/acme/acme.sh tools/*.sh tools/release/*.sh clients/*/*.sh
+        run: shellcheck -x images/*/entrypoint.sh images/_shared/pqtk-lib.sh images/nginx/acme/acme.sh tools/*.sh tools/release/*.sh clients/*/*.sh pki/*.sh
       - name: hadolint
         run: >
           docker run --rm -i

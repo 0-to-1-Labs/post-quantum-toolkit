@@ -21,6 +21,7 @@ CHAIN_TITLES = {
     "classical": "Classical chain (control)",
     "mldsa": "ML-DSA chain",
     "slhdsa-root": "SLH-DSA root",
+    "cross-signed": "Cross-signed, both roots",
 }
 WRITE_ENV = "PQTK_WRITE_PKI_MATRIX"
 """Set to 1 and the PKI tests write their results into the matrix file."""
@@ -29,7 +30,10 @@ HEADER = """\
 # A test writes this file: PQTK_WRITE_PKI_MATRIX=1 uv run pytest tests/e2e/test_pki_images.py
 # One entry is one real TLS 1.3 handshake. Do not edit an entry by hand.
 # chain: classical (the control), mldsa (ML-DSA-87 root, ML-DSA-65 issuing CA and leaf),
-#        slhdsa-root (SLH-DSA-SHA2-256s root, ML-DSA-65 issuing CA and leaf).
+#        slhdsa-root (SLH-DSA-SHA2-256s root, ML-DSA-65 issuing CA and leaf),
+#        cross-signed (the reference CA of pki/pqtk-ca.sh: one ML-DSA-65 issuing CA with a
+#        certificate from an SLH-DSA-SHA2-128s root and one from an ML-DSA-87 root; the
+#        client trusts both roots).
 # A server entry: the server sent that chain, and an `openssl s_client` that trusts
 # the root only completed the handshake. A client entry: the client did, against pqtk-nginx.
 """

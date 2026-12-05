@@ -2,7 +2,10 @@
 # A test writes this file: PQTK_WRITE_PKI_MATRIX=1 uv run pytest tests/e2e/test_pki_images.py
 # One entry is one real TLS 1.3 handshake. Do not edit an entry by hand.
 # chain: classical (the control), mldsa (ML-DSA-87 root, ML-DSA-65 issuing CA and leaf),
-#        slhdsa-root (SLH-DSA-SHA2-256s root, ML-DSA-65 issuing CA and leaf).
+#        slhdsa-root (SLH-DSA-SHA2-256s root, ML-DSA-65 issuing CA and leaf),
+#        cross-signed (the reference CA of pki/pqtk-ca.sh: one ML-DSA-65 issuing CA with a
+#        certificate from an SLH-DSA-SHA2-128s root and one from an ML-DSA-87 root; the
+#        client trusts both roots).
 # A server entry: the server sent that chain, and an `openssl s_client` that trusts
 # the root only completed the handshake. A client entry: the client did, against pqtk-nginx.
 
@@ -14,6 +17,16 @@ tls_lib = "crypto/tls go1.27.4"
 chain = "classical"
 result = "pass"
 error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "Go net/http"
+version = "Go net/http go1.27.4"
+tls_lib = "crypto/tls go1.27.4"
+chain = "cross-signed"
+result = "fail"
+error = "remote error: tls: handshake failure"
 tested = 2026-12-05
 
 [[entry]]
@@ -44,6 +57,16 @@ tls_lib = "Bouncy Castle JSSE 1.87"
 chain = "classical"
 result = "pass"
 error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "Java HttpClient (Bouncy Castle JSSE)"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+chain = "cross-signed"
+result = "fail"
+error = "javax.net.ssl.SSLException: org.bouncycastle.tls.TlsFatalAlertReceived: handshake_failure(40)"
 tested = 2026-12-05
 
 [[entry]]
@@ -75,6 +98,17 @@ chain = "classical"
 result = "pass"
 error = ""
 tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "Java HttpClient (Bouncy Castle JSSE, signature schemes set)"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87, signature schemes set"
+chain = "cross-signed"
+result = "pass"
+error = ""
+tested = 2026-12-05
+note = "Cross-signed: with the ML-DSA root only. With both roots the result changes from CA to CA."
 
 [[entry]]
 role = "client"
@@ -111,6 +145,16 @@ role = "client"
 name = "Java HttpClient (JDK provider)"
 version = "Java HttpClient 25.0.5.1+2-LTS"
 tls_lib = "JSSE (the JDK provider)"
+chain = "cross-signed"
+result = "fail"
+error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "Java HttpClient (JDK provider)"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
 chain = "mldsa"
 result = "fail"
 error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
@@ -141,6 +185,16 @@ role = "client"
 name = "Node.js https"
 version = "Node.js https v24.23.0"
 tls_lib = "OpenSSL 3.5.9"
+chain = "cross-signed"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "Node.js https"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
 chain = "mldsa"
 result = "pass"
 error = ""
@@ -171,6 +225,16 @@ role = "client"
 name = "Python ssl"
 version = "Python urllib 3.14.10"
 tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+chain = "cross-signed"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "Python ssl"
+version = "Python urllib 3.14.10"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
 chain = "mldsa"
 result = "pass"
 error = ""
@@ -192,6 +256,16 @@ name = "curl (OpenSSL)"
 version = "curl 8.14.1"
 tls_lib = "OpenSSL/3.5.9"
 chain = "classical"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "curl (OpenSSL)"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+chain = "cross-signed"
 result = "pass"
 error = ""
 tested = 2026-12-05
@@ -351,6 +425,16 @@ role = "client"
 name = "pqtk-probe (rustls)"
 version = "pqtk-probe 0.1.0"
 tls_lib = "rustls with aws-lc-rs"
+chain = "cross-signed"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "pqtk-probe (rustls)"
+version = "pqtk-probe 0.1.0"
+tls_lib = "rustls with aws-lc-rs"
 chain = "mldsa"
 result = "pass"
 error = ""
@@ -381,6 +465,16 @@ role = "server"
 name = "pqtk-caddy"
 version = "Caddy 2.11.9"
 tls_lib = "Go 1.27.3 crypto/tls"
+chain = "cross-signed"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-caddy"
+version = "Caddy 2.11.9"
+tls_lib = "Go 1.27.3 crypto/tls"
 chain = "mldsa"
 result = "pass"
 error = ""
@@ -413,6 +507,16 @@ role = "server"
 name = "pqtk-envoy"
 version = "Envoy 1.39.6"
 tls_lib = "BoringSSL"
+chain = "cross-signed"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-envoy"
+version = "Envoy 1.39.6"
+tls_lib = "BoringSSL"
 chain = "mldsa"
 result = "pass"
 error = ""
@@ -445,6 +549,16 @@ role = "server"
 name = "pqtk-haproxy"
 version = "HAProxy 3.3.19-0cd243e"
 tls_lib = "OpenSSL 3.5.9"
+chain = "cross-signed"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-haproxy"
+version = "HAProxy 3.3.19-0cd243e"
+tls_lib = "OpenSSL 3.5.9"
 chain = "mldsa"
 result = "pass"
 error = ""
@@ -466,6 +580,16 @@ name = "pqtk-nginx"
 version = "1.31.10"
 tls_lib = "OpenSSL 3.5.9"
 chain = "classical"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-nginx"
+version = "1.31.10"
+tls_lib = "OpenSSL 3.5.9"
+chain = "cross-signed"
 result = "pass"
 error = ""
 tested = 2026-12-05

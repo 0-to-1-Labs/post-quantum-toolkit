@@ -8,43 +8,41 @@ Internal mTLS can move to ML-DSA certificates now.
 
 This part of the toolkit is a reference private PKI that issues ML-DSA certificates. It is built from software that exists; the toolkit has no CA implementation of its own.
 
-<!-- TODO: this page follows specs/08-private-pki-mldsa.md, whose scope depends on the Part 1 compatibility result. Confirm each section against the final implementation. -->
-
 ## First: what accepts an ML-DSA certificate?
 
 An ML-DSA certificate helps only if your servers and clients accept it. The project publishes a compatibility table: which servers, clients, and languages complete a handshake with an ML-DSA certificate chain, with versions and test dates.
 
 Each result below is one real TLS 1.3 handshake from the test suite. The data file is `pki-matrix.toml` in the repository root.
 A server row means: the server sent that chain, and an `openssl s_client` that trusts only the root completed the handshake.
-The chains: a classical control chain (ECDSA P-384); an ML-DSA chain (ML-DSA-87 root, ML-DSA-65 issuing CA and leaf); and the same chain under an SLH-DSA root.
+The chains: a classical control chain (ECDSA P-384); an ML-DSA chain (ML-DSA-87 root, ML-DSA-65 issuing CA and leaf); the same chain under an `SLH-DSA-SHA2-256s` root; and the cross-signed form of the reference CA, where the client trusts both roots (see "Option: an SLH-DSA root").
 
 <!-- pki-matrix:start (made from pki-matrix.toml; do not edit) -->
 
 Servers:
 
-| Name | Version | TLS library | Classical chain (control) | ML-DSA chain | SLH-DSA root | Tested | Note |
-|---|---|---|---|---|---|---|---|
-| `pqtk-caddy` | Caddy 2.11.9 | Go 1.27.3 crypto/tls | pass | pass | pass | 2026-12-05 | Needs the seed-only form of the ML-DSA private key. |
-| `pqtk-envoy` | Envoy 1.39.6 | BoringSSL | pass | pass | pass | 2026-12-05 | Needs the seed-only form of the ML-DSA private key. |
-| `pqtk-haproxy` | HAProxy 3.3.19-0cd243e | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
-| `pqtk-nginx` | 1.31.10 | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
+| Name | Version | TLS library | Classical chain (control) | ML-DSA chain | SLH-DSA root | Cross-signed, both roots | Tested | Note |
+|---|---|---|---|---|---|---|---|---|
+| `pqtk-caddy` | Caddy 2.11.9 | Go 1.27.3 crypto/tls | pass | pass | pass | pass | 2026-12-05 | Needs the seed-only form of the ML-DSA private key. |
+| `pqtk-envoy` | Envoy 1.39.6 | BoringSSL | pass | pass | pass | pass | 2026-12-05 | Needs the seed-only form of the ML-DSA private key. |
+| `pqtk-haproxy` | HAProxy 3.3.19-0cd243e | OpenSSL 3.5.9 | pass | pass | pass | pass | 2026-12-05 |  |
+| `pqtk-nginx` | 1.31.10 | OpenSSL 3.5.9 | pass | pass | pass | pass | 2026-12-05 |  |
 
 Clients:
 
-| Name | Version | TLS library | Classical chain (control) | ML-DSA chain | SLH-DSA root | Tested | Note |
-|---|---|---|---|---|---|---|---|
-| `Go net/http` | Go net/http go1.27.4 | crypto/tls go1.27.4 | pass | fail | fail | 2026-12-05 | remote error: tls: handshake failure |
-| `Java HttpClient (Bouncy Castle JSSE)` | Java HttpClient 25.0.5.1+2-LTS | Bouncy Castle JSSE 1.87 | pass | fail | fail | 2026-12-05 | javax.net.ssl.SSLException: org.bouncycastle.tls.TlsFatalAlertReceived: handshake_failure(40) |
-| `Java HttpClient (Bouncy Castle JSSE, signature schemes set)` | Java HttpClient 25.0.5.1+2-LTS | Bouncy Castle JSSE 1.87, signature schemes set | pass | pass | fail | 2026-12-05 | javax.net.ssl.SSLException: org.bouncycastle.tls.TlsFatalAlert: internal_error(80); Handshake message length exceeds the maximum: certificate(11), 37624 > 32768 |
-| `Java HttpClient (JDK provider)` | Java HttpClient 25.0.5.1+2-LTS | JSSE (the JDK provider) | pass | fail | fail | 2026-12-05 | javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure |
-| `Node.js https` | Node.js https v24.23.0 | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
-| `Python ssl` | Python urllib 3.14.10 | OpenSSL 3.5.9 29 Sep 2026 | pass | pass | pass | 2026-12-05 |  |
-| `curl (OpenSSL)` | curl 8.14.1 | OpenSSL/3.5.9 | pass | pass | pass | 2026-12-05 |  |
-| `pqtk-caddy (backend hop)` | Caddy 2.11.9 | Go 1.27.3 crypto/tls | pass | pass | fail | 2026-12-05 | x509: certificate signed by unknown authority |
-| `pqtk-envoy (backend hop)` | Envoy 1.39.6 | BoringSSL | pass | pass | fail | 2026-12-05 | upstream connect error or disconnect/reset before headers |
-| `pqtk-haproxy (backend hop)` | HAProxy 3.3.19-0cd243e | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
-| `pqtk-nginx (backend hop)` | 1.31.10 | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
-| `pqtk-probe (rustls)` | pqtk-probe 0.1.0 | rustls with aws-lc-rs | pass | pass | fail | 2026-12-05 | the TLS handshake failed: invalid peer certificate: UnsupportedSignatureAlgorithmContext |
+| Name | Version | TLS library | Classical chain (control) | ML-DSA chain | SLH-DSA root | Cross-signed, both roots | Tested | Note |
+|---|---|---|---|---|---|---|---|---|
+| `Go net/http` | Go net/http go1.27.4 | crypto/tls go1.27.4 | pass | fail | fail | fail | 2026-12-05 | remote error: tls: handshake failure |
+| `Java HttpClient (Bouncy Castle JSSE)` | Java HttpClient 25.0.5.1+2-LTS | Bouncy Castle JSSE 1.87 | pass | fail | fail | fail | 2026-12-05 | javax.net.ssl.SSLException: org.bouncycastle.tls.TlsFatalAlertReceived: handshake_failure(40) |
+| `Java HttpClient (Bouncy Castle JSSE, signature schemes set)` | Java HttpClient 25.0.5.1+2-LTS | Bouncy Castle JSSE 1.87, signature schemes set | pass | pass | fail | pass | 2026-12-05 | Cross-signed: with the ML-DSA root only. With both roots the result changes from CA to CA. javax.net.ssl.SSLException: org.bouncycastle.tls.TlsFatalAlert: internal_error(80); Handshake message length exceeds the maximum: certificate(11), 37624 > 32768 |
+| `Java HttpClient (JDK provider)` | Java HttpClient 25.0.5.1+2-LTS | JSSE (the JDK provider) | pass | fail | fail | fail | 2026-12-05 | javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure |
+| `Node.js https` | Node.js https v24.23.0 | OpenSSL 3.5.9 | pass | pass | pass | pass | 2026-12-05 |  |
+| `Python ssl` | Python urllib 3.14.10 | OpenSSL 3.5.9 29 Sep 2026 | pass | pass | pass | pass | 2026-12-05 |  |
+| `curl (OpenSSL)` | curl 8.14.1 | OpenSSL/3.5.9 | pass | pass | pass | pass | 2026-12-05 |  |
+| `pqtk-caddy (backend hop)` | Caddy 2.11.9 | Go 1.27.3 crypto/tls | pass | pass | fail | not tested | 2026-12-05 | x509: certificate signed by unknown authority |
+| `pqtk-envoy (backend hop)` | Envoy 1.39.6 | BoringSSL | pass | pass | fail | not tested | 2026-12-05 | upstream connect error or disconnect/reset before headers |
+| `pqtk-haproxy (backend hop)` | HAProxy 3.3.19-0cd243e | OpenSSL 3.5.9 | pass | pass | pass | not tested | 2026-12-05 |  |
+| `pqtk-nginx (backend hop)` | 1.31.10 | OpenSSL 3.5.9 | pass | pass | pass | not tested | 2026-12-05 |  |
+| `pqtk-probe (rustls)` | pqtk-probe 0.1.0 | rustls with aws-lc-rs | pass | pass | fail | pass | 2026-12-05 | the TLS handshake failed: invalid peer certificate: UnsupportedSignatureAlgorithmContext |
 
 <!-- pki-matrix:end -->
 
@@ -79,36 +77,148 @@ flowchart TD
     issuing --> leaf2["Leaf certificate<br/>7 days or less"]
 ```
 
-- **Root CA:** offline, ML-DSA-87 by default. Its private key never exists on a networked machine. The docs describe the key ceremony.
-- **Issuing CA:** online. It issues short-lived leaf certificates, with automated renewal.
-- **Revocation:** short lifetimes first. A CRL or OCSP where you need one.
+- **Root CA:** offline, ML-DSA-87 by default. Its private key never exists on a networked machine.
+- **Issuing CA:** online, ML-DSA-65 by default. It issues short-lived leaf certificates.
+- **Revocation:** short lifetimes first. A CRL where you need one.
 
-The parameter sets are settings. A `cnsa` option uses ML-DSA-87 at every level.
+The parameter sets are settings. `--profile cnsa` uses ML-DSA-87 at every level.
+
+### The script: `pki/pqtk-ca.sh`
+
+One shell script makes the hierarchy. It needs OpenSSL 3.5 or later and nothing else, so it runs on a machine with no network.
+The script writes no cryptography: each key, request, certificate, and CRL comes from an `openssl` command.
+It is a reference. Production use needs key protection that fits your organization.
+
+The script replaces no file, makes no classical key, and stops with a reason when something is wrong.
+
+#### 1. Make the root, on the offline machine
+
+Put a long passphrase into a file that only you can read. Then:
+
+```
+pki/pqtk-ca.sh init-root --dir root --passfile root-pass.txt
+```
+
+OpenSSL encrypts the root key file with the passphrase. `--no-passphrase` is possible, as an explicit choice.
+
+#### 2. Make the issuing CA key, on the online machine
+
+```
+pki/pqtk-ca.sh init-issuing --dir issuing
+```
+
+This writes the key and one request file, `issuing/ca.csr`. The key stays on this machine.
+
+#### 3. Sign the request, on the offline machine
+
+Take `ca.csr` to the root machine. Only this file goes there.
+
+```
+pki/pqtk-ca.sh sign-issuing --dir root --csr ca.csr --out issuing-ca.crt --passfile root-pass.txt
+```
+
+#### 4. Install the certificate, on the online machine
+
+Take `issuing-ca.crt` and the root certificate `root/ca.crt` back (here with the name `root-ca.crt`). Only certificates come back.
+
+```
+pki/pqtk-ca.sh install-issuing --dir issuing --cert issuing-ca.crt --root root-ca.crt
+```
+
+The script verifies the certificate against the root and against the key of the directory. It installs nothing when a check fails.
+
+#### 5. Issue a certificate
+
+```
+pki/pqtk-ca.sh issue --dir issuing --dns api.internal.example --out api-tls
+```
+
+| File in `api-tls` | Use |
+|---|---|
+| `tls.key` | The private key, mode 0400. Give it to the server user only. |
+| `tls.crt` | The leaf certificate, then the CA certificates that a server sends. |
+| `roots.crt` | What a client trusts. |
+
+For a proxy image, set `PQTK_CERT` to `tls.crt` and `PQTK_KEY` to `tls.key`. The user with uid 101 must be able to read both.
+Each of the four images serves such a certificate (tested): the self-test passes, and a client that trusts the root only connects.
+
+- **The lifetime is 7 days by default.** `--days` changes it; above 7 days the script prints a `limit` line.
+- **The key file has the seed-only form by default.** It is the one form that nginx, HAProxy, Caddy, and Envoy all read. `--key-form openssl` writes the default form of OpenSSL, for other software.
+- **Repeat `--dns` for more names.** A name can start with `*.`.
+
+#### 6. Renew
+
+A renewal is `issue` again, into a new directory. Put the new files in place of the old ones, and send `SIGHUP` to the proxy container. The image runs its self-test again after the reload (tested with `pqtk-nginx`).
+The script has no timer. Run it from the scheduler that you have, at about half of the lifetime.
+
+#### 7. Revoke
+
+```
+pki/pqtk-ca.sh revoke --dir issuing --cert api-tls/leaf.crt
+pki/pqtk-ca.sh crl --dir issuing --out issuing.crl
+```
+
+A CRL is valid for 7 days by default. A client rejects the certificate only if it reads the CRL. Check that for each of your clients. So the short lifetime is the first answer, and the CRL is the second.
+The root can revoke the issuing CA in the same way, with `--dir root --passfile root-pass.txt`.
+
+#### The root key ceremony
+
+The root key signs a few times in its life. Treat each use as a ceremony:
+
+1. Use a machine that has no network, and that never gets one. Check the `openssl version` on it: 3.5 or later.
+2. Have two people present. One types; one reads each command and its output.
+3. Run `init-root`. Write down the SHA-256 fingerprint of `root/ca.crt` (`openssl x509 -in root/ca.crt -noout -fingerprint -sha256`).
+4. Carry the request in, and the certificates out, on a medium that you trust. Compare the fingerprint of the root certificate on the online machine with your note.
+5. Store the root directory and the passphrase in two different places. A copy of both in one place is a root key with no passphrase.
+6. Keep a log: who, when, which request, which serial number.
+
+What the script does not do, and you must decide:
+
+- **The issuing CA key has no passphrase.** It signs with no person present. Every reader of `issuing/ca.key` can issue certificates for your names. Protect that file and that machine.
+- **No hardware security module.** A module keeps a key out of every file. The script has no setting for one.
+- **No backup.** The script makes no copy of a key.
 
 ### Option: an SLH-DSA root
 
-The scripted setup can create the root with SLH-DSA in place of ML-DSA. The option is off by default.
+You can add a second root with SLH-DSA. The option is off by default.
 
 - **The reason:** SLH-DSA needs hash functions only. ML-DSA rests on a lattice problem, so an SLH-DSA root does not depend on that assumption.
-  A root signs seldom, so the large signature (29,792 bytes for `SLH-DSA-SHA2-256s`) and the slow signing cost little.
-- **The limit:** every client must verify the SLH-DSA signature of the root on the issuing CA certificate.
-  Go, rustls, BoringSSL, and AWS-LC clients cannot verify it today. Caddy and Traefik (Go) and Envoy (BoringSSL) are in that group.
-  OpenSSL 3.5 has the algorithm, but the project has not tested chain verification in a TLS handshake.
-- **So it is an option, not the default.** It is for a fleet of OpenSSL-based clients, and only after a handshake test proves it there.
+- **The limit:** Go, rustls, BoringSSL, and AWS-LC clients cannot verify an SLH-DSA signature today.
 
-<!-- TODO: add the handshake result for a chain with an SLH-DSA root when the compatibility table exists (PKI-R14). Add the cross-signed issuing CA (an ML-DSA root and an SLH-DSA root) when Part 1 of specs/08-private-pki-mldsa.md has tested it. -->
+So the script uses a cross-signed issuing CA: one issuing CA key gets a certificate from the SLH-DSA root and a certificate from the ML-DSA root. Each client trusts the root that it can verify.
+
+```
+pki/pqtk-ca.sh init-root --dir slh-root --algorithm SLH-DSA-SHA2-128s --passfile slh-pass.txt
+pki/pqtk-ca.sh sign-issuing --dir slh-root --csr ca.csr --out issuing-ca-slh.crt --passfile slh-pass.txt
+pki/pqtk-ca.sh install-issuing --dir issuing \
+  --cert issuing-ca.crt --root root-ca.crt \
+  --cert issuing-ca-slh.crt --root slh-root-ca.crt
+```
+
+A server then sends three certificates: the leaf, the CA certificate from the SLH-DSA root, and the CA certificate from the ML-DSA root. The script sets that order. Each of the four images serves this chain (tested).
+
+Which root a client trusts (tested 2026-12-05; the column "Cross-signed, both roots" of the table):
+
+| Client | Give it | Result |
+|---|---|---|
+| OpenSSL 3.5 (curl, Python, Node.js) | `roots.crt` (both roots), or the SLH-DSA root | Pass. It verifies the path to the SLH-DSA root. |
+| OpenSSL 3.5 | The ML-DSA root only | **Fail.** OpenSSL takes the first CA certificate of the list, and finds no trusted root for it. |
+| rustls (`pqtk-probe`) | `roots.crt`, or the ML-DSA root | Pass. It verifies the path to the ML-DSA root. |
+| Java with Bouncy Castle 1.87 | The ML-DSA root only | Pass, with the signature schemes property. With both roots the result changed from one CA to the next: 1 pass with 6 CAs. Do not give this client both roots. |
+| Go 1.27.4, Java with default settings | — | Fail against nginx, as with every ML-DSA chain (see above). |
+
+- **The parameter set:** `SLH-DSA-SHA2-128s` is the default of this option. It is security category 1, the lowest of FIPS 205. The reason for the default is size: its signature has 7,856 bytes.
+  `SLH-DSA-SHA2-192s` and `SLH-DSA-SHA2-256s` are settings. With `SLH-DSA-SHA2-256s` the certificate message has more than 32,768 bytes, and a Bouncy Castle client refuses it.
+- **The cost:** the server sends about 17 KB of CA certificates in each full handshake, in place of about 7 KB (see [Certificate chain sizes](pki-sizes.md)).
+- **An OpenSSL client with the ML-DSA root only does not work.** Plan the trust files before you add the second root to a fleet that runs.
 
 ### Backends
 
-| Backend | For |
+| Backend | State |
 |---|---|
-| OpenSSL 3.5 command line | Learning, and small teams. A scripted setup creates the hierarchy. |
-| An open source CA | A team that runs its own CA service. |
-| AWS Private CA, through a Terraform module | A team that prefers a managed CA. |
-
-<!-- TODO: name the open source CA when its ML-DSA support is released (step-ca: merged and not released on 2026-12-04; specs/00-context.md section 4.6). -->
-
-The OpenSSL backend is a reference. Production use needs key protection that fits your organization.
+| OpenSSL 3.5 command line: `pki/pqtk-ca.sh` | Ready. For learning, and for small teams. |
+| An open source CA | Not started. step-ca has ML-DSA in its source and in no release (2026-12-04). |
+| AWS Private CA, through a Terraform module | Not started. |
 
 ## Move from a classical PKI
 

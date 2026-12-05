@@ -9,6 +9,7 @@ With PQTK_WRITE_PKI_MATRIX=1 the results go into `pki-matrix.toml` as client row
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import os
 import re
@@ -109,31 +110,30 @@ def test_each_client_directory_has_its_three_parts() -> None:
         assert set(data["expect"]) == set(PKI_CHAINS), client  # type: ignore[call-overload]
 
 
-@pytest.mark.parametrize("cell", CELLS, ids=lambda cell: f"{cell[0]}:{cell[1]}")
-def test_each_client_against_each_certificate_chain(
+def run_client(
     harness: Harness,
-    servers: dict[str, Container],
-    client_image: Callable[[str], str],
-    results: list[Entry],
-    cell: tuple[str, str],
-) -> None:
-    client, chain = cell
-    data = definition(client)
-    host = f"cli-{chain}"
+    server: Container,
+    image: str,
+    client: str,
+    chain: str,
+    host: str,
+    ca_file: str,
+) -> tuple[Entry, str]:
+    """Run one client against one server. Return the matrix entry and the client output."""
     request_id = f"c-{client}-{chain}-{uuid.uuid4().hex[:8]}"
     run = subprocess.run(
         ["docker", "run", "--rm", "--network", harness.network,
          "-v", f"{harness.cert_volume}:{CERT_DIR}:ro",
          "-e", f"PQTK_URL=https://{host}:{PORT}",
-         "-e", f"PQTK_CA_FILE={CERT_DIR}/{host}-root.crt",
+         "-e", f"PQTK_CA_FILE={CERT_DIR}/{ca_file}",
          "-e", f"PQTK_REQUEST_ID={request_id}",
-         client_image(client)],
+         image],
         capture_output=True, text=True, timeout=120, check=False,
     )  # fmt: skip
     output = run.stdout + run.stderr
     line = LINE.search(output)
     assert line, output
-    passed = reached(servers[chain], f"/{request_id}")
+    passed = reached(server, f"/{request_id}")
     # The cross-check: the client's own report agrees with the server log.
     assert (run.returncode == 0) == passed, output
     error = ""
@@ -143,22 +143,104 @@ def test_each_client_against_each_certificate_chain(
         # Keep the stable part: no request address, and no repeated cause.
         text = re.sub(r'Get "[^"]+": ', "", found["text"]).split(" / cause:")[0]
         error = text[:300]
+    entry = Entry(
+        role="client",
+        name=str(definition(client)["name"]),
+        version=line["client"],
+        tls_lib=line["tls"],
+        chain=chain,
+        result="pass" if passed else "fail",
+        error=error,
+        tested=today(),
+    )
+    return entry, output
+
+
+@pytest.mark.parametrize("cell", CELLS, ids=lambda cell: f"{cell[0]}:{cell[1]}")
+def test_each_client_against_each_certificate_chain(
+    harness: Harness,
+    servers: dict[str, Container],
+    client_image: Callable[[str], str],
+    results: list[Entry],
+    cell: tuple[str, str],
+) -> None:
+    client, chain = cell
+    host = f"cli-{chain}"
+    entry, output = run_client(
+        harness, servers[chain], client_image(client), client, chain, host, f"{host}-root.crt"
+    )
+    results.append(entry)
+    expected = definition(client)["expect"][chain]  # type: ignore[index]
+    assert entry.result == expected, (
+        f"{client} with the chain {chain}: {entry.result}, and client.toml "
+        f"says {expected}. If the client changed, update client.toml and the docs.\n{output}"
+    )
+
+
+CROSS = "cross-signed"
+CROSS_HOST = "cli-cross"
+ML_ONLY_NOTE = (
+    "Cross-signed: with the ML-DSA root only. With both roots the result changes from CA to CA."
+)
+
+
+@pytest.fixture(scope="module")
+def cross_server(
+    harness: Harness, backend: Container, build_image: Callable[[ImageSpec], str]
+) -> Container:
+    """`pqtk-nginx` with a certificate of the reference CA in the cross-signed form
+    (spec 08, Part 2; PKI-R13): an SLH-DSA-SHA2-128s root and an ML-DSA-87 root."""
+    issuing = harness.reference_ca(CROSS_HOST, slh="SLH-DSA-SHA2-128s")
+    env = harness.reference_leaf(issuing, CROSS_HOST) | {"PQTK_SERVICE": CROSS_HOST}
+    return harness.start_proxy(build_image(NGINX), CROSS_HOST, env)
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_each_client_against_the_cross_signed_reference_ca(
+    harness: Harness,
+    cross_server: Container,
+    client_image: Callable[[str], str],
+    results: list[Entry],
+    client: str,
+) -> None:
+    """PKI-R13 and PKI-R14. The client trusts both roots: the file `roots.crt` of the
+    script. A client with `trust = "ml-dsa-root"` in its file trusts that root only."""
+    expect = definition(client)["expect_reference_ca"]
+    ml_only = expect.get("trust") == "ml-dsa-root"  # type: ignore[attr-defined]
+    entry, output = run_client(
+        harness, cross_server, client_image(client), client, CROSS, CROSS_HOST,
+        f"{CROSS_HOST}-root.crt" if ml_only else f"{CROSS_HOST}-both-root.crt",
+    )  # fmt: skip
+    if ml_only:
+        entry = dataclasses.replace(entry, note=ML_ONLY_NOTE)
+    results.append(entry)
+    expected = expect[CROSS]  # type: ignore[index]
+    assert entry.result == expected, (
+        f"{client} with the cross-signed chain: {entry.result}, and client.toml "
+        f"says {expected}. If the client changed, update client.toml and the docs.\n{output}"
+    )
+
+
+def test_the_probe_against_the_cross_signed_reference_ca(
+    harness: Harness, cross_server: Container, results: list[Entry]
+) -> None:
+    """The rustls client builds the path to the ML-DSA root when it trusts both roots."""
+    result = harness.probe(
+        "tls", f"{CROSS_HOST}:{PORT}", "--json", "--verify-cert",
+        "--ca-file", f"{CERT_DIR}/{CROSS_HOST}-both-root.crt", certs=True,
+    ).json  # fmt: skip
+    assert result["ok"] is True, result
     results.append(
         Entry(
             role="client",
-            name=str(data["name"]),
-            version=line["client"],
-            tls_lib=line["tls"],
-            chain=chain,
-            result="pass" if passed else "fail",
-            error=error,
+            name="pqtk-probe (rustls)",
+            version=harness.probe("--version").stdout.strip(),
+            tls_lib="rustls with aws-lc-rs",
+            chain=CROSS,
+            result="pass",
+            error="",
             tested=today(),
         )
-    )
-    expected = data["expect"][chain]  # type: ignore[index]
-    assert ("pass" if passed else "fail") == expected, (
-        f"{client} with the chain {chain}: {'pass' if passed else 'fail'}, and client.toml "
-        f"says {expected}. If the client changed, update client.toml and the docs.\n{output}"
     )
 
 

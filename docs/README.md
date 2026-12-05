@@ -58,6 +58,7 @@ flowchart TD
 - [Support matrix](support-matrix.html): each server, its tested versions, and the group list per profile. Made from the data; open it in a browser.
 - [Certificates and the `weak` limit](certificates.md): what certificate strength means.
 - [Handshake rate](handshake-rate.md): a measurement of the cost of a hybrid handshake.
+- [Certificate chain sizes](pki-sizes.md): a measurement of the size of each certificate chain type, classical and PQ.
 - [Full config examples](examples/): a complete file for Envoy and for Traefik.
 - [Limits and security notes](limits.md): what the toolkit does not do.
 - [Questions and problems](faq.md).

@@ -63,10 +63,13 @@ A fact that fails here goes to the user before the next task, as in Phase 1.
 | P1.4 | Done. 28 tests in `tests/e2e/test_pki_images.py`. Each image serves both PQ chains under each of its profiles. `pki-matrix.toml` holds the 12 server entries. **Gate: reported to the user.** |
 | P1.5 | Done. 13 tests in `tests/e2e/test_pki_hop.py`. nginx and HAProxy verify both PQ chains as a client. Caddy and Envoy verify the ML-DSA chain and not the SLH-DSA root. Envoy needed a signature algorithm list on the hop: IMG-R39, new. |
 | P1.6 | Done. Six client directories under `clients/` and the probe as the rustls client; 22 tests in `tests/e2e/test_pki_clients.py`. **Gate: reported to the user.** |
-| P1.7 to P1.9 | Not started. |
+| P1.7 | Done. 6 tests in `tests/e2e/test_pki_dual.py`. nginx, HAProxy, and Envoy serve a classical and an ML-DSA certificate on one listener. The cross-signed issuing CA works for an OpenSSL client and a rustls client on one listener. Open: HAProxy refuses one kind of classical client (spec 08, open question 11); Caddy is not tested. |
+| P1.8 | Done. `tools/pki_sizes.py` wrote `docs/pki-sizes.md`. |
+| P1.9 | Done. `pki-matrix.toml` has 48 results; `docs/private-pki.md` holds the table and what it means. |
 
 Facts 1, 2, 3, and 9 of section 3 are answered: yes, yes, yes, and yes (Caddy and Envoy need the seed-only key form).
 Facts 4 and 5 are answered in `specs/00-context.md` section 4.6, "Clients with a PQ chain". New upstream gaps: UG-14 (Go), UG-15 (Envoy), UG-16 (Java).
+After the gate (user decision: find the causes first): the Go cause is a documented workaround in Go 1.27.4 that an OpenSSL server does not accept; the Java Bouncy Castle client passes with one system property. Both are in UG-14 and UG-16. A seventh client directory, `java-bc-schemes`, holds the setting.
 
 ## 5. What Part 1 does not do
 

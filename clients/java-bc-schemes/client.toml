@@ -1,0 +1,13 @@
+name = "Java HttpClient (Bouncy Castle JSSE, signature schemes set)"
+base = "TEMURIN_IMAGE"
+
+# Tested 2026-12-05 with Bouncy Castle 1.87 and the system property
+# jdk.tls.client.SignatureSchemes with the ML-DSA schemes. The same property has no
+# effect with the JDK provider of JDK 25.0.5 (not in this directory; a manual test).
+# slhdsa-root: fail. The certificate message has 37,624 bytes with an SLH-DSA-SHA2-256s
+# signature on the issuing CA certificate. Bouncy Castle refuses a handshake message
+# of more than 32,768 bytes by default.
+[expect]
+classical = "pass"
+mldsa = "pass"
+slhdsa-root = "fail"

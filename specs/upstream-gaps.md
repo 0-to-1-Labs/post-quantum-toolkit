@@ -115,13 +115,13 @@ Search the upstream tracker for a duplicate before you report. That search is no
 - **Next step:** read the rustls and aws-lc-rs issue lists for SLH-DSA first. The work starts in AWS-LC (the algorithm), then aws-lc-rs, then webpki. Ask upstream for the plan; send no patch that holds cryptography.
 - **Size:** large, and not in this project.
 
-## UG-14 Go `net/http`: the default client fails against a server with an ML-DSA certificate chain
+## UG-14 Go 1.27.4 and OpenSSL servers: no handshake with an ML-DSA certificate chain
 
-- **Project:** golang/go (`crypto/tls`). **Status:** found; cause not known; not reported. **Blocks:** a Go client in a fleet with an ML-DSA private PKI (PKI-R2).
-- **Evidence (T, 2026-12-05):** Go 1.27.4, `net/http` with default settings and the root in `RootCAs`. Against `pqtk-nginx` and `openssl s_server` (OpenSSL 3.5.9) with an ML-DSA-87 root, an ML-DSA-65 issuing CA, and an ML-DSA-65 leaf, the server logs "no suitable signature algorithm" and the client reports "remote error: tls: handshake failure". The classical control chain passes.
-  With `MinVersion: tls.VersionTLS13`, a trace shows `signature_algorithms` with `mldsa44`, `mldsa65`, and `mldsa87`, and `signature_algorithms_cert` with no ML-DSA algorithm and with two SHA-1 algorithms.
-  Caddy 2.11.9 (Go 1.27.3) as a client sends ML-DSA in both lists and completes the same handshake.
-- **Next step:** read `crypto/tls` at tag `go1.27.4` (the two default lists) and the Go issue list. Find what Caddy sets. Then report, with the trace, if no issue exists.
+- **Projects:** golang/go (`crypto/tls`) and openssl/openssl. **Status:** found; cause known; not reported. **Blocks:** a Go 1.27.4 client against nginx or HAProxy with an ML-DSA private PKI (PKI-R2); the backend hop of a Caddy that is built with Go 1.27.4 or later.
+- **Evidence (P and T, 2026-12-05):** `src/crypto/tls/common.go` at tag `go1.27.4`: "Omit ML-DSA from signature_algorithms_cert in Go 1.27 to work around non-compliant middleboxes. See https://go.dev/issue/82536." The tag `go1.27.3` has no such code. The issue says: "Go 1.28 will drop the extension entirely."
+  Effect: a Go 1.27.4 client with default settings fails against `pqtk-nginx`, `pqtk-haproxy`, and `openssl s_server` (OpenSSL 3.5.9) with an ML-DSA chain. The server logs "no suitable signature algorithm". The same client passes against `pqtk-caddy` and `pqtk-envoy` with the same chain.
+  RFC 8446 section 4.2.3 says that a server that has no chain for the indicated algorithms "SHOULD continue the handshake" with a chain of its choice. OpenSSL stops. Not checked: an OpenSSL setting that changes this.
+- **Next step:** search the OpenSSL issue list for `signature_algorithms_cert` and ML-DSA, and the OpenSSL docs for a setting. Test Go 1.28 when it is released. Report to OpenSSL with the trace if no issue exists. No report to Go: the behavior is a documented decision.
 - **Size:** not known.
 
 ## UG-15 Envoy: the default client offer has no ML-DSA signature algorithm
@@ -131,10 +131,11 @@ Search the upstream tracker for a duplicate before you report. That search is no
 - **Next step:** read the Envoy docs and issues for the default list. Propose ML-DSA in the default, or a documentation line for `signature_algorithms`.
 - **Size:** small.
 
-## UG-16 Java (JDK 25 and Bouncy Castle JSSE 1.87): no ML-DSA signature algorithm in the default client offer
+## UG-16 Java: no ML-DSA signature algorithm in the default client offer
 
-- **Project:** OpenJDK and Bouncy Castle. **Status:** found; not reported. **Blocks:** a Java client in a fleet with an ML-DSA private PKI (PKI-R2).
-- **Evidence (T, 2026-12-05):** JDK 25.0.5 `HttpClient` with the JDK provider, and the same client with the BC and BCJSSE providers 1.87. Each one fails against a server with an ML-DSA chain with a handshake failure alert. The trace of the Bouncy Castle client shows no ML-DSA entry in `signature_algorithms`. Both pass with the classical control chain.
-- **Next step:** read the JDK release notes and the BCJSSE documentation for the property that sets the signature schemes. Test a client with that setting before a report.
-- **Size:** not known.
-
+- **Projects:** OpenJDK and Bouncy Castle. **Status:** found; a setting exists for Bouncy Castle; not reported. **Blocks:** a Java client with default settings in a fleet with an ML-DSA private PKI (PKI-R2).
+- **Evidence (T, 2026-12-05):** JDK 25.0.5 `HttpClient` with the JDK provider, and the same client with the BC and BCJSSE providers 1.87. Each one fails against a server with an ML-DSA chain with a handshake failure alert; the Bouncy Castle client offers no ML-DSA entry in `signature_algorithms`. Both pass with the classical control chain.
+  With `-Djdk.tls.client.SignatureSchemes=mldsa65,mldsa87,mldsa44,…`, the Bouncy Castle client passes against all four images. The same property has no effect with the JDK provider.
+  With a chain under an `SLH-DSA-SHA2-256s` root, the Bouncy Castle client fails for another reason: "Handshake message length exceeds the maximum: certificate(11), 37624 > 32768".
+- **Next step:** read the JDK release notes for ML-DSA in TLS, and the BCJSSE documentation for the handshake message limit. The docs of this project give the property for Bouncy Castle.
+- **Size:** none for this project.

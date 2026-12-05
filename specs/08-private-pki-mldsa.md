@@ -121,7 +121,7 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 - **PKI-R8** The root key ceremony is documented, with the root key offline.
 - **PKI-R9** Revocation is covered: short lifetimes first, CRL or OCSP where needed.
 - **PKI-R10** The Terraform module creates an ML-DSA hierarchy in AWS Private CA.
-- **PKI-R11** The docs record handshake size for each ML-DSA parameter set and the effect on latency.
+- **PKI-R11** The docs record handshake size for each ML-DSA parameter set and the effect on latency. (Part 1, 2026-12-05: `docs/pki-sizes.md` has the sizes and a handshake rate per chain type, from `tools/pki_sizes.py`. The effect on a real network path is not measured.)
 - **PKI-R12** The parameter sets are settings. A `cnsa` option uses ML-DSA-87 at every level.
 - **PKI-R13** The scripted setup can create the root with SLH-DSA in place of ML-DSA. The option is off by default. The docs name the clients that cannot verify such a chain.
 - **PKI-R14** The compatibility table (PKI-R2) has a column for a chain with an SLH-DSA root, from real handshakes.
@@ -148,8 +148,11 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 
 ## Open questions
 
-1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener?
-9. Go 1.27.4 and Java 25 clients fail with an ML-DSA chain in the first tests (UG-14, UG-16). So an ML-DSA-only server refuses common service clients today, and the dual-chain transition of Part 3 is needed for a real fleet. Does Part 2 start before these two causes are known?
+1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener? **Answered in part (T, 2026-12-05; `tests/e2e/test_pki_dual.py`):** nginx 1.31.10, HAProxy 3.3.19, and Envoy 1.39.6 load both and select by the client's signature algorithms. A client with ML-DSA only gets the ML-DSA chain from each one. A client with both kinds gets the ML-DSA chain from nginx and HAProxy, and the ECDSA chain from Envoy. A Go 1.27.4 client connects to nginx and HAProxy again, with the ECDSA chain. Caddy is not tested. See question 11 for HAProxy.
+11. HAProxy with two `crt` entries on one bind line refuses an `openssl s_client` that has classical signature algorithms only (alert 40), while the Go client connects (T). The cause is not known. Part 3 must find the right HAProxy form (a `crt-list`, or another one) before it documents a dual chain for HAProxy.
+12. The cross-signed issuing CA works for two kinds of client on one listener (T): the server sends the leaf, the CA certificate of the SLH-DSA root, and the CA certificate of the ML-DSA root. An OpenSSL client that trusts the SLH-DSA root passes, and a rustls client that trusts the ML-DSA root passes. An OpenSSL client that trusts the ML-DSA root only fails: OpenSSL takes the first CA certificate of the list. Does Part 2 make this the form of the SLH-DSA root option?
+9. Go 1.27.4 clients fail with an ML-DSA chain from an OpenSSL server (nginx, HAProxy), and Java 25 clients fail with default settings (UG-14, UG-16; the causes are known since 2026-12-05). So an ML-DSA-only nginx or HAProxy refuses common service clients today, and the dual-chain transition of Part 3 is needed for a real fleet. Open: does the reference design put Caddy or Envoy in front where Go clients must connect, or wait for Go 1.28?
+10. An SLH-DSA-SHA2-256s root makes a certificate message of 37,624 bytes. Bouncy Castle refuses it at its default limit of 32,768 bytes (T). Should the SLH-DSA root option use `SLH-DSA-SHA2-128s` (a 10 KB issuing CA certificate) by default?
 8. Should the reference CA scripts (Part 2) write each ML-DSA leaf key in the seed-only form? It is the one form that all four proxies read (T). The seed-only form is also the smallest file.
 2. Answered on 2026-12-04: rustls 0.23.44 and later with aws-lc-rs verifies ML-DSA (P; T for 0.23.47). Go verifies ML-DSA from 1.27 (P: the release notes); Go 1.26 does not. So Caddy and Traefik need a build with Go 1.27. Not tested by this project for Go.
 6. Answered on 2026-12-04 (T, a manual test) and moved into Design: an OpenSSL 3.5.9 client verifies a chain with an SLH-DSA root in a TLS 1.3 handshake. Part 1 puts the test into the suite, with nginx and HAProxy as the server.

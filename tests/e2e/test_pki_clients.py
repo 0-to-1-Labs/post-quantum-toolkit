@@ -22,7 +22,7 @@ import pytest
 
 from pqtk_harness import Container, Harness, names, pki_matrix
 from pqtk_harness.harness import CERT_DIR, PKI_CHAINS, docker
-from pqtk_harness.images import NGINX, ImageSpec
+from pqtk_harness.images import CADDY, ENVOY, NGINX, ImageSpec
 from pqtk_harness.pki_matrix import Entry
 from pqtk_harness.versions import REPO_ROOT, pinned
 
@@ -160,6 +160,38 @@ def test_each_client_against_each_certificate_chain(
         f"{client} with the chain {chain}: {'pass' if passed else 'fail'}, and client.toml "
         f"says {expected}. If the client changed, update client.toml and the docs.\n{output}"
     )
+
+
+@pytest.mark.parametrize("server", [CADDY, ENVOY], ids=lambda spec: spec.id)
+def test_the_go_client_passes_with_an_ml_dsa_chain_from_a_server_with_no_openssl(
+    harness: Harness,
+    backend: Container,
+    build_image: Callable[[ImageSpec], str],
+    client_image: Callable[[str], str],
+    server: ImageSpec,
+) -> None:
+    """UG-14: the Go failure is between Go 1.27.4 and an OpenSSL server. Against a Go
+    server and a BoringSSL server the same client completes the handshake."""
+    host = f"cligo-{server.id}"
+    harness.make_pki(host, "mldsa", host)
+    env = {
+        "PQTK_BACKEND": "backend:80",
+        "PQTK_CERT": f"/certs/{host}.crt",
+        "PQTK_KEY": f"/certs/{host}.key",
+    }
+    proxy = harness.start_proxy(build_image(server), host, env)
+    request_id = f"cligo-{uuid.uuid4().hex[:8]}"
+    run = subprocess.run(
+        ["docker", "run", "--rm", "--network", harness.network,
+         "-v", f"{harness.cert_volume}:{CERT_DIR}:ro",
+         "-e", f"PQTK_URL=https://{host}:{PORT}",
+         "-e", f"PQTK_CA_FILE={CERT_DIR}/{host}-root.crt",
+         "-e", f"PQTK_REQUEST_ID={request_id}",
+         client_image("go")],
+        capture_output=True, text=True, timeout=120, check=False,
+    )  # fmt: skip
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert reached(proxy, f"/{request_id}")
 
 
 @pytest.mark.parametrize("chain", list(PKI_CHAINS))

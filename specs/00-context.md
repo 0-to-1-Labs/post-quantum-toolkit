@@ -348,12 +348,16 @@ A server does not verify its own chain, so a Go or BoringSSL server can send a c
 | Envoy 1.39.6 as a client, with the signature algorithm list of IMG-R39 | pass | fail |
 | Envoy 1.39.6 as a client, default settings | fail: it offers no ML-DSA signature algorithm | fail |
 | `pqtk-probe` (rustls 0.23.47) | pass | fail (UG-13) |
-| Go 1.27.4 `net/http` | fail (UG-14) | fail |
+| Go 1.27.4 `net/http`, against an OpenSSL server | fail (UG-14) | fail |
+| Go 1.27.4 `net/http`, against `pqtk-caddy` and `pqtk-envoy` | pass | not tested |
 | Java 25.0.5 `HttpClient`, JDK provider | fail | fail |
-| Java 25.0.5 with Bouncy Castle JSSE 1.87 | fail: it offers no ML-DSA signature algorithm | fail |
+| Java 25.0.5 with Bouncy Castle JSSE 1.87, default settings | fail: it offers no ML-DSA signature algorithm | fail |
+| Java 25.0.5 with Bouncy Castle JSSE 1.87 and `jdk.tls.client.SignatureSchemes` with the ML-DSA schemes | pass | fail: the certificate message has 37,624 bytes, over the Bouncy Castle limit of 32,768 |
 
 - A Python client (3.13 and later) refuses a CA certificate with no key usage extension. The reference CA must set `keyUsage` on each CA certificate.
-- Go 1.27.4: the OpenSSL server answers "no suitable signature algorithm". With a TLS 1.3 minimum, the client's `signature_algorithms` list has the three ML-DSA algorithms and its `signature_algorithms_cert` list has none (T: a handshake trace). Caddy, built with Go 1.27.3, sends ML-DSA in both lists and passes. The cause of the difference is not known.
+- **Go 1.27.4 and OpenSSL servers (cause: P, the Go source at tag `go1.27.4`; T for the effect).** Go 1.27.4 leaves ML-DSA out of the `signature_algorithms_cert` extension on purpose, as a workaround for network devices that reject it (go.dev/issue/82536, merged to the 1.27 branch on 2026-10-29). Its `signature_algorithms` list keeps ML-DSA. An OpenSSL 3.5.9 server (nginx, HAProxy, `s_server`) then finds no chain that it can send and answers "no suitable signature algorithm". A Go server (Caddy) and a BoringSSL server (Envoy) send the ML-DSA chain to the same client, and the handshake completes.
+  Go 1.27.3 sends ML-DSA in that extension. That is why Caddy 2.11.9, built with Go 1.27.3, passes as a client; a Caddy built with Go 1.27.4 will not. The Go issue says that Go 1.28 will drop the extension.
+- **Java.** The system property `jdk.tls.client.SignatureSchemes` with the ML-DSA schemes makes the Bouncy Castle client pass against all four images. The same property has no effect with the JDK provider of JDK 25.0.5 (T, a manual test).
 - Not tested: a Java client with the signature schemes set by hand; a browser.
 
 **Consequence:** an SLH-DSA root rests on hash functions only, but a client must verify the root's signature on the next certificate. Go, rustls, BoringSSL, and AWS-LC clients cannot do that today. Caddy and Traefik (Go) and Envoy (BoringSSL) are in that group.

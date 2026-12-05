@@ -35,6 +35,7 @@ Clients:
 |---|---|---|---|---|---|---|---|
 | `Go net/http` | Go net/http go1.27.4 | crypto/tls go1.27.4 | pass | fail | fail | 2026-12-05 | remote error: tls: handshake failure |
 | `Java HttpClient (Bouncy Castle JSSE)` | Java HttpClient 25.0.5.1+2-LTS | Bouncy Castle JSSE 1.87 | pass | fail | fail | 2026-12-05 | javax.net.ssl.SSLException: org.bouncycastle.tls.TlsFatalAlertReceived: handshake_failure(40) |
+| `Java HttpClient (Bouncy Castle JSSE, signature schemes set)` | Java HttpClient 25.0.5.1+2-LTS | Bouncy Castle JSSE 1.87, signature schemes set | pass | pass | fail | 2026-12-05 | javax.net.ssl.SSLException: org.bouncycastle.tls.TlsFatalAlert: internal_error(80); Handshake message length exceeds the maximum: certificate(11), 37624 > 32768 |
 | `Java HttpClient (JDK provider)` | Java HttpClient 25.0.5.1+2-LTS | JSSE (the JDK provider) | pass | fail | fail | 2026-12-05 | javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure |
 | `Node.js https` | Node.js https v24.23.0 | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
 | `Python ssl` | Python urllib 3.14.10 | OpenSSL 3.5.9 29 Sep 2026 | pass | pass | pass | 2026-12-05 |  |
@@ -54,7 +55,16 @@ Caddy and Envoy read an ML-DSA private key only in the seed-only form. OpenSSL w
 openssl pkey -in key.pem -provparam ml-dsa.output_formats=seed-only -out key-seed.pem
 ```
 
-<!-- TODO: add the client rows when task P1.6 of plans/pki-part-1.md is done. -->
+What the client rows show, with default client settings (tested 2026-12-05):
+
+- **Clients with OpenSSL 3.5 pass with both chains:** curl, Python, Node.js, and nginx and HAProxy on the backend hop.
+- **Go 1.27.4 fails against an OpenSSL server with an ML-DSA chain.** Go 1.27.4 leaves ML-DSA out of one TLS extension on purpose, and an OpenSSL server (nginx, HAProxy) then sends no chain. The same client passes against `pqtk-caddy` and `pqtk-envoy`. Go 1.27.3 does not have this behavior. See `specs/upstream-gaps.md`, UG-14.
+- **Java fails with default settings.** With Bouncy Castle 1.87 and the system property `jdk.tls.client.SignatureSchemes` (the ML-DSA schemes first), the client passes with an ML-DSA chain. The property has no effect with the JDK provider of JDK 25.
+- **A root with SLH-DSA limits the clients more.** Go, rustls, and BoringSSL clients cannot verify it. The Bouncy Castle client refuses the large certificate message.
+- **A Python client refuses a CA certificate with no key usage extension.** Set `keyUsage` on each CA certificate.
+
+So an nginx or HAProxy with an ML-DSA certificate only refuses common service clients today. Until that changes, one listener can serve a classical and an ML-DSA certificate; see "Move from a classical PKI".
+The sizes of each chain type, and what they add to a handshake, are in [Certificate chain sizes](pki-sizes.md).
 
 `pqtk-probe` reports the signature algorithm of each certificate in the chain, and its class. It completes a handshake with an ML-DSA certificate.
 

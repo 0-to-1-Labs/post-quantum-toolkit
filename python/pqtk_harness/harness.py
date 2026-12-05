@@ -470,6 +470,48 @@ class Harness:
             self.toolbox_image, "sh", "-c", script,
         )  # fmt: skip
 
+    def make_cross_signed(self, name: str, dns_name: str) -> None:
+        """Make one issuing CA with two certificates (specs/08, Part 1, fact 7).
+
+        One ML-DSA-65 issuing CA key gets a certificate from an SLH-DSA root and one from
+        an ML-DSA-87 root. Files: ``<name>-slh-root.crt``, ``<name>-ml-root.crt``, and
+        ``<name>.crt``: the leaf, the CA certificate of the SLH-DSA root, then the CA
+        certificate of the ML-DSA root. ``<name>.key`` has the seed-only form.
+        """
+        script = (
+            "set -eu; umask 077; cd /certs; "
+            f"printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n' "
+            f"> {name}.caext; "
+            f"printf 'subjectAltName=DNS:{dns_name}\nbasicConstraints=CA:FALSE\n' > {name}.ext; "
+            "for pair in slh:SLH-DSA-SHA2-256s ml:ML-DSA-87; do "
+            "kind=${pair%%:*}; algorithm=${pair##*:}; "
+            f"openssl req -x509 -newkey $algorithm -nodes -keyout {name}-$kind-root.key "
+            f'-out {name}-$kind-root.crt -days 3 -subj "/CN={names.PREFIX} test root $kind" '
+            "-addext basicConstraints=critical,CA:TRUE "
+            "-addext keyUsage=critical,keyCertSign,cRLSign 2>/dev/null; done; "
+            f"openssl req -new -newkey ML-DSA-65 -nodes -keyout {name}-ca.key -out {name}-ca.csr "
+            f"-subj '/CN={names.PREFIX} test issuing CA' 2>/dev/null; "
+            "for kind in slh ml; do "
+            f"openssl x509 -req -in {name}-ca.csr -CA {name}-$kind-root.crt "
+            f"-CAkey {name}-$kind-root.key -CAcreateserial -days 2 -extfile {name}.caext "
+            f"-out {name}-ca-$kind.crt 2>/dev/null; done; "
+            f"openssl req -new -newkey ML-DSA-65 -nodes -keyout {name}.key -out {name}.csr "
+            f"-subj /CN={dns_name} 2>/dev/null; "
+            f"openssl x509 -req -in {name}.csr -CA {name}-ca-ml.crt -CAkey {name}-ca.key "
+            f"-CAcreateserial -days 2 -extfile {name}.ext -out {name}-leaf.crt 2>/dev/null; "
+            f"cat {name}-leaf.crt {name}-ca-slh.crt {name}-ca-ml.crt > {name}.crt; "
+            f"openssl pkey -in {name}.key -provparam ml-dsa.output_formats=seed-only "
+            f"-out {name}.key.new; mv {name}.key.new {name}.key; "
+            f"rm -f {name}-slh-root.key {name}-ml-root.key {name}-ca.key {name}-ca.csr "
+            f"{name}.csr {name}.caext {name}.ext {name}*.srl; "
+            f"chmod 0444 {name}*.crt; chmod 0400 {name}.key; "
+            f"chown {SERVER_UID}:{SERVER_UID} {name}.key {name}.crt"
+        )
+        docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}",
+            self.toolbox_image, "sh", "-c", script,
+        )  # fmt: skip
+
     def openssl_verify(self, name: str, root: str | None = None) -> bool:
         """``openssl verify`` for the leaf of ``make_pki``. ``root`` names another chain's root."""
         result = docker(
@@ -481,10 +523,21 @@ class Harness:
         return result.returncode == 0
 
     def openssl_verified_client(
-        self, host: str, port: int, root: str, *, groups: str | None = None
+        self,
+        host: str,
+        port: int,
+        root: str,
+        *,
+        groups: str | None = None,
+        sigalgs: str | None = None,
     ) -> SClientResult:
-        """A handshake with ``openssl s_client`` that trusts one root only and stops on an error."""
+        """A handshake with ``openssl s_client`` that trusts one root only and stops on an error.
+
+        ``root`` names the file ``<root>-root.crt`` in the volume. ``sigalgs`` is the
+        signature algorithm list of the client.
+        """
         more = ["-groups", groups] if groups is not None else []
+        more += ["-sigalgs", sigalgs] if sigalgs is not None else []
         result = docker(
             "run", "--rm", "-i", "--network", self.network,
             "-v", f"{self.cert_volume}:{CERT_DIR}:ro", self.toolbox_image,

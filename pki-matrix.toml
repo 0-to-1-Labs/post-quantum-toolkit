@@ -68,6 +68,36 @@ tested = 2026-12-05
 
 [[entry]]
 role = "client"
+name = "Java HttpClient (Bouncy Castle JSSE, signature schemes set)"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87, signature schemes set"
+chain = "classical"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "Java HttpClient (Bouncy Castle JSSE, signature schemes set)"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87, signature schemes set"
+chain = "mldsa"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
+name = "Java HttpClient (Bouncy Castle JSSE, signature schemes set)"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87, signature schemes set"
+chain = "slhdsa-root"
+result = "fail"
+error = "javax.net.ssl.SSLException: org.bouncycastle.tls.TlsFatalAlert: internal_error(80); Handshake message length exceeds the maximum: certificate(11), 37624 > 32768"
+tested = 2026-12-05
+
+[[entry]]
+role = "client"
 name = "Java HttpClient (JDK provider)"
 version = "Java HttpClient 25.0.5.1+2-LTS"
 tls_lib = "JSSE (the JDK provider)"

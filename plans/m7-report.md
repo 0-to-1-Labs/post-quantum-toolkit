@@ -1,6 +1,6 @@
 # M7 report: the FIPS variant
 
-Date: 2026-12-04. Status: built and tested on linux/arm64. Not committed. Not released.
+Date: 2026-12-04. Status: built and tested on linux/arm64 and linux/amd64. Committed as `c2086e9`. Not released.
 
 ## 1. What exists now
 
@@ -43,9 +43,10 @@ Date: 2026-12-04. Status: built and tested on linux/arm64. Not committed. Not re
 
 The complete end-to-end suite on linux/arm64, 2026-12-04: 1,055 passed, 2 failed, 111 skipped. The 2 failures were one test that lists the files an image adds; it did not know the three FIPS files. After the fix, that test file passes (12 passed). The complete suite did not run again after the fix.
 
+CI (2026-12-04): run 47491248773 on commit `d681f89` passed all seven jobs, with the end-to-end suite on linux/amd64 and on linux/arm64. That commit holds M7 and the later changes.
+
 ## 6. Not verified
 
-- linux/amd64. Every M7 test ran on linux/arm64. CI runs both.
 - A release or a rehearsal with a FIPS line.
 - The build time of the module in CI. On this machine the first build takes about 4 minutes.
 - The canary has no real failing proxy: no config makes a proxy with the module accept X25519. A stand-in for the proxy check tests the branch.

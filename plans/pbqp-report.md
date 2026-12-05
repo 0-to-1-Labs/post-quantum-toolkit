@@ -1,7 +1,7 @@
 # Report: the planning assumption of 2026-12-04
 
 Date: 2026-12-04. Source of the task: `specs/pbqp-change-prompt.md`. The assumption is in `specs/00-context.md`, section 1.6.
-Status: specs and code are changed in the working tree. Nothing of this task is committed or pushed.
+Status: done and pushed. Commits `dc6224d` (specs), `4a25ae7` (code), and `e4f6e26` (docs and the skill).
 
 ## 1. User decisions (2026-12-04)
 
@@ -60,7 +60,7 @@ No requirement is removed.
 
 ## 6. Not done
 
-- **`docs/` and `skills/pqtk/`** belong to the other work stream. 19 pages under `docs/`, the root `README.md`, and four skill files still hold old text: the class `interim`, `compat` as the default, or "no PQ protection". This task changed `docs/release.md` only.
+- **`docs/` and `skills/pqtk/`:** done on 2026-12-04 in `e4f6e26`, on the user's request. Open there: guide page 10 has no entries yet for JWT, DNSSEC, and software signing (GDE-R15); each one needs a verified outside source.
 - **The release key** does not exist. Before the first release: who holds it, `pqtk-release.pub` in the repository, and the second site for its fingerprint (spec 01, open question 6).
 - **Immutable releases and immutable tags** are not turned on. They are repository settings.
 - **Specs 07, 08, and 09** have new requirements and no code: those specs are not built yet.
@@ -73,7 +73,7 @@ No requirement is removed.
 - Python unit tests: 203 passed. `ruff`, `mypy --strict`, `shellcheck`, `hadolint`, `actionlint`, and `zizmor` pass.
 - The complete end-to-end and cross-check suites: 1,083 passed, 2 failed, 111 skipped. The 2 failures were one cross-check test that expected the group list of `compat` from a default start. After the fix, that test file and the four largest image test files pass together (764 passed).
 - The complete suite did not run again after the last two changes: the cross-check fix and the startup note.
-- Not run: linux/amd64, and CI. Nothing is pushed.
+- CI: run 47491248773 on commit `d681f89` passed all seven jobs, with the end-to-end suite on linux/amd64 and on linux/arm64. An earlier run failed in `lint`: shellcheck 0.9.0 on the CI runner flagged one line of `tools/release/digests.sh`; `e4f6e26` holds the fix.
 
 ## 8. Review (`crypto-change-review`)
 
@@ -84,4 +84,4 @@ No requirement is removed.
 - **Keys:** pass. `keygen` writes the key with mode 600 and does not replace a key. Test keys are made per run.
 - **Supply chain:** pass. One new pin: `alpine:edge` by digest, for a test image only. Its OpenSSH package has no version pin; the test asserts the version.
 - **Failure and rollback:** one effect to state in the release notes. A user who updates an image and sets no profile now refuses old clients. The startup output names the default and the way back (`PQTK_PROFILE=compat`).
-- **Claims:** pass for the files of this task. No user-facing file names the assumption. The pages of section 6 are open.
+- **Claims:** pass. No user-facing file names the assumption.

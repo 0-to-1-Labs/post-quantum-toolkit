@@ -156,6 +156,22 @@ Not done: a `cargo-fuzz` target. A unit test feeds the parser every cut and 2000
 
 `group_class` is one of `hybrid`, `pq`, `classical`. The mapping from group name to class lives in `profiles.toml`.
 
+**The chain (new 2026-12-04, PRB-R23; plan `pki-part-1.md`, task P1.3).** Two more fields describe every certificate that the server sent, leaf first:
+
+```json
+  "cert_chain": [
+    {"signature_algorithm": "ML-DSA-65", "signature_class": "pq", "key_algorithm": "ML-DSA-65", "key_bits": null, "key_class": "pq"},
+    {"signature_algorithm": "SLH-DSA-SHA2-256s", "signature_class": "pq", "key_algorithm": "ML-DSA-65", "key_bits": null, "key_class": "pq"}
+  ],
+  "cert_chain_signature_class": "pq",
+```
+
+`cert_chain_signature_class` is `classical` when one or more signatures in the sent chain are classical, `pq` when every signature is PQ, and `null` when the server sent no certificate or a signature has no class and none is classical.
+One classical signature makes the whole chain forgeable by an attacker on that algorithm, so the weakest link decides.
+Limits: a server does not send its root. The probe sees the root only through the signature on the last certificate that the server sent. The field describes what the server sent; it does not prove that a client trusts that chain.
+The text output prints one line per certificate: `cert_chain[0]: signature ML-DSA-65 (pq), key ML-DSA-65 (pq)`.
+The first entry repeats the leaf fields below; those fields stay, for the tools that read them.
+
 The `cert_` fields describe the leaf certificate. `cert_signature_algorithm` is the algorithm of the signature on it; `cert_key_algorithm` is the algorithm of its key.
 `cert_signature_class` and `cert_key_class` are `classical` or `pq`. They are `null` for an OID that the probe's table does not hold; the algorithm field then holds the dotted OID.
 `cert_key_bits` has a value for RSA and ECDSA keys only.
@@ -282,6 +298,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R21** `pqtk-probe cert <file>` reads the first certificate of a PEM file and prints its signature algorithm, key algorithm, key size, and strength, with the same names and rules as the `tls` command. It makes no connection and validates no chain. Exit code 2 when the file has no certificate. The proxy images use it to put the certificate signature algorithm in each access log line. (Added 2026-12-04; text output only.)
 - **PRB-R20** `check` fails for a profile with `exclusive = true` when the server completes a handshake with a hybrid or PQ group, or with a cipher suite, that is not in the profile. (Added 2026-12-03.)
 - **PRB-R22** (New 2026-12-04.) `pqtk-probe ssh` gives each server host key algorithm a class: `hybrid` for `ssh-mldsa44-ed25519` and its certificate form, `classical` for every other known name, `unknown` for a name that the table does not hold. The table lives in `profiles.toml`, `[ssh]`. The JSON result has a field with the classes and a field that says whether the server offers a host key type that is not classical. An e2e test runs against OpenSSH 10.6 or later.
+- **PRB-R23** (New 2026-12-04.) The TLS result holds `cert_chain`: the signature algorithm, key algorithm, key size, and classes of each certificate that the server sent, leaf first. It holds `cert_chain_signature_class`: the weakest signature class of that chain. An e2e test runs against a classical chain, an ML-DSA chain, and a chain under an SLH-DSA root.
 - **PRB-R19** `pqtk-probe profile <name>` prints the group list of the profile in OpenSSL syntax, with `/` between tiers. `--fallback-groups` changes the fallback tier only. The command refuses a fallback group that is not a known classical group.
   `--server <name>` prints each list in the spelling of that server, from the `[servers]` table in `profiles.toml`. It omits a group that the server does not support. A server with no tuple syntax gets `:` between all groups.
   With `--server`, the command exits with code 64 and prints the reason in three cases: the server supports no group of the first tier; the fallback override names a group that the server does not support; the server cannot limit the TLS 1.3 cipher suites and the profile has `aes128_waiver = false`.

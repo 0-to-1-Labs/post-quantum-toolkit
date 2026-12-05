@@ -151,6 +151,58 @@
           ],
           "description": "The weaker of the leaf key and the signature on the leaf. classical: RSA 3072 or more, or ECDSA P-384 or P-521, with SHA-384 or SHA-512; a compatibility class, not a safe state (the name was interim before 2026-12-04). weak: a classical key or hash that is weak against the attacks of today. pq: ML-DSA or SLH-DSA."
         },
+        "cert_chain": {
+          "type": "array",
+          "description": "Every certificate that the server sent, leaf first. The first entry repeats the leaf fields. A server does not send its root.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "signature_algorithm": {
+                "type": "string",
+                "description": "The algorithm of the signature on the certificate, by OpenSSL name. A dotted OID when the table does not hold it; `unparsed` for a certificate that does not parse."
+              },
+              "signature_class": {
+                "enum": [
+                  "classical",
+                  "pq",
+                  null
+                ]
+              },
+              "key_algorithm": {
+                "type": "string"
+              },
+              "key_bits": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "key_class": {
+                "enum": [
+                  "classical",
+                  "pq",
+                  null
+                ]
+              }
+            },
+            "required": [
+              "signature_algorithm",
+              "signature_class",
+              "key_algorithm",
+              "key_bits",
+              "key_class"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "cert_chain_signature_class": {
+          "enum": [
+            "classical",
+            "pq",
+            null
+          ],
+          "description": "The weakest signature class of the sent chain. classical: one or more signatures are classical. pq: every signature is PQ. null: no certificate, or a signature with no class and none classical. It describes what the server sent; it does not prove that a client trusts the chain."
+        },
         "key_share": {
           "type": [
             "string",
@@ -200,6 +252,8 @@
         "cert_key_bits",
         "cert_key_class",
         "cert_strength",
+        "cert_chain",
+        "cert_chain_signature_class",
         "key_share",
         "preference",
         "error",

@@ -46,6 +46,28 @@ _MAKE_CERT = (
 )
 
 
+@dataclass(frozen=True)
+class KeyKind:
+    """How ``openssl`` makes one key of a test chain, and the digest for what it signs."""
+
+    request: str
+    """The ``openssl req`` arguments for a new key of this kind."""
+    digest: str
+    """The digest option when this key signs. Empty for ML-DSA and SLH-DSA: they have none."""
+
+
+_P384 = KeyKind("-newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384", "-sha384")
+_MLDSA87 = KeyKind("-newkey ML-DSA-87", "")
+_MLDSA65 = KeyKind("-newkey ML-DSA-65", "")
+_SLHDSA = KeyKind("-newkey SLH-DSA-SHA2-256s", "")
+# The chains of specs/08-private-pki-mldsa.md, Part 1: root, issuing CA, leaf.
+PKI_CHAINS = {
+    "classical": (_P384, _P384, _P384),
+    "mldsa": (_MLDSA87, _MLDSA65, _MLDSA65),
+    "slhdsa-root": (_SLHDSA, _MLDSA65, _MLDSA65),
+}
+
+
 class DockerError(RuntimeError):
     """A ``docker`` command failed."""
 
@@ -397,6 +419,79 @@ class Harness:
             "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}",
             self.toolbox_image, "sh", "-c", script,
         )  # fmt: skip
+
+    def make_pki(self, name: str, kind: str, dns_name: str, *, key_form: str = "seed-only") -> None:
+        """Make a chain of three certificates (specs/08, Part 1): a root, an issuing CA, a leaf.
+
+        ``key_form`` is the form of an ML-DSA leaf key file: ``seed-only`` (what Go and
+        BoringSSL read), ``seed-priv`` (the OpenSSL default: both), or ``priv-only``.
+        It has no effect on a classical leaf key.
+
+        ``kind`` is a key of ``PKI_CHAINS``. The files in the volume:
+        ``<name>-root.crt`` (what a client trusts), ``<name>-ca.crt`` (the issuing CA),
+        ``<name>-leaf.crt``, ``<name>.crt`` (the leaf, then the issuing CA: what a
+        server sends), and ``<name>.key``. Both CA keys are deleted after use.
+        """
+        root, issuing, leaf = PKI_CHAINS[kind]
+        script = (
+            "set -eu; umask 077; cd /certs; "
+            f"printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n' "
+            f"> {name}.caext; "
+            f"printf 'subjectAltName=DNS:{dns_name}\nbasicConstraints=CA:FALSE\n' > {name}.ext; "
+            f"openssl req -x509 {root.request} -nodes -keyout {name}-root.key "
+            f"-out {name}-root.crt -days 3 -subj '/CN={names.PREFIX} test root {kind}' "
+            "-addext basicConstraints=critical,CA:TRUE 2>/dev/null; "
+            f"openssl req -new {issuing.request} -nodes -keyout {name}-ca.key -out {name}-ca.csr "
+            f"-subj '/CN={names.PREFIX} test issuing CA {kind}' 2>/dev/null; "
+            f"openssl x509 -req -in {name}-ca.csr -CA {name}-root.crt -CAkey {name}-root.key "
+            f"-CAcreateserial -days 2 {root.digest} -extfile {name}.caext "
+            f"-out {name}-ca.crt 2>/dev/null; "
+            f"openssl req -new {leaf.request} -nodes -keyout {name}.key -out {name}.csr "
+            f"-subj /CN={dns_name} 2>/dev/null; "
+            f"openssl x509 -req -in {name}.csr -CA {name}-ca.crt -CAkey {name}-ca.key "
+            f"-CAcreateserial -days 2 {issuing.digest} -extfile {name}.ext "
+            f"-out {name}-leaf.crt 2>/dev/null; "
+            f"cat {name}-leaf.crt {name}-ca.crt > {name}.crt; "
+            + (
+                f"openssl pkey -in {name}.key -provparam ml-dsa.output_formats={key_form} "
+                f"-out {name}.key.new; mv {name}.key.new {name}.key; "
+                if leaf.request.startswith("-newkey ML-DSA")
+                else ""
+            )
+            + f"rm -f {name}-root.key {name}-ca.key {name}-ca.csr {name}.csr {name}.caext "
+            f"{name}.ext {name}-root.srl {name}-ca.srl; "
+            f"chmod 0444 {name}.crt {name}-leaf.crt {name}-ca.crt {name}-root.crt; "
+            f"chmod 0400 {name}.key; chown {SERVER_UID}:{SERVER_UID} {name}.key {name}.crt"
+        )
+        docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}",
+            self.toolbox_image, "sh", "-c", script,
+        )  # fmt: skip
+
+    def openssl_verify(self, name: str, root: str | None = None) -> bool:
+        """``openssl verify`` for the leaf of ``make_pki``. ``root`` names another chain's root."""
+        result = docker(
+            "run", "--rm", "-v", f"{self.cert_volume}:{CERT_DIR}:ro", self.toolbox_image,
+            "openssl", "verify", "-CAfile", f"{CERT_DIR}/{root or name}-root.crt",
+            "-untrusted", f"{CERT_DIR}/{name}-ca.crt", f"{CERT_DIR}/{name}-leaf.crt",
+            check=False,
+        )  # fmt: skip
+        return result.returncode == 0
+
+    def openssl_verified_client(
+        self, host: str, port: int, root: str, *, groups: str | None = None
+    ) -> SClientResult:
+        """A handshake with ``openssl s_client`` that trusts one root only and stops on an error."""
+        more = ["-groups", groups] if groups is not None else []
+        result = docker(
+            "run", "--rm", "-i", "--network", self.network,
+            "-v", f"{self.cert_volume}:{CERT_DIR}:ro", self.toolbox_image,
+            "openssl", "s_client", "-connect", f"{host}:{port}", "-brief",
+            "-CAfile", f"{CERT_DIR}/{root}-root.crt", "-verify_return_error",
+            "-verify_hostname", host, *more,
+            check=False,
+        )  # fmt: skip
+        return parse_s_client(result.stdout)
 
     def cert_text(self, name: str = "tls") -> str:
         """The ``openssl x509 -text`` form of a certificate in the volume."""

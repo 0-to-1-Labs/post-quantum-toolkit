@@ -706,6 +706,8 @@ mod tests {
             cert_key_bits: None,
             cert_key_class: None,
             cert_strength: Some(CertStrength::Classical),
+            cert_chain: Vec::new(),
+            cert_chain_signature_class: None,
             key_share: None,
             preference: (mode == "default").then(|| preference(Some(true), &[])),
             error: None,

@@ -76,6 +76,7 @@ This is the test for [the preference trap](concepts.md#the-preference-trap).
 ### The certificate fields
 
 The probe reads the leaf certificate. It reports the signature algorithm, the key algorithm, the key size, and `cert_strength` (`pq`, `classical`, or `weak`).
+It reports every certificate that the server sent also, leaf first: `cert_chain` holds the signature algorithm and the key algorithm of each one, with its class. `cert_chain_signature_class` is `classical` when one or more signatures in that chain are classical, and `pq` when every signature is PQ. One classical signature makes the chain forgeable by an attacker on that algorithm. A server does not send its root; the probe sees the root only through the signature on the last certificate.
 `classical` means a classical certificate with a current key size and hash. It is a compatibility class, not a safe state.
 [Certificates](certificates.md) explains the strength.
 
@@ -280,6 +281,10 @@ A TLS result:
   "cert_key_bits": 384,
   "cert_key_class": "classical",
   "cert_strength": "classical",
+  "cert_chain": [
+    {"signature_algorithm": "ecdsa-with-SHA384", "signature_class": "classical", "key_algorithm": "ECDSA P-384", "key_bits": 384, "key_class": "classical"}
+  ],
+  "cert_chain_signature_class": "classical",
   "error": null,
   "duration_ms": 41
 }

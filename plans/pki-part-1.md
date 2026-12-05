@@ -1,6 +1,6 @@
 # Plan: spec 08, Part 1 — PQ certificate compatibility
 
-Date: 2026-12-04. Status: a plan. No build has started. The user approves this plan before the first task.
+Date: 2026-12-04. Status: approved by the user on 2026-12-04, as written. The build starts with P1.1.
 Order: this is the first work after Phase 1 (user decision, 2026-12-04; `specs/README.md`, "Order of the remaining work").
 Method: the same as Phase 1. Spec first, test first, and a fact from a handshake only.
 
@@ -53,6 +53,18 @@ A fact that fails here goes to the user before the next task, as in Phase 1.
 
 **Gate after P1.4 and after P1.6: report to the user.** The results decide the scope of Parts 2 and 3. If no image can serve an ML-DSA leaf, the plan for Part 2 changes.
 
+## 4.1 Progress
+
+| Task | State (2026-12-05 UTC) |
+|---|---|
+| P1.1 | Done. New IDs: PRB-R23 and PKI-R16. Spec 05 names the first form of the client harness. |
+| P1.2 | Done. `Harness.make_pki` makes the three chains; `tests/e2e/test_pki_chains.py`. |
+| P1.3 | Done. The probe reports `cert_chain` and `cert_chain_signature_class`; 13 tests. |
+| P1.4 | Done. 28 tests in `tests/e2e/test_pki_images.py`. Each image serves both PQ chains under each of its profiles. `pki-matrix.toml` holds the 12 server entries. **Gate: reported to the user.** |
+| P1.5 to P1.9 | Not started. |
+
+Facts 1, 2, 3, and 9 of section 3 are answered: yes, yes, yes, and yes (Caddy and Envoy need the seed-only key form).
+
 ## 5. What Part 1 does not do
 
 - No reference CA scripts, no cutover plan, no Terraform, and no Kubernetes work. Those are Parts 2 to 4.
@@ -69,8 +81,8 @@ A fact that fails here goes to the user before the next task, as in Phase 1.
 | The client list grows without limit. | Part 1 does not end. | Seven clients in the first run (fact 5). More clients wait for the rest of spec 05. |
 | Large chains fail on a real network path. | The table looks better than the field. | Say so in the table. Part 1 runs on one Docker network. |
 
-## 7. Open decisions for the user
+## 7. Decisions (user, 2026-12-04)
 
-1. The client list of fact 5: is it the right first set?
-2. The SLH-DSA parameter set for the root in the tests: `SLH-DSA-SHA2-256s` (the working choice, as for the release key) or more than one?
-3. Does Part 1 include a browser? A headless browser adds a large image and a slow test.
+1. The first client list is the list of fact 5, with no browser.
+2. The test root uses one SLH-DSA parameter set: `SLH-DSA-SHA2-256s`.
+3. Part 1 has no browser.

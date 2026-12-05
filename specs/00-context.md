@@ -334,6 +334,10 @@ SLH-DSA sizes (FIPS 205, table 2): the public key has 32, 48, or 64 bytes. A sig
 - Root ML-DSA-87, leaf ML-DSA-65: the same result, and `pqtk-probe tls --verify-cert` (rustls 0.23.47) passes also. Against the SLH-DSA chain the probe fails: rustls has no SLH-DSA verification.
 - The issuing CA certificate has 32,010 bytes with an `SLH-DSA-SHA2-256s` signature, 10,078 bytes with `128s`, and 6,849 bytes with ML-DSA-87. A server sends this certificate in each full handshake.
 
+**Servers with a PQ chain (T, 2026-12-05 UTC; `tests/e2e/test_pki_images.py`, linux/arm64).** Each of the four images serves the `mldsa` chain and the `slhdsa-root` chain (spec 08, Part 1) under each profile that it has. The self-test passes, an `openssl s_client` that trusts the root only completes the handshake, and another root fails. Versions: nginx 1.31.10 and HAProxy 3.3.19 with OpenSSL 3.5.9, Caddy 2.11.9 with Go 1.27.3, Envoy 1.39.6 with BoringSSL.
+**The form of the ML-DSA private key file (T).** OpenSSL 3.5.9 writes the seed and the expanded key by default. nginx reads that form and the seed-only form. Caddy refuses the default form ("ML-DSA private keys with both seed and expanded key …") and the expanded-only form, and Envoy refuses both also (`PRIVATE_KEY_WAS_NOT_SEED`). Both read the seed-only form: `openssl pkey -in key.pem -provparam ml-dsa.output_formats=seed-only -out key-seed.pem`.
+A server does not verify its own chain, so a Go or BoringSSL server can send a chain under an SLH-DSA root. A Go or BoringSSL client cannot verify it.
+
 **Consequence:** an SLH-DSA root rests on hash functions only, but a client must verify the root's signature on the next certificate. Go, rustls, BoringSSL, and AWS-LC clients cannot do that today. Caddy and Traefik (Go) and Envoy (BoringSSL) are in that group.
 
 ### 4.7 FIPS modules (2026-12-04)

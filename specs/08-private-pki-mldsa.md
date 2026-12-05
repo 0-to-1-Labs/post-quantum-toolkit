@@ -48,6 +48,32 @@ Extend the spec 05 harness: serve an ML-DSA certificate chain from a spec 01 ima
 Extend `pqtk-probe` to report the certificate chain's signature algorithms and to offer ML-DSA signature schemes.
 The result decides how much of Parts 2 to 4 is possible today.
 
+**The plan for Part 1 is `plans/pki-part-1.md` (approved 2026-12-04).** Its terms:
+
+| Chain name | Root | Issuing CA | Leaf |
+|---|---|---|---|
+| `classical` (the control) | ECDSA P-384 | ECDSA P-384 | ECDSA P-384 |
+| `mldsa` | ML-DSA-87 | ML-DSA-65 | ML-DSA-65 |
+| `slhdsa-root` | SLH-DSA-SHA2-256s | ML-DSA-65 | ML-DSA-65 |
+
+Each chain has three certificates. A server sends the leaf and the issuing CA certificate. A client trusts the root only.
+The result of Part 1 is one data file, `pki-matrix.toml`, in the repository root. An entry is one real handshake:
+
+```toml
+[[entry]]
+role = "server"            # or "client"
+name = "pqtk-nginx"
+version = "1.31.10"
+tls_lib = "OpenSSL 3.5.9"
+chain = "mldsa"
+result = "pass"            # or "fail"
+error = ""                 # the exact error text for a failure
+tested = 2026-12-04
+```
+
+A test writes the file from the handshake results; no person types an entry. The table in `docs/private-pki.md` equals the file (PKI-R16).
+For a server entry, the client is `openssl s_client` with `-verify_return_error` and the root of the chain, and `pqtk-probe` reads the chain also. For a client entry, the server is `pqtk-nginx`, and the server access log is the source of truth, as in spec 05.
+
 ### Part 2: Reference CA
 
 A documented, scripted setup with a two-level hierarchy:
@@ -89,7 +115,7 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 - **PKI-R2** A published table lists which servers and clients accept ML-DSA certificate chains, with versions and test dates.
 - **PKI-R3** A scripted setup creates the two-level hierarchy with the OpenSSL backend.
 - **PKI-R4** Leaf certificates default to a lifetime of 7 days or less, with automated renewal.
-- **PKI-R5** The spec 01 images serve an ML-DSA certificate where the proxy and library support it.
+- **PKI-R5** The spec 01 images serve an ML-DSA certificate where the proxy and library support it. (Tested 2026-12-05: each of the four images serves an ML-DSA leaf with its chain, under each of its profiles. Caddy and Envoy need the seed-only form of the private key; the docs give the command.)
 - **PKI-R6** The spec 01 images serve a classical and an ML-DSA certificate on one listener where the proxy supports it.
 - **PKI-R7** The docs give a cutover plan with a rollback step at each stage.
 - **PKI-R8** The root key ceremony is documented, with the root key offline.
@@ -100,6 +126,7 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 - **PKI-R13** The scripted setup can create the root with SLH-DSA in place of ML-DSA. The option is off by default. The docs name the clients that cannot verify such a chain.
 - **PKI-R14** The compatibility table (PKI-R2) has a column for a chain with an SLH-DSA root, from real handshakes.
 - **PKI-R15** No text of this spec's docs calls a classical root or certificate safe because of its key size.
+- **PKI-R16** (New 2026-12-04.) The compatibility table is the data file `pki-matrix.toml`. A test writes each entry from a real handshake, with the version and the date. A unit test fails when the table in the docs differs from the file.
 
 ## Security requirements
 
@@ -122,6 +149,7 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 ## Open questions
 
 1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener?
+8. Should the reference CA scripts (Part 2) write each ML-DSA leaf key in the seed-only form? It is the one form that all four proxies read (T). The seed-only form is also the smallest file.
 2. Answered on 2026-12-04: rustls 0.23.44 and later with aws-lc-rs verifies ML-DSA (P; T for 0.23.47). Go verifies ML-DSA from 1.27 (P: the release notes); Go 1.26 does not. So Caddy and Traefik need a build with Go 1.27. Not tested by this project for Go.
 6. Answered on 2026-12-04 (T, a manual test) and moved into Design: an OpenSSL 3.5.9 client verifies a chain with an SLH-DSA root in a TLS 1.3 handshake. Part 1 puts the test into the suite, with nginx and HAProxy as the server.
 7. Which proxies and clients accept a cross-signed issuing CA (an ML-DSA root and an SLH-DSA root)?

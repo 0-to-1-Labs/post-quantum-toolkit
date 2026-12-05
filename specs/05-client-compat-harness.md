@@ -59,6 +59,9 @@ The server log is the source of truth. The client's own report is a cross-check 
 | Others | PHP curl, Ruby `net/http`, PostgreSQL `libpq`, gRPC clients |
 
 Each client is a small directory: a Dockerfile, a one-request script, and a `client.toml` with versions.
+**The first part (2026-12-04).** Spec 08, Part 1 builds the smallest form of this harness first (`plans/pki-part-1.md`, task P1.6), because the PKI work moved ahead of this spec. It has the directory form above under `clients/<name>/`, a base image pinned by digest (CMP-R2), and seven clients: curl with OpenSSL 3.5, Go 1.27, a rustls client, Python `ssl`, Node.js, and Java with and without Bouncy Castle.
+The one-request script gets three values in the environment: `PQTK_URL`, `PQTK_CA_FILE`, and `PQTK_REQUEST_ID`. It makes one HTTPS request to `$PQTK_URL/$PQTK_REQUEST_ID`, trusts only the certificates in `$PQTK_CA_FILE`, prints the client's own error text, and exits 0 only when the request succeeded.
+The rest of this spec (the profile matrix per client, the middlebox test, the weekly run) builds on that form later.
 
 ### Results
 

@@ -1,0 +1,131 @@
+# PQ certificate compatibility (specs/08-private-pki-mldsa.md, Part 1; PKI-R16).
+# A test writes this file: PQTK_WRITE_PKI_MATRIX=1 uv run pytest tests/e2e/test_pki_images.py
+# One entry is one real TLS 1.3 handshake. Do not edit an entry by hand.
+# chain: classical (the control), mldsa (ML-DSA-87 root, ML-DSA-65 issuing CA and leaf),
+#        slhdsa-root (SLH-DSA-SHA2-256s root, ML-DSA-65 issuing CA and leaf).
+# A server entry: the server sent that chain, and an `openssl s_client` that trusts
+# the root only completed the handshake. A client entry: the client did, against pqtk-nginx.
+
+[[entry]]
+role = "server"
+name = "pqtk-caddy"
+version = "Caddy 2.11.9"
+tls_lib = "Go 1.27.3 crypto/tls"
+chain = "classical"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-caddy"
+version = "Caddy 2.11.9"
+tls_lib = "Go 1.27.3 crypto/tls"
+chain = "mldsa"
+result = "pass"
+error = ""
+tested = 2026-12-05
+note = "Needs the seed-only form of the ML-DSA private key."
+
+[[entry]]
+role = "server"
+name = "pqtk-caddy"
+version = "Caddy 2.11.9"
+tls_lib = "Go 1.27.3 crypto/tls"
+chain = "slhdsa-root"
+result = "pass"
+error = ""
+tested = 2026-12-05
+note = "Needs the seed-only form of the ML-DSA private key."
+
+[[entry]]
+role = "server"
+name = "pqtk-envoy"
+version = "Envoy 1.39.6"
+tls_lib = "BoringSSL"
+chain = "classical"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-envoy"
+version = "Envoy 1.39.6"
+tls_lib = "BoringSSL"
+chain = "mldsa"
+result = "pass"
+error = ""
+tested = 2026-12-05
+note = "Needs the seed-only form of the ML-DSA private key."
+
+[[entry]]
+role = "server"
+name = "pqtk-envoy"
+version = "Envoy 1.39.6"
+tls_lib = "BoringSSL"
+chain = "slhdsa-root"
+result = "pass"
+error = ""
+tested = 2026-12-05
+note = "Needs the seed-only form of the ML-DSA private key."
+
+[[entry]]
+role = "server"
+name = "pqtk-haproxy"
+version = "HAProxy 3.3.19-0cd243e"
+tls_lib = "OpenSSL 3.5.9"
+chain = "classical"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-haproxy"
+version = "HAProxy 3.3.19-0cd243e"
+tls_lib = "OpenSSL 3.5.9"
+chain = "mldsa"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-haproxy"
+version = "HAProxy 3.3.19-0cd243e"
+tls_lib = "OpenSSL 3.5.9"
+chain = "slhdsa-root"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-nginx"
+version = "1.31.10"
+tls_lib = "OpenSSL 3.5.9"
+chain = "classical"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-nginx"
+version = "1.31.10"
+tls_lib = "OpenSSL 3.5.9"
+chain = "mldsa"
+result = "pass"
+error = ""
+tested = 2026-12-05
+
+[[entry]]
+role = "server"
+name = "pqtk-nginx"
+version = "1.31.10"
+tls_lib = "OpenSSL 3.5.9"
+chain = "slhdsa-root"
+result = "pass"
+error = ""
+tested = 2026-12-05

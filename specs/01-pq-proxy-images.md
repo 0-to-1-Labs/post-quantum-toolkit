@@ -339,7 +339,7 @@ Answered on 2026-12-02 and moved into Design: the HAProxy source-build question 
 3. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. The image uses one `server` block, so the image is not affected. Spec 02 is.
 4. Answered on 2026-12-04 (user): the Unix socket backend is in version 1 (IMG-R28).
 5. Answered on 2026-12-04 (user): `pqtk-caddy` has an ACME mode (IMG-R27).
-6. The second channel for the release digest: answered on 2026-12-04 (user) and moved into Design: an offline SLH-DSA key, plus immutable releases and tags. Still open, and needed before the first release: who holds the key and how it is stored; the parameter set (`SLH-DSA-SHA2-256s` is the working choice); and the second site for the key fingerprint. The sign and verify commands are tested with OpenSSL 3.5.9 (T, 2026-12-04; `tests/e2e/test_release_digests.py`): a signature has 29,792 bytes, and a changed file fails the check.
+6. The second channel for the release digest: answered on 2026-12-04 (user) and moved into Design: an offline SLH-DSA key, plus immutable releases and tags. The user makes and holds the key, and publishes the fingerprint of the public key on a website of the organization that is not on GitHub (user decision, 2026-12-04). The parameter set is `SLH-DSA-SHA2-256s`. Not done yet: the key, the file `pqtk-release.pub` in the repository, and the address of that website in the docs. The sign and verify commands are tested with OpenSSL 3.5.9 (T, 2026-12-04; `tests/e2e/test_release_digests.py`): a signature has 29,792 bytes, and a changed file fails the check.
 
 ## Facts to verify
 

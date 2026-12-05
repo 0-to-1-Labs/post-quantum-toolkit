@@ -41,6 +41,8 @@ A hybrid result is "protected against recorded traffic". A classical result is "
 | `cert_signature_algorithm`, `cert_key_algorithm`, `cert_key_bits` | The leaf certificate. |
 | `cert_signature_class`, `cert_key_class` | `classical` or `pq`, for the signature and for the key. These are not `cert_strength`. |
 | `cert_strength` | `pq`, `classical`, or `weak`. See below. |
+| `cert_chain` | Every certificate that the server sent, leaf first: the signature and key algorithm of each one, with its class. The root is not in it. |
+| `cert_chain_signature_class` | `classical` when one or more signatures in the sent chain are classical; `pq` when every one is PQ; `null` when unknown. A PQ leaf under a classical issuing CA is `classical`. |
 | `error` | The reason, when there is no result. |
 
 The probe does not validate the certificate chain unless `--verify-cert` is set. Do not report "the certificate is valid" from a default run.

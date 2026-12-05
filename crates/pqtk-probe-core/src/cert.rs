@@ -116,8 +116,8 @@ impl CertFacts {
     }
 }
 
-/// What the leaf certificate shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What one certificate shows. The JSON form is one entry of `cert_chain` (PRB-R23).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct CertFacts {
     /// The algorithm of the signature on the certificate, by OpenSSL name.
     /// A dotted OID when the table does not hold it.
@@ -267,6 +267,44 @@ pub fn read_pem(text: &str) -> Result<CertFacts, String> {
         return Err(format!("the first PEM block is {label}, not CERTIFICATE"));
     }
     read_leaf(&der).ok_or_else(|| "the certificate does not parse".to_string())
+}
+
+/// The facts of each certificate that a server sent, leaf first (PRB-R23).
+/// A certificate that does not parse gives an entry with no class: the probe
+/// reports it and does not guess.
+pub fn read_chain<'a>(ders: impl IntoIterator<Item = &'a [u8]>) -> Vec<CertFacts> {
+    ders.into_iter()
+        .map(|der| {
+            read_leaf(der).unwrap_or_else(|| CertFacts {
+                signature_algorithm: "unparsed".to_string(),
+                signature_class: None,
+                key_algorithm: "unparsed".to_string(),
+                key_bits: None,
+                key_class: None,
+            })
+        })
+        .collect()
+}
+
+/// The weakest signature class of a chain: `classical` when one or more
+/// signatures are classical, `pq` when every signature is PQ, and `None` for
+/// an empty chain or when a signature has no class and none is classical.
+/// One classical signature makes the chain forgeable, so the weakest link decides.
+pub fn chain_signature_class(chain: &[CertFacts]) -> Option<CertClass> {
+    if chain
+        .iter()
+        .any(|cert| cert.signature_class == Some(CertClass::Classical))
+    {
+        Some(CertClass::Classical)
+    } else if !chain.is_empty()
+        && chain
+            .iter()
+            .all(|cert| cert.signature_class == Some(CertClass::Pq))
+    {
+        Some(CertClass::Pq)
+    } else {
+        None
+    }
 }
 
 pub fn read_leaf(der: &[u8]) -> Option<CertFacts> {
@@ -527,6 +565,39 @@ mod tests {
                 "{signature} on {key} {bits:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_weakest_signature_decides_the_class_of_a_chain() {
+        let pq = facts("ML-DSA-65", "ML-DSA-65", None);
+        let slh = facts("SLH-DSA-SHA2-256s", "ML-DSA-65", None);
+        let classical = facts("ecdsa-with-SHA384", "ECDSA P-384", Some(384));
+        let mut unknown = facts("1.2.3.4", "ML-DSA-65", None);
+        unknown.signature_class = None;
+        assert_eq!(chain_signature_class(&[]), None);
+        assert_eq!(
+            chain_signature_class(&[pq.clone(), slh.clone()]),
+            Some(CertClass::Pq)
+        );
+        // A PQ leaf under a classical issuing CA is a classical chain.
+        assert_eq!(
+            chain_signature_class(&[pq.clone(), classical.clone()]),
+            Some(CertClass::Classical)
+        );
+        assert_eq!(
+            chain_signature_class(&[classical.clone(), pq.clone()]),
+            Some(CertClass::Classical)
+        );
+        // An unknown signature is not proof of PQ, and it does not hide a classical one.
+        assert_eq!(chain_signature_class(&[pq.clone(), unknown.clone()]), None);
+        assert_eq!(
+            chain_signature_class(&[unknown, classical]),
+            Some(CertClass::Classical)
+        );
+        let junk = read_chain([&b"junk"[..]]);
+        assert_eq!(junk.len(), 1);
+        assert_eq!(junk[0].signature_class, None);
+        assert_eq!(chain_signature_class(&junk), None);
     }
 
     #[test]

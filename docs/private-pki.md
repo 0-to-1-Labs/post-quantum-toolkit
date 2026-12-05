@@ -14,7 +14,31 @@ This part of the toolkit is a reference private PKI that issues ML-DSA certifica
 
 An ML-DSA certificate helps only if your servers and clients accept it. The project publishes a compatibility table: which servers, clients, and languages complete a handshake with an ML-DSA certificate chain, with versions and test dates.
 
-<!-- TODO: link the ML-DSA compatibility table when it exists (PKI-R2). -->
+Each result below is one real TLS 1.3 handshake from the test suite. The data file is `pki-matrix.toml` in the repository root.
+A server row means: the server sent that chain, and an `openssl s_client` that trusts only the root completed the handshake.
+The chains: a classical control chain (ECDSA P-384); an ML-DSA chain (ML-DSA-87 root, ML-DSA-65 issuing CA and leaf); and the same chain under an SLH-DSA root.
+
+<!-- pki-matrix:start (made from pki-matrix.toml; do not edit) -->
+
+Servers:
+
+| Name | Version | TLS library | Classical chain (control) | ML-DSA chain | SLH-DSA root | Tested | Note |
+|---|---|---|---|---|---|---|---|
+| `pqtk-caddy` | Caddy 2.11.9 | Go 1.27.3 crypto/tls | pass | pass | pass | 2026-12-05 | Needs the seed-only form of the ML-DSA private key. |
+| `pqtk-envoy` | Envoy 1.39.6 | BoringSSL | pass | pass | pass | 2026-12-05 | Needs the seed-only form of the ML-DSA private key. |
+| `pqtk-haproxy` | HAProxy 3.3.19-0cd243e | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
+| `pqtk-nginx` | 1.31.10 | OpenSSL 3.5.9 | pass | pass | pass | 2026-12-05 |  |
+
+<!-- pki-matrix:end -->
+
+A server does not check its own chain. So a server row for "SLH-DSA root" says nothing about a client of the same software: Go, rustls, BoringSSL, and AWS-LC clients cannot verify a chain under an SLH-DSA root today.
+Caddy and Envoy read an ML-DSA private key only in the seed-only form. OpenSSL writes another form by default. Convert the key once:
+
+```
+openssl pkey -in key.pem -provparam ml-dsa.output_formats=seed-only -out key-seed.pem
+```
+
+<!-- TODO: add the client rows when task P1.6 of plans/pki-part-1.md is done. -->
 
 `pqtk-probe` reports the signature algorithm of each certificate in the chain, and its class. It completes a handshake with an ML-DSA certificate.
 

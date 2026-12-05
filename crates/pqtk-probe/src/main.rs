@@ -237,6 +237,19 @@ fn print_tls_text(result: &TlsResult) {
     );
     println!("cert_key_bits: {}", show(&result.cert_key_bits));
     println!("cert_strength: {}", show(&result.cert_strength));
+    for (index, cert) in result.cert_chain.iter().enumerate() {
+        println!(
+            "cert_chain[{index}]: signature {} ({}), key {} ({})",
+            cert.signature_algorithm,
+            show(&cert.signature_class),
+            cert.key_algorithm,
+            show(&cert.key_class)
+        );
+    }
+    println!(
+        "cert_chain_signature_class: {}",
+        show(&result.cert_chain_signature_class)
+    );
     if let Some(error) = &result.error {
         println!("error: {error}");
     }

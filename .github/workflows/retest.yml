@@ -4,6 +4,7 @@ name: retest
 # Each week it pulls the current upstream image of each tag, with no digest
 # pin, and runs the generator tests and the image profile matrix on real
 # servers. A failure opens an issue, or adds a comment to the open one.
+# Test the issue step: gh workflow run retest.yml -f force_failure=true
 
 on:
   schedule:

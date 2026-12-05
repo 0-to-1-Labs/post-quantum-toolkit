@@ -12,6 +12,7 @@ name: renovate
 #   variable RENOVATE_APP_CLIENT_ID      the client ID of the app
 #   secret   RENOVATE_APP_PRIVATE_KEY    a private key of the app
 # The job does nothing until the variable exists.
+# Dry run by hand: gh workflow run renovate.yml -f dry_run=true
 
 on:
   schedule:

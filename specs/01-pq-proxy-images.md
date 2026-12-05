@@ -272,7 +272,7 @@ Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `c
 Answered on 2026-12-02 and moved into Design: the HAProxy source-build question (yes, it offers hybrid groups) and the log-name question (names, with three spellings; Caddy logs nothing).
 
 1. Answered on 2026-12-04 and moved into Design: the sidecar example uses lego.
-2. Which FIPS module does the FIPS variant use: the OpenSSL 3.5 FIPS provider or AWS-LC FIPS? It depends on which one has a validation certificate that covers ML-KEM. Not verified. This blocks IMG-R20.
+2. Which FIPS module does the FIPS variant use? The facts are in `00-context.md` section 4.7 (2026-12-04): the OpenSSL FIPS Provider 3.5.9 has certificate 5586 with ML-KEM, and `X25519MLKEM768` is approved in FIPS mode. Open: the module choice, the base image, and the claim text wait for the user (plan M7.1 gate). This blocks IMG-R20.
 3. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. The image uses one `server` block, so the image is not affected. Spec 02 is.
 4. Answered on 2026-12-04 (user): the Unix socket backend is in version 1 (IMG-R28).
 5. Answered on 2026-12-04 (user): `pqtk-caddy` has an ACME mode (IMG-R27).

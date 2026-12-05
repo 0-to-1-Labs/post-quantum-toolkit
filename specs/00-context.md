@@ -277,6 +277,24 @@ This table is the reason spec 03 exists. Most production hosts run a distro with
 - Private PKI can use ML-DSA today: AWS Private CA (since 2025-11-10), Microsoft AD CS, Infisical, OpenSSL 3.5 (S/P).
 - step-ca and cert-manager ML-DSA support: U.
 
+### 4.7 FIPS modules (2026-12-04)
+
+| Fact | Level | Source |
+|---|---|---|
+| The OpenSSL FIPS Provider has FIPS 140-3 certificate 5586: Active, level 1, first validated 2026-11-13, sunset 2031-11-12. Its algorithm list has ML-KEM, ML-DSA, and SLH-DSA. | P | NIST CMVP certificate page 5586 |
+| The module version of certificate 5586 is 3.5.9. The module is the file `fips.so`. | P | Security policy, table 2; the OpenSSL source page |
+| The security policy names three hybrid schemes for TLS 1.3: `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, and `X25519MLKEM768`. X25519 is allowed inside `X25519MLKEM768` only. Standalone X25519, X448, and `X448MLKEM1024` are not allowed (`fips=no`). | P | Security policy, section 2.7 and tables 8 and 9 |
+| The tested environments on Linux are Ubuntu 22.04.1, Ubuntu 24.04.2, Debian 11.5, and Debian 12, each on an Intel or AMD processor. No Linux environment on ARM, no Debian 13, and no container is in the list. The policy lists no vendor-affirmed environment. | P | Security policy, table 3 |
+| The policy gives the build: the source archive `openssl-3.5.9.tar.gz`, `./Configure enable-fips`, `make`, `make install_fips`, then `openssl fipsinstall`. An operator runs the steps on each platform. | P | Security policy, section 11.1 |
+| Another OpenSSL release can use the validated provider. It must not build and use its own FIPS provider. | P | The OpenSSL source page |
+| The official `nginx` and `haproxy` images (Debian 13, OpenSSL 3.5.9) hold no `fips.so`. | T | `ls` of the modules directory in each pinned image |
+| A `fips.so` built from the verified 3.5.9 archive loads in the official nginx image. `openssl fipsinstall -pedantic` passes. With `default_properties = fips=yes`, nginx negotiates `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024`. It refuses a client that offers X25519 only, in TLS 1.3 and TLS 1.2 (alert 40). | T (linux/arm64, one run) | A test build, not kept |
+| In FIPS mode nginx refuses to load a group list that names `X25519`: `SSL_CTX_set1_curves_list` fails. | T | The same test |
+| AWS-LC has certificate 5298 ("AWS-LC 3 Cryptographic Module (dynamic)"): Active, first validated 2026-06-03. Its list has ML-KEM and no ML-DSA. | P | NIST CMVP certificate page 5298 |
+
+A module that runs outside its tested environments is not a validated configuration. The test build above runs on Debian 13 in a container, so it is outside table 3.
+Not verified: the module version of certificate 5298; the hybrid groups of AWS-LC in FIPS mode; a FIPS build of nginx or HAProxy with AWS-LC.
+
 ## 5. Existing tools (do not rebuild)
 
 | Tool | What it does | License |
@@ -405,6 +423,10 @@ A planner must confirm these items against primary sources before the related wo
 - QU.I.R.K.: https://pypi.org/project/quirk-scanner
 - pqaudit: https://docs.rs/crate/pqaudit/0.2.0/source/README.md
 - ingress-nginx retirement: https://kubernetes.io/blog/2025/11/11/ingress-Nginx-retirement/
+- NIST CMVP certificate 5586 (OpenSSL FIPS Provider): https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5586
+- NIST CMVP certificate 5298 (AWS-LC 3): https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5298
+- OpenSSL FIPS Provider 3.5.9 security policy (read 2026-12-04): https://www.openssl-library.org/source/fips-doc/openssl-3.5.9-security-policy-2026-11-18.pdf
+- OpenSSL source page, FIPS table: https://www.openssl-library.org/source/
 
 ## 12. Test record, 2026-12-02
 

@@ -12,7 +12,7 @@ This part holds every step of M6 that publishes nothing. The steps that publish 
 | M6.2 binaries, Python package, Homebrew | `.github/workflows/release-binaries.yml`; the formula generator | A formula made from real archives passes `brew style` and `ruby -c`. The Linux export of the probe from the build stage works. | The workflow has not run. `cosign verify-blob`, `gh attestation verify`, and `brew install` are not tested. No tap repository exists. |
 | M6.3 update automation | `renovate.json`, `.github/workflows/renovate.yml` (every 6 hours) | Renovate 45.15.1 local dry run on a copy with a stale `caddy:2` digest: it proposes the current digest for `versions.env` and `Dockerfile` on one branch. | No pull request was opened; that needs a GitHub App. Two rules that use update types cannot be seen in a local dry run. |
 | M6.4 runbook and drill | `docs/security-fix-runbook.md` | — | The drill is not run. It needs a rehearsal run in GitHub. |
-| M6.5 scheduled re-test | `.github/workflows/retest.yml` (weekly), `PQTK_UNPINNED` in the harness | A unit test for the unpinned mode. | The forced failure and the issue are not tested. |
+| M6.5 scheduled re-test | `.github/workflows/retest.yml` (weekly), `PQTK_UNPINNED` in the harness | A unit test for the unpinned mode. | Tested in GitHub on 2026-12-04; see section 2. |
 | M6.6 rename | Done. | | The repository is `0-to-1-Labs/post-quantum-toolkit` since 2026-12-04. The schema `$id` values use that name. The former repository `dark-knight` stays private. |
 
 Also new: `docs/release.md` (how to release, how to verify, limits), a CI job `release-rehearsal`, and the pin `REGISTRY_IMAGE`.
@@ -41,6 +41,10 @@ The repository moved to `0-to-1-Labs/post-quantum-toolkit` and is public. The co
   `shasum -c SHA256SUMS` passes for the three archives; `cosign verify-blob` (cosign 3.1.6) passes for `SHA256SUMS` and one archive; a wrong identity fails; `gh attestation verify` finds one SLSA provenance statement for the archive; the macOS binary prints `pqtk-probe 0.1.0`.
   The certificate identity of a rehearsal ends with `@refs/heads/<branch>`. A release ends with `@refs/tags/<tag>`.
 - **Python package rehearsal: pass.** Run 47434009981, `pqtk-config`.
+- **Monitor rehearsal: pass.** Run 47465649568, `pqtk-monitor`, three targets.
+- **Forced failure of the re-test (M6.5): pass.** Run 47465644594 opened issue 1. Run 47465759917 added a comment to it and opened no second issue. The issue is closed.
+- **A real re-test run found a defect in the tests.** Run 47466109177 failed 25 tests and opened issue 2: `Unable to find image 'pqtk-probe:dev'`. The config tests ran the probe and did not build its image; they passed in CI only after another test file. The harness fixture now builds the image. Run 47466709196 passes with the current upstream images: 325 passed, 44 skipped. Issue 2 is closed.
+- The workflows `retest` and `renovate` were not listed by GitHub, so their schedules did not run. A push that changed each file fixed it.
 - **Image rehearsal: not run.** Run 47433128223 stopped in the `plan` job: `not a valid registry namespace: ''`. The variable `DOCKERHUB_NAMESPACE` does not exist yet. The stop is correct (fail closed); no image was built or pushed.
 - GitHub lists a workflow that has only tag and manual triggers after a push changes its file. The first push of a repository did not list it.
 
@@ -84,7 +88,8 @@ State on 2026-12-04, after the user's answers.
 
 ## 7. Not verified
 
-- Every GitHub workflow of this milestone: none has run.
+- `release-images` in GitHub, and a release from a tag in either release workflow.
+- `renovate` in GitHub. It needs the GitHub App.
 - Docker Hub with cosign 3 signatures and attestations (OCI referrers).
 - `gh attestation verify` for an image in Docker Hub.
 - `brew install` from a tap.

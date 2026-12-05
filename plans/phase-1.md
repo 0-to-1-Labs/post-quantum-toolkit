@@ -253,7 +253,7 @@ curl -s localhost:9145/metrics | grep pqtk_tls_handshakes_total
 | M6.2 Release workflow for the probe and the monitor binaries, and the Python package. A Homebrew tap repository with formulas for `pqtk-probe` and `pqtk-monitor`; each formula pins the release URL and its SHA-256. | Hard rule 7 | `cosign verify-blob` passes on each binary; `gh attestation verify` passes. `brew install` from the tap on macOS arm64 gives a binary with the released checksum. |
 | M6.3 Update automation: Renovate with digest pinning for base images, crates, and Python; a scheduled job that opens a rebuild pull request on a new upstream tag. | IMG-R9, IMG-R11 | A dry run against a stale pin opens a pull request. The schedule runs every 6 hours. |
 | M6.4 Security-fix runbook and a rehearsal. | IMG-R12 | A timed drill from "upstream fix tagged" to "signed image in both registries". Record the time. |
-| M6.5 Scheduled re-test of every `support.toml` entry against current upstream releases; open an issue on a change. | GEN-R11 | A forced failure opens an issue in a test repository. |
+| M6.5 Scheduled re-test of every `support.toml` entry against current upstream releases; open an issue on a change. | GEN-R11 | A forced failure opens an issue in a test repository. **Done 2026-12-04**, in this repository (issue 1, closed). |
 | M6.6 Rename task. **Done 2026-12-04:** the user chose Post Quantum Toolkit; the prefix `dk-` became `pqtk-`. | Decision | `grep` finds no old name in a tracked file. |
 
 **Status (2026-12-04):** every step that publishes nothing is built and tested locally; see `plans/m6-report.md`. No workflow has run in GitHub, and nothing is published.

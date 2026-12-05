@@ -27,6 +27,7 @@ def _parser() -> argparse.ArgumentParser:
     tag.add_argument("--image", required=True, help="a local image reference")
     tag.add_argument("--proxy", required=True)
     tag.add_argument("--n", required=True)
+    tag.add_argument("--suffix", default="", help="'fips' for the FIPS variant")
 
     component = sub.add_parser("component", help="check a component tag; print kind, name, version")
     component.add_argument("--ref", required=True)
@@ -71,7 +72,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         elif args.command == "image-tag":
             versions = core.image_versions(args.proxy, core.docker_runner(args.image))
-            out = core.image_tag(versions, args.n)
+            out = core.image_tag(versions, args.n, args.suffix)
         elif args.command == "component":
             release = core.parse_ref(args.ref)
             if release.kind == "image":

@@ -65,7 +65,7 @@ def test_the_image_adds_a_known_set_of_files_and_no_key(
 ) -> None:
     """IMG-R1 and "no secrets in image layers"."""
     files = added_files(image, pinned(spec.base_pin), tmp_path)
-    assert set(files) == {
+    expected = {
         "usr/local/bin/pqtk-probe",
         "usr/local/bin/pqtk-entrypoint",
         "usr/share/pqtk/LICENSE",
@@ -73,6 +73,12 @@ def test_the_image_adds_a_known_set_of_files_and_no_key(
         "usr/share/pqtk/pqtk-lib.sh",
         f"etc/pqtk/{TEMPLATE[spec.proxy]}",
     }
+    if spec.fips:
+        # IMG-R32: the module, its marker file, and the OpenSSL config. Nothing else.
+        modules = [name for name in files if name.endswith("/ossl-modules/fips.so")]
+        assert len(modules) == 1, sorted(files)
+        expected |= {modules[0], "usr/share/pqtk/fips-module", "etc/pqtk/openssl-fips.cnf"}
+    assert set(files) == expected
     for name, content in files.items():
         for marker in KEY_MARKERS:
             assert marker not in content, f"{name} holds a private key"

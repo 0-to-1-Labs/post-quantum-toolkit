@@ -28,6 +28,22 @@ proxy_version() { haproxy -v | sed -n 's/^HAProxy version \([^ ]*\).*/HAProxy \1
 
 tls_lib_version() { haproxy -vv | sed -n 's/^Running on SSL library version : \([A-Za-z-]* [^ ]*\).*/\1/p'; }
 
+# FIPS variant: a config with one TLS server line that uses GROUP. It needs no certificate.
+fips_canary() {
+    cat >"$1" <<EOF
+defaults
+    mode http
+    timeout connect 5s
+    timeout client 5s
+    timeout server 5s
+frontend canary_in
+    bind 127.0.0.1:8499
+    default_backend canary
+backend canary
+    server s 127.0.0.1:8498 ssl verify none curves $2
+EOF
+}
+
 # shellcheck source=images/_shared/pqtk-lib.sh
 . /usr/share/pqtk/pqtk-lib.sh
 pqtk_main

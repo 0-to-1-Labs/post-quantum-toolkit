@@ -6,7 +6,7 @@ an image, and which limit the image states.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pqtk_harness import names
 
@@ -45,10 +45,22 @@ class ImageSpec:
     """Files that must equal the files of the official image (IMG-R1)."""
     version_pattern: str = ""
     """A regular expression for the proxy version and the TLS library in the status line."""
+    fips: bool = False
+    """True: the FIPS variant (IMG-R20). It holds the OpenSSL FIPS Provider."""
 
     @property
     def id(self) -> str:
-        return self.proxy + (f"-{self.variant}" if self.variant else "")
+        return "-".join(part for part in (self.proxy, self.variant, self.suffix) if part)
+
+    @property
+    def suffix(self) -> str:
+        """The last part of the id and of the release tag: ``fips`` or empty."""
+        return "fips" if self.fips else ""
+
+    @property
+    def target(self) -> str:
+        """The target of ``images/Dockerfile``."""
+        return self.proxy + ("-fips" if self.fips else "")
 
     @property
     def name(self) -> str:
@@ -56,7 +68,7 @@ class ImageSpec:
 
     @property
     def tag(self) -> str:
-        return names.image_tag(self.proxy, self.variant)
+        return names.image_tag(self.proxy, "-".join(p for p in (self.variant, self.suffix) if p))
 
     @property
     def check_flags(self) -> list[str]:
@@ -110,10 +122,29 @@ ENVOY = ImageSpec(
     version_pattern=r"Envoy \d+\.\d+\.\d+, BoringSSL",
 )
 
+FIPS_MODULE = "OpenSSL FIPS Provider 3.5.9"
+"""The module of the FIPS variants: CMVP certificate 5586."""
+
+
+def _fips(spec: ImageSpec) -> ImageSpec:
+    """The FIPS variant of one release line: the same image plus the module."""
+    module = FIPS_MODULE.replace(".", r"\.")
+    pattern = rf"{spec.version_pattern}, {module} in FIPS mode"
+    return replace(spec, fips=True, version_pattern=pattern)
+
+
+NGINX_FIPS = _fips(NGINX)
+NGINX_STABLE_FIPS = _fips(NGINX_STABLE)
+HAPROXY_FIPS = _fips(HAPROXY)
+HAPROXY_LTS_FIPS = _fips(HAPROXY_LTS)
+
 # One image per proxy: the first release line.
 IMAGES = (NGINX, HAPROXY, CADDY, ENVOY)
-# Every release line. The profile matrix runs on all of them.
-ALL_IMAGES = (NGINX, NGINX_STABLE, HAPROXY, HAPROXY_LTS, CADDY, ENVOY)
+# The FIPS variants. One per proxy, then the other release lines.
+FIPS_IMAGES = (NGINX_FIPS, HAPROXY_FIPS)
+ALL_FIPS_IMAGES = (NGINX_FIPS, NGINX_STABLE_FIPS, HAPROXY_FIPS, HAPROXY_LTS_FIPS)
+# Every release line and every variant. The profile matrix runs on all of them.
+ALL_IMAGES = (NGINX, NGINX_STABLE, HAPROXY, HAPROXY_LTS, CADDY, ENVOY, *ALL_FIPS_IMAGES)
 
 
 def by_id(image_id: str) -> ImageSpec:

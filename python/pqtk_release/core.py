@@ -135,8 +135,13 @@ def image_versions(proxy: str, run: Runner) -> Versions:
     return found
 
 
-def image_tag(versions: Versions, number: str) -> str:
-    """The tag of a release image (IMG-R16). It is never ``latest``."""
+def image_tag(versions: Versions, number: str, suffix: str = "") -> str:
+    """The tag of a release image (IMG-R16). It is never ``latest``.
+
+    ``suffix`` is ``fips`` for the FIPS variant (IMG-R20), or empty.
+    """
+    if suffix not in ("", "fips"):
+        raise ReleaseError(f"not a valid tag suffix: {suffix!r}")
     lib_version = versions.tls_lib_version
     if (
         not _VERSION.fullmatch(versions.proxy_version)
@@ -145,7 +150,8 @@ def image_tag(versions: Versions, number: str) -> str:
         or not re.fullmatch(r"[1-9][0-9]*", number)
     ):
         raise ReleaseError(f"not a valid version for a tag: {versions!r}, release {number!r}")
-    return f"{versions.proxy_version}-{versions.tls_lib}{lib_version}-{names.PREFIX}{number}"
+    tag = f"{versions.proxy_version}-{versions.tls_lib}{lib_version}-{names.PREFIX}{number}"
+    return tag + (f"-{suffix}" if suffix else "")
 
 
 def plan(
@@ -177,7 +183,6 @@ def plan(
         raise ReleaseError(f"the event {event!r} cannot start a release")
     pins = load_versions()
     lines = [spec for spec in images.ALL_IMAGES if spec.proxy == release.name]
-    variants = [spec.id for spec in lines if spec.variant]
     out = []
     for spec in lines:
         if rehearsal:
@@ -186,11 +191,15 @@ def plan(
         else:
             ghcr = f"ghcr.io/{owner}/{spec.name}"
             hub = f"docker.io/{dockerhub}/{spec.name}"
-        test_filter = spec.id if spec.variant else " and not ".join([spec.id, *variants])
+        # A test id holds the line id. Leave out each other line whose id holds this id.
+        longer = [other.id for other in lines if other.id != spec.id and spec.id in other.id]
+        test_filter = " and not ".join([spec.id, *longer])
         out.append(
             {
                 "id": spec.id,
                 "image": spec.name,
+                "target": spec.target,
+                "tag_suffix": spec.suffix,
                 "build_arg": f"{spec.build_arg}={pins[spec.base_pin]}",
                 "dev_tag": spec.tag,
                 "ghcr": ghcr,

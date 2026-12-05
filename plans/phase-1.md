@@ -472,4 +472,4 @@ M1 is first and alone. After the M1 gate:
 - M5 (monitor) needs M2.1 and the log lines from M3. M5.11 changes the image log line, so it needs a small image release.
 - M0 runs when the PDF arrives. It must finish before M3.2.
 - M6 needs M3 for images; its binary part needs M2 and M5.
-- M7 is last.
+- M7 is last. Built and tested on 2026-12-04; see `m7-report.md`.

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from pqtk_harness.images import IMAGES, ImageSpec
+from pqtk_harness.images import FIPS_IMAGES, FIPS_MODULE, IMAGES, ImageSpec
 from pqtk_harness.versions import REPO_ROOT
 
 # One phrase per known limit of specs/00-context.md section 7.
@@ -77,3 +77,42 @@ def test_each_image_has_a_compose_example(spec: ImageSpec) -> None:
     assert compose.is_file()
     assert f"target: {spec.proxy}" in compose.read_text()
     assert f"images/{spec.proxy}/compose.yaml" in readme(spec)
+
+
+FIPS_CLAIM = (
+    "**This image is not FIPS 140-3 validated.** It holds the OpenSSL FIPS Provider 3.5.9, "
+    "built from the source of CMVP certificate 5586, and the provider runs in FIPS mode. "
+    "The certificate does not list this environment (Debian 13, a container)."
+)
+FIPS_LIMITS = [
+    "A group list with standalone `X25519` or `X448` stops the container",
+    "The module has no ChaCha20-Poly1305",
+    "It is not the FIPS module",
+    "A fix in a later OpenSSL release does not reach the module",
+    "it is not a compliance claim",
+]
+FIPS_FORBIDDEN = ["fips compliant", "fips certified", "fips-compliant", "fips approved image"]
+
+
+@pytest.mark.parametrize("spec", FIPS_IMAGES, ids=lambda spec: spec.id)
+def test_the_readme_of_a_fips_variant_states_the_claim_and_no_more(spec: ImageSpec) -> None:
+    """IMG-R35 (plan M7.4)."""
+    text = readme(spec)
+    assert FIPS_MODULE in text
+    assert FIPS_CLAIM in text
+    assert f"--target {spec.target}" in text
+    for phrase in FIPS_LIMITS:
+        assert phrase in text, f"images/{spec.proxy}/README.md does not say: {phrase}"
+    lower = text.lower()
+    for phrase in FIPS_FORBIDDEN:
+        assert phrase not in lower
+    # Each sentence with "validated" about the image says "not".
+    for line in text.splitlines():
+        if "validated" in line and "image" in line.lower():
+            assert "not FIPS 140-3 validated" in line, line
+
+
+@pytest.mark.parametrize("spec", IMAGES, ids=lambda spec: spec.id)
+def test_only_nginx_and_haproxy_describe_a_fips_variant(spec: ImageSpec) -> None:
+    has_variant = spec.proxy in {fips.proxy for fips in FIPS_IMAGES}
+    assert ("## The FIPS variant" in readme(spec)) == has_variant

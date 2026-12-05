@@ -116,6 +116,35 @@ Mount your file and set `PQTK_CONFIG` to its path. A full `nginx.conf`. It must 
 The image does not render a config then. It ignores `PQTK_BACKEND`, `PQTK_BACKEND_TLS`, `PQTK_MODE`, `PQTK_METRICS`, and `PQTK_FALLBACK_GROUPS`.
 The self-test still runs against `PQTK_LISTEN` with `PQTK_PROFILE`. A config that fails the profile stops the container.
 
+## The FIPS variant
+
+A second image, `pqtk-nginx` with a tag that ends in `-fips`, holds the OpenSSL FIPS Provider 3.5.9 and runs it in FIPS mode.
+Build it with the target `nginx-fips`:
+
+```sh
+docker build -f images/Dockerfile --target nginx-fips -t pqtk-nginx:dev-fips .
+```
+
+**This image is not FIPS 140-3 validated.** It holds the OpenSSL FIPS Provider 3.5.9, built from the source of CMVP certificate 5586, and the provider runs in FIPS mode. The certificate does not list this environment (Debian 13, a container).
+The certificate lists Ubuntu 22.04, Ubuntu 24.04, Debian 11, and Debian 12 on Intel and AMD processors, with no container. Ask your auditor what your environment needs. The image is a start for that work; it is not a compliance claim.
+
+What the variant does:
+
+- The build makes `fips.so` from the unmodified OpenSSL 3.5.9 source archive, with the commands of the security policy, and checks the SHA-256 of the archive. The proxy and its TLS library stay the files of the official image.
+- At each start, the entrypoint compares the module file with the build, runs the install step of the module (its self-tests), and turns FIPS mode on for the proxy. Then it checks that the proxy accepts `secp384r1` and refuses `X25519`. If one step fails, the container stops before it listens.
+- The settings, the profiles, and the group order equal the standard image. `X25519MLKEM768` is first: the module allows X25519 inside that hybrid group.
+- The startup line names the module: `OpenSSL FIPS Provider 3.5.9 in FIPS mode`.
+
+What differs from the standard image:
+
+- A group list with standalone `X25519` or `X448` stops the container. Do not put them in `PQTK_FALLBACK_GROUPS`.
+- The module has no ChaCha20-Poly1305. A client that offers ChaCha20 cipher suites only cannot connect.
+- The backend hop uses the same module. A backend that offers `X25519` only fails.
+- Your own config file (`PQTK_CONFIG`) runs in FIPS mode also.
+- The image replaces a value of `OPENSSL_CONF` and says so.
+- The self-test client is `pqtk-probe`. It is not the FIPS module. It proves the negotiated group, not a validation state.
+- The module stays at version 3.5.9 until a new certificate exists. A fix in a later OpenSSL release does not reach the module.
+
 ## Limits
 
 Read these before you rely on the image.

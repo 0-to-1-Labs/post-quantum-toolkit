@@ -43,12 +43,17 @@ def test_dockerfile_arg_defaults_equal_the_versions_file() -> None:
 
 def test_no_dockerfile_uses_an_unpinned_base() -> None:
     for dockerfile in dockerfiles():
+        stages: set[str] = set()
         for line in dockerfile.read_text().splitlines():
             if line.startswith("FROM "):
-                source = line.split()[1]
-                assert source.startswith("${") or source == "scratch", (
+                words = line.split()
+                source = words[1]
+                # A stage of the same file is pinned through its own FROM line.
+                assert source.startswith("${") or source == "scratch" or source in stages, (
                     f"{dockerfile}: FROM {source} does not use a pinned ARG"
                 )
+                if len(words) == 4 and words[2] == "AS":
+                    stages.add(words[3])
 
 
 def test_compose_examples_use_the_pinned_images() -> None:

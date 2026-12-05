@@ -93,8 +93,13 @@ def test_no_tag_is_latest_and_every_tag_is_safe_in_a_shell() -> None:
 def test_the_plan_of_a_tag_release_names_each_release_line() -> None:
     plan = core.plan("refs/tags/images/nginx/v3", "push", "0-To-1-Labs", "acme")
     assert plan["rehearsal"] is False
-    assert [line["id"] for line in plan["lines"]] == ["nginx", "nginx-stable"]
-    first, second = plan["lines"]
+    assert [line["id"] for line in plan["lines"]] == [
+        "nginx",
+        "nginx-stable",
+        "nginx-fips",
+        "nginx-stable-fips",
+    ]
+    first, second, fips, stable_fips = plan["lines"]
     pins = load_versions()
     assert first["build_arg"] == "NGINX_IMAGE=" + pins["NGINX_IMAGE"]
     assert second["build_arg"] == "NGINX_IMAGE=" + pins["NGINX_STABLE_IMAGE"]
@@ -102,8 +107,33 @@ def test_the_plan_of_a_tag_release_names_each_release_line() -> None:
     assert first["dockerhub"] == "docker.io/acme/pqtk-nginx"
     assert first["dev_tag"] == "pqtk-nginx:dev"
     assert second["dev_tag"] == "pqtk-nginx:dev-stable"
-    assert first["test_filter"] == "nginx and not nginx-stable"
-    assert second["test_filter"] == "nginx-stable"
+    assert first["test_filter"] == (
+        "nginx and not nginx-stable and not nginx-fips and not nginx-stable-fips"
+    )
+    assert second["test_filter"] == "nginx-stable and not nginx-stable-fips"
+    assert (first["target"], first["tag_suffix"]) == ("nginx", "")
+    # IMG-R20: the FIPS variant of each release line, in the same repository.
+    assert (fips["target"], fips["tag_suffix"]) == ("nginx-fips", "fips")
+    assert fips["build_arg"] == first["build_arg"]
+    assert fips["ghcr"] == first["ghcr"]
+    assert fips["dev_tag"] == "pqtk-nginx:dev-fips"
+    assert fips["test_filter"] == "nginx-fips"
+    assert stable_fips["build_arg"] == second["build_arg"]
+    assert stable_fips["dev_tag"] == "pqtk-nginx:dev-stable-fips"
+    assert stable_fips["test_filter"] == "nginx-stable-fips"
+
+
+def test_the_tag_of_a_fips_variant_ends_with_fips() -> None:
+    versions = core.Versions("1.31.10", "openssl", "3.5.9")
+    assert core.image_tag(versions, "1", "fips") == "1.31.10-openssl3.5.9-pqtk1-fips"
+    with pytest.raises(core.ReleaseError, match="suffix"):
+        core.image_tag(versions, "1", "latest")
+
+
+def test_only_nginx_and_haproxy_have_a_fips_variant() -> None:
+    for proxy in ("caddy", "envoy"):
+        plan = core.plan(f"refs/tags/images/{proxy}/v1", "push", "owner", "acme")
+        assert all(line["tag_suffix"] == "" for line in plan["lines"])
 
 
 def test_a_manual_run_goes_to_the_test_namespace_only() -> None:

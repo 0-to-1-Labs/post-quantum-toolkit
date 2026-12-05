@@ -1,0 +1,21 @@
+# The OpenSSL config of a FIPS variant (specs/01-pq-proxy-images.md, "FIPS variant").
+# The entrypoint writes fipsmodule.cnf with `openssl fipsinstall` at each start,
+# then sets OPENSSL_CONF to this file. The default provider is not loaded.
+config_diagnostics = 1
+openssl_conf = openssl_init
+
+.include /tmp/pqtk/fipsmodule.cnf
+
+[openssl_init]
+providers = provider_sect
+alg_section = algorithm_sect
+
+[provider_sect]
+fips = fips_sect
+base = base_sect
+
+[base_sect]
+activate = 1
+
+[algorithm_sect]
+default_properties = fips=yes

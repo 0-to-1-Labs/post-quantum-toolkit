@@ -19,5 +19,5 @@ def image_name(proxy: str) -> str:
 
 
 def image_tag(proxy: str, variant: str = "") -> str:
-    """The local test tag of one proxy image. ``variant`` names the other release line."""
+    """The local test tag of one proxy image. ``variant`` names the release line or the variant."""
     return f"{image_name(proxy)}:dev" + (f"-{variant}" if variant else "")

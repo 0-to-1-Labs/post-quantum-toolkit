@@ -70,10 +70,10 @@ Without it, a client that sends only a classical key share gets a classical hand
 
 - **Registry:** GHCR and Docker Hub. The same digest goes to both. Each copy is signed.
 - **TLS library:** OpenSSL, from the official images, for `pqtk-nginx` and `pqtk-haproxy`.
-- **FIPS:** a FIPS variant is in version 1. It is the last work item, and it starts with a fact check (open question 2).
+- **FIPS:** a FIPS variant is in version 1. The design is in "FIPS variant" below (user decisions, 2026-12-04).
   The variant makes no compliance claim (`00-context.md` section 7, item 5). It names the module and its certificate number only when a primary source confirms them.
 - **Names (user, 2026-12-04):** the project is Post Quantum Toolkit, and the prefix is `pqtk-` (`PQTK_` for variables). Before that date the prefix was `dk-`.
-- **FIPS group rule (2026-12-03):** if `X25519MLKEM768` is not available in FIPS mode, the FIPS variant puts `SecP256r1MLKEM768` first. IMG-R2 does not apply to the FIPS variant in that case; IMG-R20 states its own rule.
+- **FIPS group rule:** the rule of 2026-12-03 (`SecP256r1MLKEM768` first, if `X25519MLKEM768` is not available in FIPS mode) is not needed. `X25519MLKEM768` is approved in FIPS mode (`00-context.md` section 4.7). The FIPS variant uses the same group order as the standard image (user decision, 2026-12-04).
 - **ACME (2026-12-03):** `pqtk-nginx` does not include an ACME module. The docs show an ACME client as a sidecar. `pqtk-caddy` keeps its built-in ACME.
   (2026-12-04: `PQTK_ACME=on` turns it on. The default is the mounted certificate, as in every image. See IMG-R27.)
 - **ACME client (2026-12-04):** the sidecar example uses lego (`goacme/lego`, version 5.8.2, tested). It has an official image, a deploy hook, and an `EC384` key type.
@@ -175,6 +175,43 @@ The proxy offers the first tier of the profile only, and TLS 1.3 only. A backend
 `on` encrypts and accepts every certificate. It does not stop an active attacker. `verify` checks the chain against `PQTK_BACKEND_CA` and the name against the host part of `PQTK_BACKEND`.
 The startup self-test does not test the backend hop. The proof is the backend's own log or a probe run against the backend.
 
+### FIPS variant (2026-12-04)
+
+The facts are in `00-context.md` section 4.7. The user decided on 2026-12-04: the module is the OpenSSL FIPS Provider 3.5.9 (certificate 5586); the base stays the official Debian 13 image; the variant exists for linux/amd64 and linux/arm64; the group order equals the standard image.
+
+**What the variant is.** `pqtk-nginx` and `pqtk-haproxy` each have a second build target, `nginx-fips` and `haproxy-fips`, for each release line. The target is the standard image plus three things: the module file `fips.so`, an OpenSSL config file, and a marker file. The proxy binary, `libssl`, and `libcrypto` stay the files of the official image (IMG-R1).
+
+**Build.** A build stage on a pinned Debian 13 image downloads `openssl-3.5.9.tar.gz`, the archive that the security policy names. It checks the SHA-256 against the pin in `images/Dockerfile`. The pin equals the checksum file of the OpenSSL release on GitHub (2026-12-04); the address in the security policy redirects to the same file. It runs the commands of the policy, section 11.1: `./Configure enable-fips` and `make`. The target copies `providers/fips.so` into the OpenSSL modules directory of the image. Nothing else of that build enters the image.
+The module version does not follow Debian. It changes only when a new certificate exists; a person changes the pin.
+
+**Start.** The entrypoint of a FIPS variant does these steps before the standard sequence:
+
+1. Compare the SHA-256 of `fips.so` with the value that the build recorded in the marker file. Then run `openssl fipsinstall -pedantic` for the module. It runs the self-tests of the module and writes `fipsmodule.cnf`, with the integrity value of the module, to the run directory. The policy wants this step on each platform, so the image does it at each start, not at build time.
+2. Set `OPENSSL_CONF` to the config file of the image. It loads the FIPS provider and the base provider, and sets `default_properties = fips=yes`. The default provider is not loaded. A value of `OPENSSL_CONF` from the user is replaced, and the entrypoint says so.
+3. Check with `openssl list -providers` that the FIPS provider is active, that its version equals the marker file, and that the default provider is not active.
+4. Canary: check a small proxy config with the group `secp384r1`, then the same config with the group `X25519`. The proxy must accept the first and refuse the second. This shows that the proxy process itself, not only the `openssl` command, runs with the module.
+5. Refuse a group list that names a standalone group that the module does not allow (`X25519`, `X448`), with the reason. (The entrypoint does this check first.)
+
+If one step fails, the container exits non-zero before it listens (fail closed).
+
+**Status line.** `self-test PASS: nginx/1.31.10, OpenSSL 3.5.9, OpenSSL FIPS Provider 3.5.9 in FIPS mode, profile compat, group X25519MLKEM768, cipher …`. The provider version comes from `openssl list -providers`.
+
+**The claim text.** The startup output prints it on each start, and the README holds it:
+
+> limit: this image is not FIPS 140-3 validated. It holds the OpenSSL FIPS Provider 3.5.9, built from the source of CMVP certificate 5586, and the provider runs in FIPS mode. The certificate does not list this environment (Debian 13, a container).
+
+No text says "FIPS compliant", "FIPS validated", or "FIPS certified" about the image.
+
+**Limits to state in the README.**
+
+- The self-test client is `pqtk-probe` (rustls with aws-lc-rs). It is not the FIPS module. It proves the negotiated group, not the validation state.
+- The backend hop uses the same module. A backend that offers X25519 only fails.
+- With `PQTK_CONFIG`, the user's config runs in FIPS mode also. A config that names a non-approved algorithm fails the config check.
+- A fix in OpenSSL 3.5.10 or later does not reach the module. The module stays at the validated version.
+- The module has no ChaCha20-Poly1305. A client that offers ChaCha20 cipher suites only cannot connect. The startup output says so.
+
+**Tag.** `<proxy-version>-openssl<lib-version>-pqtk<n>-fips`. A release tag `images/<proxy>/v<n>` releases the standard lines and the FIPS lines of that proxy.
+
 ### Release (2026-12-04)
 
 A Git tag `images/<proxy>/v<n>` starts the release of one proxy. `<n>` is a whole number that grows by one with each release of that proxy.
@@ -230,7 +267,7 @@ Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `c
 - **IMG-R17** The image supports TCP pass-through with TLS termination (stream mode, `PQTK_MODE=tcp`) for non-HTTP backends, in `pqtk-nginx` and `pqtk-haproxy`. `pqtk-caddy` and `pqtk-envoy` refuse `PQTK_MODE=tcp` before they listen.
 - **IMG-R18** Under `compat`, a client that offers a hybrid group and sends a key share for a classical group only still negotiates the hybrid group.
 - **IMG-R19** An image that cannot apply the selected profile (for example, `cnsa` on `pqtk-caddy`) exits non-zero before it listens, and names the reason.
-- **IMG-R20** A FIPS variant exists for `pqtk-nginx` and `pqtk-haproxy`. Its tag carries the suffix `-fips`. Its startup line names the module and whether the module runs in FIPS mode. It passes the same handshake tests as the standard image, with one permitted difference: where the module cannot offer `X25519MLKEM768` in FIPS mode, the variant negotiates `SecP256r1MLKEM768` with a client that offers it.
+- **IMG-R20** A FIPS variant exists for `pqtk-nginx` and `pqtk-haproxy`, for linux/amd64 and linux/arm64. Its tag carries the suffix `-fips`. Its startup line names the module, the module version, and that the module runs in FIPS mode. It passes the same handshake tests as the standard image, with the same group order and one permitted difference: it refuses a client that offers ChaCha20-Poly1305 cipher suites only, because the module does not have that algorithm. (Changed 2026-12-04: the permitted difference for `SecP256r1MLKEM768` is gone; `X25519MLKEM768` is approved in FIPS mode. The ChaCha20 difference is new; T, the profile matrix.)
 - **IMG-R21** The `pqtk-nginx` docs ship a Compose example with an ACME client sidecar that obtains a certificate and triggers a reload.
 - **IMG-R22** Each image applies the profile's cipher list. `pqtk-nginx` and `pqtk-haproxy` refuse a client that offers only AES-128 suites, in TLS 1.3 and TLS 1.2. `pqtk-caddy` and `pqtk-envoy` refuse it in TLS 1.2 and state the TLS 1.3 limit at startup and in the README.
 - **IMG-R23** The startup output names each active limit in plain words: classical fallback under `compat`, the AES-128 limit, and a weak certificate.
@@ -242,6 +279,10 @@ Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `c
 - **IMG-R29** The release workflow runs the profile matrix against the pushed digest of each platform before that digest gets a tag. A failed test stops the release.
 - **IMG-R30** The release workflow stops when the digest of a tag differs between GHCR and Docker Hub.
 - **IMG-R31** A manual run of the release workflow publishes to a test namespace only and makes no GitHub release.
+- **IMG-R32** The FIPS variant builds its module from the source archive that the security policy of the certificate names. The build checks the SHA-256 of the archive against a pin. The variant changes no file of the standard image.
+- **IMG-R33** At each start, the FIPS variant runs the install step of the module (integrity check and self-tests) and the canary check. If one fails, the container exits non-zero before it listens, and names the reason.
+- **IMG-R34** The FIPS variant refuses a client that offers standalone `X25519` only, in TLS 1.3 and TLS 1.2. It refuses to start when a group list names `X25519` or `X448`, and names the reason.
+- **IMG-R35** The startup output and the README of the FIPS variant state that the image is not FIPS 140-3 validated, and name the certificate. No text claims compliance or validation for the image.
 
 ## Security requirements
 
@@ -272,7 +313,7 @@ Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `c
 Answered on 2026-12-02 and moved into Design: the HAProxy source-build question (yes, it offers hybrid groups) and the log-name question (names, with three spellings; Caddy logs nothing).
 
 1. Answered on 2026-12-04 and moved into Design: the sidecar example uses lego.
-2. Which FIPS module does the FIPS variant use? The facts are in `00-context.md` section 4.7 (2026-12-04): the OpenSSL FIPS Provider 3.5.9 has certificate 5586 with ML-KEM, and `X25519MLKEM768` is approved in FIPS mode. Open: the module choice, the base image, and the claim text wait for the user (plan M7.1 gate). This blocks IMG-R20.
+2. Answered on 2026-12-04 (user) and moved into Design, "FIPS variant": the OpenSSL FIPS Provider 3.5.9.
 3. Does nginx apply `ssl_ecdh_curve` from a non-default `server` block that shares a listen socket? Not verified. The image uses one `server` block, so the image is not affected. Spec 02 is.
 4. Answered on 2026-12-04 (user): the Unix socket backend is in version 1 (IMG-R28).
 5. Answered on 2026-12-04 (user): `pqtk-caddy` has an ACME mode (IMG-R27).

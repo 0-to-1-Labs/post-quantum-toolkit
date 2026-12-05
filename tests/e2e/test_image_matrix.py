@@ -251,11 +251,14 @@ def test_the_cipher_suite_of_a_default_client(harness: Harness, cell: Cell) -> N
 
 
 def test_chacha20(harness: Harness, cell: Cell) -> None:
-    """`compat` and `pq-required` permit ChaCha20-Poly1305. `cnsa` permits AES-256-GCM only."""
+    """`compat` and `pq-required` permit ChaCha20-Poly1305. `cnsa` permits AES-256-GCM only.
+    The FIPS module has no ChaCha20-Poly1305 (IMG-R20), and the startup output says so."""
     chacha = "TLS_CHACHA20_POLY1305_SHA256"
     args = ["-tls1_3", "-ciphersuites", chacha]
     result = harness.openssl_client(cell.host, PORT, groups=cell.client_groups, args=args)
-    if cell.cnsa:
+    limit = "limit: the FIPS module has no ChaCha20-Poly1305"
+    assert (limit in cell.container.stderr()) == (cell.spec.fips and not cell.cnsa)
+    if cell.cnsa or cell.spec.fips:
         assert not result.ok
     else:
         assert result.cipher_suite == chacha

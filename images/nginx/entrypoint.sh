@@ -24,6 +24,29 @@ tls_lib_version() {
     printf '%s' "$lib"
 }
 
+# FIPS variant: a config with one TLS client context that uses GROUP. It needs no certificate.
+fips_canary() {
+    cat >"$1" <<EOF
+pid $RUN_DIR/canary.pid;
+error_log /dev/stderr warn;
+events {}
+http {
+    client_body_temp_path $RUN_DIR/client_body;
+    proxy_temp_path $RUN_DIR/proxy;
+    fastcgi_temp_path $RUN_DIR/fastcgi;
+    uwsgi_temp_path $RUN_DIR/uwsgi;
+    scgi_temp_path $RUN_DIR/scgi;
+    server {
+        listen 127.0.0.1:8499;
+        location / {
+            proxy_pass https://127.0.0.1:8498;
+            proxy_ssl_conf_command Groups $2;
+        }
+    }
+}
+EOF
+}
+
 # The proxy can write a second copy of the access log to a file.
 LOG_FILE=yes
 

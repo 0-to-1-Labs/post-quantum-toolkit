@@ -21,6 +21,7 @@
 #   proxy_start FILE    start the proxy in the background; set `pid`
 #   proxy_version       print the proxy version
 #   tls_lib_version     print the TLS library and its version
+#   fips_canary FILE GROUP   (FIPS variants) write a small config that uses GROUP
 #
 # Sequence:
 #   1. Check the variables. Render the config from the profile.
@@ -39,6 +40,11 @@ TEMPLATE_DIR=/etc/$PREFIX
 RUN_DIR=/tmp/$PREFIX
 METRICS_PORT=9145
 DOCS_CERT="docs/certificates.md"
+# A FIPS variant holds this file: the version of the FIPS module, then the SHA-256 of fips.so.
+FIPS_MARK=$SHARE_DIR/fips-module
+FIPS_CONF=$TEMPLATE_DIR/openssl-fips.cnf
+FIPS_CERT=5586
+FIPS_TEXT=
 
 log() { printf '%s: %s\n' "$NAME" "$*" >&2; }
 fail() {
@@ -246,6 +252,53 @@ pqtk_lists() {
     PQTK_CIPHERS_COMMA=$(printf '%s' "$PQTK_CIPHERS" | sed 's/:/, /g')
 }
 
+# -- FIPS variant (IMG-R20, IMG-R33, IMG-R34). ----------------------------------
+# Install the module, turn FIPS mode on for every later OpenSSL process, and
+# prove that the proxy refuses a group that the module does not allow.
+pqtk_fips() {
+    [ -f "$FIPS_MARK" ] || return 0
+    if [ -n "${OPENSSL_CONF:-}" ] && [ "$OPENSSL_CONF" != "$FIPS_CONF" ]; then
+        log "OPENSSL_CONF is set to $OPENSSL_CONF. The FIPS variant replaces it with $FIPS_CONF."
+    fi
+    if [ -z "$PQTK_CONFIG" ]; then
+        for g in $(printf '%s' "$PQTK_GROUPS" | tr ':/' '  '); do
+            case $g in
+                [Xx]25519 | [Xx]448)
+                    fail "the FIPS module does not allow the group $g. Remove it from PQTK_FALLBACK_GROUPS."
+                    ;;
+            esac
+        done
+    fi
+    modules=$(OPENSSL_CONF=/dev/null openssl version -m | cut -d '"' -f 2)
+    fips_version=$(sed -n 1p "$FIPS_MARK")
+    if [ "$(sha256sum "$modules/fips.so" | cut -d ' ' -f 1)" != "$(sed -n 2p "$FIPS_MARK")" ]; then
+        fail "the FIPS module file $modules/fips.so differs from the file of the image build. This container stops now."
+    fi
+    if ! OPENSSL_CONF=/dev/null openssl fipsinstall -pedantic -quiet \
+        -module "$modules/fips.so" -out "$RUN_DIR/fipsmodule.cnf" >&2; then
+        fail "the install step of the FIPS module failed: the integrity check or a self-test of $modules/fips.so. This container stops now."
+    fi
+    export OPENSSL_CONF="$FIPS_CONF"
+    providers=$(openssl list -providers 2>&1) || fail "OpenSSL cannot load the FIPS module: $providers"
+    version=$(printf '%s\n' "$providers" | sed -n '/name: OpenSSL FIPS Provider/{n;s/^ *version: //p;}')
+    [ -n "$version" ] || fail "the OpenSSL FIPS Provider is not active"
+    [ "$version" = "$fips_version" ] ||
+        fail "the FIPS module has the version $version; this image holds the version $fips_version"
+    if printf '%s\n' "$providers" | grep -q 'OpenSSL Default Provider'; then
+        fail "the OpenSSL default provider is active. $SERVER is not in FIPS mode."
+    fi
+    # The canary. The proxy itself must accept an approved group and refuse standalone X25519.
+    fips_canary "$RUN_DIR/canary.conf" secp384r1
+    proxy_check "$RUN_DIR/canary.conf" ||
+        fail "the FIPS canary failed: $SERVER refused a config with the group secp384r1"
+    fips_canary "$RUN_DIR/canary.conf" X25519
+    if proxy_check "$RUN_DIR/canary.conf" 2>/dev/null; then
+        fail "the FIPS canary failed: $SERVER accepted the group X25519, so it is not in FIPS mode"
+    fi
+    rm -f "$RUN_DIR/canary.conf"
+    FIPS_TEXT=", OpenSSL FIPS Provider $version in FIPS mode"
+}
+
 tag_on() {
     case $1 in
         http | tcp) [ "$PQTK_MODE" = "$1" ] ;;
@@ -365,6 +418,14 @@ run_selftest() {
 
 # -- 6. One line per active limit.
 print_limits() {
+    if [ -n "$FIPS_TEXT" ]; then
+        log "limit: this image is not FIPS 140-3 validated. It holds the OpenSSL FIPS Provider $fips_version, built from the source of CMVP certificate $FIPS_CERT, and the provider runs in FIPS mode. The certificate does not list this environment (Debian 13, a container)."
+        case $PQTK_CIPHERSUITES in
+            *CHACHA20*)
+                log "limit: the FIPS module has no ChaCha20-Poly1305. A client that offers ChaCha20 cipher suites only cannot connect."
+                ;;
+        esac
+    fi
     if [ -z "$PQTK_CONFIG" ] && [ -n "$PQTK_CLASSICAL" ]; then
         log "limit: classical fallback is ON ($PQTK_CLASSICAL): old clients connect with no PQ protection"
     fi
@@ -418,6 +479,7 @@ pqtk_main() {
     pqtk_settings
     pqtk_lists
     mkdir -p "$RUN_DIR"
+    pqtk_fips
 
     if [ -n "$PQTK_CONFIG" ]; then
         CONF=$PQTK_CONFIG
@@ -450,7 +512,7 @@ pqtk_main() {
             stop_proxy
             exit 1
         fi
-        log "self-test PASS: $(proxy_version), $(tls_lib_version), profile $PQTK_PROFILE, group $group, cipher $cipher"
+        log "self-test PASS: $(proxy_version), $(tls_lib_version)$FIPS_TEXT, profile $PQTK_PROFILE, group $group, cipher $cipher"
     else
         log "self-test is OFF (PQTK_SELFTEST=off). This container has no proof of PQ key exchange."
     fi

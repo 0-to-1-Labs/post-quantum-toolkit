@@ -71,13 +71,13 @@ def build_image(probe_image: str) -> Callable[[ImageSpec], str]:
             return spec.tag
         if spec.id not in built:
             base = f"{spec.build_arg}={pinned(spec.base_pin)}"
-            built[spec.id] = _build(spec.proxy, spec.tag, base)
+            built[spec.id] = _build(spec.target, spec.tag, base)
         return built[spec.id]
 
     return build
 
 
-@pytest.fixture(params=images.IMAGES, ids=lambda spec: spec.id)
+@pytest.fixture(params=(*images.IMAGES, *images.FIPS_IMAGES), ids=lambda spec: spec.id)
 def spec(request: pytest.FixtureRequest) -> ImageSpec:
     """Each of the four proxy images, on its first release line."""
     selected: ImageSpec = request.param

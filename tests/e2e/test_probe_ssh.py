@@ -7,13 +7,16 @@ OpenSSH 10.3 client against the same server. Servers: OpenSSH 8.8, 9.9, and 10.3
 
 from __future__ import annotations
 
+import re
+import subprocess
 import time
 from collections.abc import Iterator
 
 import pytest
 
-from pqtk_harness import Container, Harness
-from pqtk_harness.versions import pinned
+from pqtk_harness import Container, Harness, names
+from pqtk_harness.harness import docker
+from pqtk_harness.versions import REPO_ROOT, pinned
 
 PORT = 2222  # the port of the linuxserver.io image
 
@@ -62,6 +65,11 @@ def test_the_prediction_equals_a_real_key_exchange(
     assert negotiated == expected
     assert result["predicted_kex_class"] == expected_class
     assert result["host_key_algorithms"]
+    # PRB-R22: each host key algorithm has a class. These servers are older than
+    # OpenSSH 10.6, so every host key is a classical signature.
+    assert len(result["host_key_classes"]) == len(result["host_key_algorithms"])
+    assert set(result["host_key_classes"]) == {"classical"}
+    assert result["host_key_pq_offered"] is False
 
 
 def test_the_client_list_in_the_data_file_is_the_real_default(
@@ -109,3 +117,75 @@ def test_a_port_that_is_not_ssh_gives_exit_2(
     assert result["error"]
     closed = harness.probe("ssh", "ssh8:9", "--json", "--timeout", "3")
     assert closed.exit_code == 2
+
+
+# -- PRB-R22: a server with a PQ host key type (OpenSSH 10.6 or later) --------
+
+PQ_HOST_KEY = "ssh-mldsa44-ed25519"
+
+
+@pytest.fixture(scope="module")
+def pq_server(harness: Harness, probe_image: str) -> Iterator[Container]:
+    """An OpenSSH server from Alpine edge, with the host keys of `ssh-keygen -A`."""
+    context = REPO_ROOT / "tools" / "openssh-pq"
+    docker(
+        "build", "-q", "-f", str(context / "Dockerfile"),
+        "--build-arg", f"ALPINE_EDGE_IMAGE={pinned('ALPINE_EDGE_IMAGE')}",
+        "-t", names.OPENSSH_PQ_IMAGE, str(context),
+        timeout=600,
+    )  # fmt: skip
+    server = harness.start(names.OPENSSH_PQ_IMAGE, "sshpq", certs=False)
+    deadline = time.monotonic() + 60
+    while harness.probe("ssh", f"sshpq:{PORT}", "--timeout", "2").exit_code != 0:
+        assert time.monotonic() < deadline, f"no SSH listener at sshpq:{PORT}"
+        time.sleep(0.5)
+    yield server
+
+
+def host_key_of_a_real_client(harness: Harness, *options: str) -> str:
+    """The host key algorithm that a real OpenSSH client of the same image uses."""
+    result = subprocess.run(
+        ["docker", "run", "--rm", "--network", harness.network, "--entrypoint", "ssh",
+         names.OPENSSH_PQ_IMAGE, "-vv", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
+         "-o", "UserKnownHostsFile=/dev/null", *options, "-p", str(PORT), "nobody@sshpq", "true"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )  # fmt: skip
+    found = re.search(r"^debug1: kex: host key algorithm: (\S+)", result.stderr, re.MULTILINE)
+    assert found, result.stderr
+    return found.group(1)
+
+
+def test_the_probe_gives_the_pq_host_key_type_the_class_hybrid(
+    harness: Harness, pq_server: Container
+) -> None:
+    run = harness.probe("ssh", f"sshpq:{PORT}", "--json")
+    assert run.exit_code == 0, run.stdout + run.stderr
+    result = run.json
+    version = re.fullmatch(r"SSH-2\.0-OpenSSH_(\d+)\.(\d+).*", result["server_version"])
+    assert version and (int(version.group(1)), int(version.group(2))) >= (10, 6), result
+    classes = dict(zip(result["host_key_algorithms"], result["host_key_classes"], strict=True))
+    assert classes[PQ_HOST_KEY] == "hybrid"
+    assert "unknown" not in classes.values(), classes
+    assert "classical" in classes.values()
+    assert result["host_key_pq_offered"] is True
+    text = harness.probe("ssh", f"sshpq:{PORT}").stdout
+    assert "host_key_pq_offered: true" in text
+
+
+def test_a_real_client_completes_the_key_exchange_with_the_pq_host_key(
+    harness: Harness, pq_server: Container
+) -> None:
+    """The proof that the type works: a real key exchange signed with that host key."""
+    wanted = host_key_of_a_real_client(harness, "-o", f"HostKeyAlgorithms={PQ_HOST_KEY}")
+    assert wanted == PQ_HOST_KEY
+
+
+def test_a_default_client_prefers_a_classical_host_key(
+    harness: Harness, pq_server: Container
+) -> None:
+    """A fact for spec 07: the PQ type is last in the default list of OpenSSH 10.6.
+    When this test fails, the default changed upstream: update spec 07 and section 4.5."""
+    assert host_key_of_a_real_client(harness) != PQ_HOST_KEY

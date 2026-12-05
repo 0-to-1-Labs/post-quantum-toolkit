@@ -35,12 +35,12 @@ CASES = [
     Case(
         "p384", ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-384", "-sha384"),
         "ecdsa-with-SHA384", "classical", "ECDSA P-384", 384, "classical", "id-ecPublicKey",
-        "interim",
+        "classical",
     ),
     Case(
         "p521", ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-521", "-sha512"),
         "ecdsa-with-SHA512", "classical", "ECDSA P-521", 521, "classical", "id-ecPublicKey",
-        "interim",
+        "classical",
     ),
     Case(
         "p256", ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256"),
@@ -55,7 +55,7 @@ CASES = [
     Case(
         "rsa3072", ("-newkey", "rsa:3072", "-sha384"),
         "sha384WithRSAEncryption", "classical", "RSA", 3072, "classical", "rsaEncryption",
-        "interim",
+        "classical",
     ),
     # A strong key with a SHA-256 signature: the weaker part decides.
     Case(
@@ -136,7 +136,7 @@ def test_a_failed_handshake_reports_no_certificate(harness: Harness, probe_image
 
 # -- M2.14: `check --require-cert` ----------------------------------------
 
-ORDER = {"weak": 0, "interim": 1, "pq": 2}
+ORDER = {"weak": 0, "classical": 1, "pq": 2}
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -153,7 +153,7 @@ def test_require_cert(harness: Harness, servers: dict[str, Container], case: Cas
     else:
         assert findings == []
 
-    for required in ("interim", "pq"):
+    for required in ("classical", "pq"):
         run = harness.probe("check", target, "--profile", "compat", "--json",
                             "--require-cert", required)  # fmt: skip
         result = run.json
@@ -170,7 +170,7 @@ def test_require_cert(harness: Harness, servers: dict[str, Container], case: Cas
 
 def test_require_cert_text_output(harness: Harness, servers: dict[str, Container]) -> None:
     run = harness.probe("check", f"rsa2048:{PORT}", "--profile", "compat",
-                        "--require-cert", "interim")  # fmt: skip
+                        "--require-cert", "classical")  # fmt: skip
     assert run.exit_code == 1
     assert "cert_strength: weak" in run.stdout
     assert "failure: the certificate strength is weak" in run.stdout

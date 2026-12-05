@@ -705,7 +705,7 @@ mod tests {
             cert_key_algorithm: None,
             cert_key_bits: None,
             cert_key_class: None,
-            cert_strength: Some(CertStrength::Interim),
+            cert_strength: Some(CertStrength::Classical),
             key_share: None,
             preference: (mode == "default").then(|| preference(Some(true), &[])),
             error: None,
@@ -911,7 +911,7 @@ mod tests {
 
     #[test]
     fn a_weak_certificate_is_a_finding_and_a_failure_with_require_cert() {
-        use CertStrength::{Interim, Pq, Weak};
+        use CertStrength::{Pq, Weak};
         let cert = |strength: Option<CertStrength>| {
             let mut h = handshake("default", "X25519MLKEM768");
             h.cert_strength = strength;
@@ -921,25 +921,34 @@ mod tests {
             judge_cert(&cert(Some(Weak)), None),
             Verdict::Finding(_)
         ));
-        assert_eq!(judge_cert(&cert(Some(Interim)), None), Verdict::Refused);
-        assert_eq!(judge_cert(&cert(Some(Pq)), None), Verdict::Refused);
-        assert!(matches!(
-            judge_cert(&cert(Some(Weak)), Some(Interim)),
-            Verdict::Failure(f) if f.contains("weak") && f.contains("interim")
-        ));
         assert_eq!(
-            judge_cert(&cert(Some(Interim)), Some(Interim)),
+            judge_cert(&cert(Some(CertStrength::Classical)), None),
             Verdict::Refused
         );
-        assert_eq!(judge_cert(&cert(Some(Pq)), Some(Interim)), Verdict::Refused);
+        assert_eq!(judge_cert(&cert(Some(Pq)), None), Verdict::Refused);
         assert!(matches!(
-            judge_cert(&cert(Some(Interim)), Some(Pq)),
+            judge_cert(&cert(Some(Weak)), Some(CertStrength::Classical)),
+            Verdict::Failure(f) if f.contains("weak") && f.contains("classical")
+        ));
+        assert_eq!(
+            judge_cert(
+                &cert(Some(CertStrength::Classical)),
+                Some(CertStrength::Classical)
+            ),
+            Verdict::Refused
+        );
+        assert_eq!(
+            judge_cert(&cert(Some(Pq)), Some(CertStrength::Classical)),
+            Verdict::Refused
+        );
+        assert!(matches!(
+            judge_cert(&cert(Some(CertStrength::Classical)), Some(Pq)),
             Verdict::Failure(_)
         ));
         assert_eq!(judge_cert(&cert(Some(Pq)), Some(Pq)), Verdict::Refused);
         // No certificate: a requirement cannot pass.
         assert!(matches!(
-            judge_cert(&cert(None), Some(Interim)),
+            judge_cert(&cert(None), Some(CertStrength::Classical)),
             Verdict::Failure(_)
         ));
         assert_eq!(judge_cert(&cert(None), None), Verdict::Refused);

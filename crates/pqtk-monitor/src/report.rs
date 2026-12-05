@@ -9,6 +9,10 @@ use crate::event::{self, NOT_AVAILABLE, UNKNOWN};
 use crate::store::Store;
 use crate::time::{self, DAY};
 
+/// What a classical connection lacks (MON-R19). The text has no condition and
+/// names no future event.
+pub const CLASSICAL_NOTE: &str = "a classical connection is not protected: it has no protection against an attack on classical key exchange";
+
 /// The limit line of every exposure report (MON-R18).
 pub const EXPOSURE_LIMIT: &str =
     "Traffic before the data start is unknown. For that period, treat every service as exposed.";
@@ -498,6 +502,7 @@ impl Report {
                 }
             }
         }
+        let _ = writeln!(out, "note: {CLASSICAL_NOTE}");
         let _ = writeln!(out, "top classical clients:");
         if self.top_classical_clients.is_empty() {
             let _ = writeln!(out, "  none");
@@ -566,6 +571,7 @@ impl Exposure {
             self.data_start.as_deref().unwrap_or("no data")
         );
         let _ = writeln!(out, "limit: {}", self.limit);
+        let _ = writeln!(out, "note: {CLASSICAL_NOTE}");
         if self.services.is_empty() {
             let _ = writeln!(out, "no service had a classical handshake in this range");
         }

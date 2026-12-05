@@ -74,7 +74,10 @@ one_of() { # NAME VALUE CHOICE...
 # -- 1a. Check the variables. --------------------------------------------------
 pqtk_settings() {
     NAME=$PREFIX-$SERVER
-    PQTK_PROFILE=${PQTK_PROFILE:-compat}
+    # The default is pq-required (IMG-R36). `compat` is an explicit choice of the user.
+    PROFILE_IS_DEFAULT=no
+    [ -n "${PQTK_PROFILE:-}" ] || PROFILE_IS_DEFAULT=yes
+    PQTK_PROFILE=${PQTK_PROFILE:-pq-required}
     PQTK_LISTEN=${PQTK_LISTEN:-8443}
     PQTK_CERT=${PQTK_CERT:-/certs/tls.crt}
     PQTK_KEY=${PQTK_KEY:-/certs/tls.key}
@@ -418,6 +421,9 @@ run_selftest() {
 
 # -- 6. One line per active limit.
 print_limits() {
+    if [ "$PROFILE_IS_DEFAULT" = yes ]; then
+        log "note: PQTK_PROFILE is not set. The default is pq-required: this proxy refuses every classical handshake. For old clients, set PQTK_PROFILE=compat; those connections then have no protection against an attack on classical key exchange."
+    fi
     if [ -n "$FIPS_TEXT" ]; then
         log "limit: this image is not FIPS 140-3 validated. It holds the OpenSSL FIPS Provider $fips_version, built from the source of CMVP certificate $FIPS_CERT, and the provider runs in FIPS mode. The certificate does not list this environment (Debian 13, a container)."
         case $PQTK_CIPHERSUITES in
@@ -427,7 +433,9 @@ print_limits() {
         esac
     fi
     if [ -z "$PQTK_CONFIG" ] && [ -n "$PQTK_CLASSICAL" ]; then
-        log "limit: classical fallback is ON ($PQTK_CLASSICAL): old clients connect with no PQ protection"
+        tls12=
+        [ "$PQTK_MIN_TLS" = 1.2 ] && tls12=" This covers every TLS 1.2 connection."
+        log "limit: classical fallback is ON ($PQTK_CLASSICAL): these connections have no protection against an attack on classical key exchange.$tls12"
     fi
     case $CHECK_FLAGS in
         *--allow-aes128-tls13*)

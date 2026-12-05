@@ -19,6 +19,9 @@ KNOWN_LIMITS = [
     "Hybrid handshakes are larger",
     "does not make a system compliant with CNSA 2.0, FIPS 140-3, or any other standard",
     "A classical certificate can be forged",
+    "A classical certificate is the weakest part of a PQ connection",
+    "no protection against an attack on classical key exchange",
+    "The default profile is `pq-required`",
     "Rotate such secrets",
 ]
 EVERY_IMAGE = [

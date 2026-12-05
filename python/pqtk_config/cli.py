@@ -31,7 +31,11 @@ def _parser() -> argparse.ArgumentParser:
     gen.add_argument("--server-version", required=True)
     gen.add_argument("--tls-lib", required=True)
     gen.add_argument("--tls-lib-version", required=True)
-    gen.add_argument("--profile", default="compat")
+    gen.add_argument(
+        "--profile",
+        default="pq-required",
+        help="pq-required (the default), compat, or cnsa. compat permits classical clients.",
+    )
     gen.add_argument("--format", choices=["fragment", "full", "json"], default="fragment")
     gen.add_argument(
         "--full", action="store_true", help="with --format json: a full config (Envoy, Traefik)"

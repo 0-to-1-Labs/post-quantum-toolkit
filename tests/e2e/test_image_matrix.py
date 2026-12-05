@@ -97,7 +97,10 @@ def test_the_self_test_prints_one_status_line(cell: Cell) -> None:
 def test_the_startup_output_names_each_active_limit(cell: Cell) -> None:
     """IMG-R23."""
     stderr = cell.container.stderr()
-    fallback = "limit: classical fallback is ON (secp384r1): old clients connect with no PQ"
+    fallback = (
+        "limit: classical fallback is ON (secp384r1): these connections have no protection "
+        "against an attack on classical key exchange. This covers every TLS 1.2 connection."
+    )
     assert (fallback in stderr) == (cell.profile == "compat")
     aes128 = f"limit: {cell.spec.name} accepts {AES128} in TLS 1.3"
     assert (aes128 in stderr) == (not cell.spec.limits_tls13_ciphers)

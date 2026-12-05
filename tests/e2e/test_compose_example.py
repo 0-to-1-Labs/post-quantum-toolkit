@@ -64,7 +64,7 @@ def test_the_self_test_line(example: Example) -> None:
     lines = [line for line in example.logs().splitlines() if "self-test" in line]
     assert len(lines) == 1, example.logs()
     assert "self-test PASS" in lines[0]
-    assert "profile compat, group X25519MLKEM768" in lines[0]
+    assert "profile pq-required, group X25519MLKEM768" in lines[0]
 
 
 def test_the_probe_reads_the_hybrid_group(example: Example, probe_image: str) -> None:

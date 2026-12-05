@@ -24,7 +24,8 @@ from pqtk_harness.versions import pinned
 
 PORT = 8443
 HYBRID = "X25519MLKEM768"
-BACKEND = {"PQTK_BACKEND": "backend:80"}
+# `compat` is an explicit choice: these tests cover the fallback and TLS 1.2 also.
+BACKEND = {"PQTK_BACKEND": "backend:80", "PQTK_PROFILE": "compat"}
 CONF_NAME = {
     "nginx": "nginx.conf",
     "haproxy": "haproxy.cfg",
@@ -220,9 +221,9 @@ def test_a_native_config_from_the_user_gets_the_self_test(
     config = tmp_path / "native"
     config.write_text(rendered_config(harness, spec, image, tmp_path))
     host = f"native-{spec.id}"
-    container = harness.start_proxy(
-        image, host, {"PQTK_CONFIG": native_path(spec)}, files={native_path(spec): config}
-    )
+    # The config is the `compat` render, so the self-test must check that profile.
+    env = {"PQTK_CONFIG": native_path(spec), "PQTK_PROFILE": "compat"}
+    container = harness.start_proxy(image, host, env, files={native_path(spec): config})
     stderr = container.stderr()
     assert f"PQTK_CONFIG is set: {spec.name} uses your config file {native_path(spec)}" in stderr
     assert "self-test PASS" in stderr

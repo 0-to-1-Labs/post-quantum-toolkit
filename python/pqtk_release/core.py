@@ -245,8 +245,13 @@ def identity(repository: str, workflow: str, ref: str) -> str:
 
 
 SIGNATURE_LIMIT = (
-    "The signature is classical: cosign signs with ECDSA P-256. "
-    "It proves who built the image today. It gives no protection against a future quantum computer."
+    "The cosign signature and the provenance are classical: cosign signs with ECDSA P-256. "
+    "An attacker who can attack classical signatures can forge it. "
+    "A SHA-256 digest does not depend on a signature: pin the image by the digest of the "
+    "file `DIGESTS`, and check that file with its SLH-DSA signature."
+)
+DIGESTS_VERIFY = (
+    "openssl pkeyutl -verify -in DIGESTS -pubin -inkey pqtk-release.pub -sigfile DIGESTS.sig"
 )
 
 
@@ -289,6 +294,12 @@ Verify the signature and the SBOM before you run the image:
 ```
 {verify}
 ```
+
+A maintainer adds the files `DIGESTS` and `DIGESTS.sig` to this release after a check of
+both registries from outside GitHub. The key is `pqtk-release.pub` in the repository.
+Compare the digest above with `DIGESTS`, then verify (OpenSSL 3.5 or later):
+
+    {DIGESTS_VERIFY}
 
 Tests against this digest, on linux/amd64 and linux/arm64: {test_result}
 

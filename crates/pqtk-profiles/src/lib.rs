@@ -101,16 +101,16 @@ impl Server {
     }
 }
 
-/// The thresholds for the `interim` certificate strength.
+/// The thresholds for the `classical` certificate strength.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CertStrengthRules {
-    /// The smallest RSA modulus, in bits, that counts as `interim`.
-    pub rsa_interim_min_bits: u32,
-    /// The ECDSA curves that count as `interim`, by NIST name.
-    pub ecdsa_interim_curves: Vec<String>,
-    /// The classical signature algorithms that count as `interim`, by OpenSSL name.
-    pub interim_signatures: Vec<String>,
+    /// The smallest RSA modulus, in bits, that counts as `classical`.
+    pub rsa_classical_min_bits: u32,
+    /// The ECDSA curves that count as `classical`, by NIST name.
+    pub ecdsa_classical_curves: Vec<String>,
+    /// The classical signature algorithms that count as `classical`, by OpenSSL name.
+    pub classical_signatures: Vec<String>,
 }
 
 /// The SSH client whose negotiation the probe predicts.
@@ -123,6 +123,10 @@ pub struct SshRules {
     pub client_kex: Vec<String>,
     /// The key exchange algorithms that are hybrid.
     pub hybrid_kex: Vec<String>,
+    /// The host key algorithms that combine a PQ and a classical signature.
+    pub hybrid_host_keys: Vec<String>,
+    /// The host key algorithms that are classical signatures.
+    pub classical_host_keys: Vec<String>,
 }
 
 impl SshRules {
@@ -135,6 +139,18 @@ impl SshRules {
             Some(GroupClass::Classical)
         } else {
             None
+        }
+    }
+
+    /// The class of a host key algorithm: `hybrid`, `classical`, or `unknown`
+    /// for a name that the table does not hold. The probe does not guess.
+    pub fn host_key_class(&self, algorithm: &str) -> &'static str {
+        if self.hybrid_host_keys.iter().any(|a| a == algorithm) {
+            "hybrid"
+        } else if self.classical_host_keys.iter().any(|a| a == algorithm) {
+            "classical"
+        } else {
+            "unknown"
         }
     }
 
@@ -437,7 +453,7 @@ impl Profiles {
         &self.ssh
     }
 
-    /// The thresholds for the `interim` certificate strength.
+    /// The thresholds for the `classical` certificate strength.
     pub fn cert_strength(&self) -> &CertStrengthRules {
         &self.cert_strength
     }
@@ -829,13 +845,46 @@ mod tests {
     }
 
     #[test]
-    fn the_interim_thresholds_are_the_cnsa_1_0_choice() {
+    fn a_host_key_algorithm_has_a_class() {
+        let p = Profiles::embedded().unwrap();
+        let ssh = p.ssh();
+        assert_eq!(ssh.host_key_class("ssh-mldsa44-ed25519"), "hybrid");
+        assert_eq!(ssh.host_key_class("ssh-mldsa44-ed25519-cert"), "hybrid");
+        for name in [
+            "ssh-ed25519",
+            "rsa-sha2-512",
+            "ecdsa-sha2-nistp384",
+            "ssh-ed25519-cert-v01@openssh.com",
+        ] {
+            assert_eq!(ssh.host_key_class(name), "classical", "{name}");
+        }
+        // Every classical type has the same class: no size ranks above another.
+        assert_eq!(
+            ssh.host_key_class("ecdsa-sha2-nistp521"),
+            ssh.host_key_class("ecdsa-sha2-nistp256")
+        );
+        assert_eq!(ssh.host_key_class("ssh-mldsa87-p384"), "unknown");
+        assert_eq!(ssh.host_key_class(""), "unknown");
+        assert!(
+            ssh.hybrid_host_keys
+                .iter()
+                .all(|a| !ssh.classical_host_keys.contains(a))
+        );
+    }
+
+    #[test]
+    fn the_classical_thresholds_are_the_cnsa_1_0_choice() {
         let p = Profiles::embedded().unwrap();
         let rules = p.cert_strength();
-        assert_eq!(rules.rsa_interim_min_bits, 3072);
-        assert_eq!(rules.ecdsa_interim_curves, ["P-384", "P-521"]);
-        assert!(!rules.interim_signatures.iter().any(|s| s.contains("256")));
-        assert!(!rules.interim_signatures.iter().any(|s| s.contains("sha1")));
+        assert_eq!(rules.rsa_classical_min_bits, 3072);
+        assert_eq!(rules.ecdsa_classical_curves, ["P-384", "P-521"]);
+        assert!(!rules.classical_signatures.iter().any(|s| s.contains("256")));
+        assert!(
+            !rules
+                .classical_signatures
+                .iter()
+                .any(|s| s.contains("sha1"))
+        );
     }
 
     #[test]
@@ -1084,13 +1133,15 @@ C = { class = "classical" }
 S13 = { tls = "1.3" }
 S12 = { tls = "1.2" }
 [cert_strength]
-rsa_interim_min_bits = 3072
-ecdsa_interim_curves = ["P-384"]
-interim_signatures = ["ecdsa-with-SHA384"]
+rsa_classical_min_bits = 3072
+ecdsa_classical_curves = ["P-384"]
+classical_signatures = ["ecdsa-with-SHA384"]
 [ssh]
 client = "test"
 client_kex = ["hy", "cl"]
 hybrid_kex = ["hy"]
+hybrid_host_keys = ["hk-hy"]
+classical_host_keys = ["hk-cl"]
 "#;
 
     /// A file with one profile `p`. Only the fault under test makes it invalid.

@@ -1,6 +1,6 @@
 # pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For Envoy 1.39.6 with boringssl 1.39.6.
-# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+# Classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 # Put this object in `common_tls_context` of the DownstreamTlsContext.
 # Without `ecdh_curves`, Envoy offers no hybrid group (tested).
 tls_params:
@@ -21,6 +21,6 @@ tls_params:
 #       path: "%PATH(NQ)%"
 #       status: "%RESPONSE_CODE%"
 WARNING: Envoy does not support SecP256r1MLKEM768. The fragment omits each of them.
-WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+WARNING: classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 WARNING: Envoy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3, and no setting changes that. The fragment sets the cipher list for TLS 1.2 only.
 VERIFY: pqtk-probe check <host:port> --profile compat --allow-aes128-tls13

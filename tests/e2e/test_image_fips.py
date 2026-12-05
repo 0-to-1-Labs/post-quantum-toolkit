@@ -18,7 +18,8 @@ from pqtk_harness.images import ALL_FIPS_IMAGES, FIPS_IMAGES, FIPS_MODULE, HAPRO
 from pqtk_harness.versions import REPO_ROOT
 
 PORT = 8443
-BACKEND = {"PQTK_BACKEND": "backend:80"}
+# `compat` is an explicit choice: these tests cover the fallback and TLS 1.2 also.
+BACKEND = {"PQTK_BACKEND": "backend:80", "PQTK_PROFILE": "compat"}
 STANDARD = {"nginx": NGINX, "haproxy": HAPROXY}
 HYBRIDS = ("X25519MLKEM768", "SecP256r1MLKEM768")
 CLAIM = (

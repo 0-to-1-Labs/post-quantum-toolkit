@@ -253,7 +253,12 @@ def test_a_group_that_the_server_lacks_is_omitted_with_a_warning() -> None:
 def test_the_warnings(tmp_path: Path) -> None:
     nginx = make(TESTED[0], "compat")
     assert any("classical fallback is ON (secp384r1)" in w for w in nginx.warnings)
-    assert "# Classical fallback is ON (secp384r1)" in nginx.text
+    # GEN-R20: the comment names the fallback connections as not protected.
+    assert (
+        "# Classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, "
+        "have no protection against an attack on classical key exchange."
+    ) in nginx.text
+    assert "quantum" not in nginx.text.lower()
     assert not any("fallback" in w for w in make(TESTED[0], "pq-required").warnings)
     assert any("not a CNSA 2.0 compliance claim" in w for w in make(TESTED[0], "cnsa").warnings)
     for server in TESTED[3:]:  # Caddy, Traefik, Envoy: GEN-R17

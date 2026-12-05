@@ -112,9 +112,9 @@ def test_both_tools_agree_on_each_proxy_image(
     assert result["negotiated_group"] == "X25519MLKEM768"
     scan = harness.pqcscan(host, 8443)
     assert result["negotiated_group"] in supported(scan)
-    # The compat profile has two hybrid groups and no pure PQ group. Caddy and
-    # Envoy support the first of the two only.
+    # The default profile, pq-required, has three hybrid groups and no pure PQ
+    # group. Caddy and Envoy support the first of the three only.
     expected = {"X25519MLKEM768"}
     if spec.proxy in ("nginx", "haproxy"):
-        expected.add("SecP256r1MLKEM768")
+        expected |= {"SecP256r1MLKEM768", "SecP384r1MLKEM1024"}
     assert supported(scan) == expected, scan

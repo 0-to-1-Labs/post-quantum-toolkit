@@ -44,7 +44,10 @@ def test_generate_prints_the_fragment_on_stdout_and_the_rest_on_stderr(
     assert code == 0
     assert "ssl_ecdh_curve X25519MLKEM768:SecP256r1MLKEM768/secp384r1;" in out
     assert "warning" not in out
-    assert "pqtk-config: warning: classical fallback is ON (secp384r1)" in err
+    assert (
+        "pqtk-config: warning: classical fallback is ON (secp384r1). These connections, and every "
+        "TLS 1.2 connection, have no protection against an attack on classical key exchange."
+    ) in err
     assert "pqtk-config: verify the result: pqtk-probe check <host:port> --profile compat" in err
 
 
@@ -96,7 +99,7 @@ def test_the_full_format_and_its_options(capsys: pytest.CaptureFixture[str]) -> 
 
 
 def test_the_fallback_option(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, err = run(capsys, "generate", *NGINX, "--fallback-groups", "")
+    code, out, err = run(capsys, "generate", *NGINX, "--profile", "compat", "--fallback-groups", "")
     assert code == 0
     assert "ssl_ecdh_curve X25519MLKEM768:SecP256r1MLKEM768;" in out
     assert "fallback" not in err
@@ -207,8 +210,10 @@ def test_detect_reads_each_server() -> None:
     assert "Confirm that mod_ssl loads the same library" in found[3].note
     assert found[0].generate_command("pqtk-config") == (
         "pqtk-config generate --server nginx --server-version 1.31.10 "
-        "--tls-lib openssl --tls-lib-version 3.5.9 --profile compat"
+        "--tls-lib openssl --tls-lib-version 3.5.9"
     )
+    # GEN-R19: the printed command has no `compat`; a named profile is the user's choice.
+    assert found[0].generate_command("pqtk-config", "compat").endswith(" --profile compat")
 
 
 def test_detect_finds_nothing_on_an_empty_host() -> None:
@@ -241,3 +246,13 @@ def test_a_dangerous_ssh_host_is_refused(host: str) -> None:
         detect.ssh_command(host, ["nginx", "-V"])
     with pytest.raises(detect.DetectError):
         detect.ssh_runner(host)
+
+
+def test_the_default_profile_is_pq_required(capsys: pytest.CaptureFixture[str]) -> None:
+    """GEN-R19: with no --profile the fragment has no classical group."""
+    code, out, err = run(capsys, "generate", *NGINX)
+    assert code == 0
+    assert "ssl_ecdh_curve X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024;" in out
+    assert "secp384r1" not in out
+    assert "fallback" not in err
+    assert "--profile pq-required" in err

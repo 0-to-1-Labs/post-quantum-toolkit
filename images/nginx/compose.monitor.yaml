@@ -53,6 +53,9 @@ services:
       target: nginx
     environment:
       PQTK_BACKEND: backend:80
+      # This example shows the monitor, so it needs classical connections to count.
+      # `compat` is an explicit choice here: its fallback connections have no
+      # protection against an attack on classical key exchange.
       PQTK_PROFILE: compat
       PQTK_SERVICE: web
       PQTK_ACCESS_LOG_FILE: /logs/access.log

@@ -43,7 +43,9 @@ services:
       target: caddy
     environment:
       PQTK_BACKEND: backend:80
-      PQTK_PROFILE: compat
+      # The default profile is pq-required: the proxy refuses every classical handshake.
+      # For old clients, set `PQTK_PROFILE: compat`. Those connections then have no
+      # protection against an attack on classical key exchange.
     ports:
       - "127.0.0.1:${PQTK_EXAMPLE_PORT:-8443}:8443"
     volumes:

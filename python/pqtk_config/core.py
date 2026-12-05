@@ -387,6 +387,16 @@ http:
 _SAFE = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/@[]-")
 
 
+def _unprotected(tls12: bool) -> str:
+    """What a fallback connection lacks (GEN-R20). No condition, and no future event."""
+    who = (
+        "These connections, and every TLS 1.2 connection, have"
+        if tls12
+        else "These connections have"
+    )
+    return f"{who} no protection against an attack on classical key exchange."
+
+
 def _safe(name: str, value: str) -> str:
     """A value that goes into a config: a small set of characters only."""
     if not value or not set(value) <= _SAFE:
@@ -441,8 +451,7 @@ def generate(
         )
     if lists.classical:
         warnings.append(
-            f"classical fallback is ON ({', '.join(lists.classical)}): "
-            "old clients connect with no PQ protection."
+            f"classical fallback is ON ({', '.join(lists.classical)}). " + _unprotected(tls12)
         )
     if not entry.tls13_ciphers:
         warnings.append(
@@ -466,8 +475,7 @@ def generate(
     ]
     if lists.classical:
         header.append(
-            f"# Classical fallback is ON ({', '.join(lists.classical)}): "
-            "old clients connect with no PQ protection."
+            f"# Classical fallback is ON ({', '.join(lists.classical)}). " + _unprotected(tls12)
         )
     head = "\n".join(header) + "\n"
 

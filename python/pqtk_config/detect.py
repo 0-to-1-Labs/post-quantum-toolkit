@@ -35,11 +35,13 @@ class Found:
     tls_lib_version: str
     note: str = ""
 
-    def generate_command(self, tool: str, profile: str = "compat") -> str:
-        return (
+    def generate_command(self, tool: str, profile: str = "") -> str:
+        """The command for this server. With no profile, the tool uses its default (GEN-R19)."""
+        command = (
             f"{tool} generate --server {self.server} --server-version {self.server_version} "
-            f"--tls-lib {self.tls_lib} --tls-lib-version {self.tls_lib_version} --profile {profile}"
+            f"--tls-lib {self.tls_lib} --tls-lib-version {self.tls_lib_version}"
         )
+        return command + (f" --profile {profile}" if profile else "")
 
 
 def local_runner(command: Sequence[str]) -> str | None:

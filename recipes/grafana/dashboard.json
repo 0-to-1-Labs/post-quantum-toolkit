@@ -63,7 +63,7 @@
     {
       "id": 2,
       "title": "Classical share",
-      "description": "Connections with a classical group. They have no PQ protection.",
+      "description": "Connections with a classical group. They are not protected: they have no protection against an attack on classical key exchange.",
       "type": "stat",
       "datasource": {
         "type": "prometheus",

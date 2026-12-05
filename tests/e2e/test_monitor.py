@@ -132,6 +132,10 @@ def test_the_table_report_and_the_exposure_report(example: Example) -> None:
     assert "service: web" in exposure
     assert "classical: 30 of 100 (30%)" in exposure
     assert "limit: Traffic before the data start is unknown" in exposure
+    # MON-R19: plain words, with no condition and no future event.
+    note = "note: a classical connection is not protected: it has no protection against an attack"
+    assert note in exposure
+    assert "quantum" not in exposure.lower()
 
 
 def test_the_metrics_endpoint_of_the_sidecar(example: Example) -> None:
@@ -214,10 +218,14 @@ def test_exposure_lists_only_the_service_with_classical_traffic(
 ) -> None:
     """MON-R18, with two services. One is `pqtk-haproxy`: its group spelling is upper case."""
     shop = harness.start_proxy(
-        build_image(HAPROXY), "mon-shop", {"PQTK_BACKEND": "backend:80", "PQTK_SERVICE": "shop"}
+        build_image(HAPROXY),
+        "mon-shop",
+        {"PQTK_BACKEND": "backend:80", "PQTK_SERVICE": "shop", "PQTK_PROFILE": "compat"},
     )
     api = harness.start_proxy(
-        build_image(NGINX), "mon-api", {"PQTK_BACKEND": "backend:80", "PQTK_SERVICE": "api"}
+        build_image(NGINX),
+        "mon-api",
+        {"PQTK_BACKEND": "backend:80", "PQTK_SERVICE": "api", "PQTK_PROFILE": "compat"},
     )
     requests(harness, "mon-shop", 6)
     requests(harness, "mon-shop", 2, "--curves", "secp384r1")

@@ -143,8 +143,9 @@ impl From<ModeArg> for Mode {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum RequireCert {
-    /// RSA 3072 or more, or ECDSA P-384 or P-521, with SHA-384 or SHA-512.
-    Interim,
+    /// A classical certificate with a current key size and hash: RSA 3072 or more,
+    /// or ECDSA P-384 or P-521, with SHA-384 or SHA-512. Not a safe state.
+    Classical,
     /// ML-DSA or SLH-DSA.
     Pq,
 }
@@ -406,6 +407,8 @@ fn run() -> ExitCode {
                     "host_key_algorithms: {}",
                     result.host_key_algorithms.join(",")
                 );
+                println!("host_key_classes: {}", result.host_key_classes.join(","));
+                println!("host_key_pq_offered: {}", result.host_key_pq_offered);
                 println!(
                     "predicted_kex: {} ({}), for the client {}",
                     show(&result.predicted_kex),
@@ -435,7 +438,7 @@ fn run() -> ExitCode {
                 tls: options(Mode::Default, &common),
                 allow_aes128_tls13,
                 require_cert: require_cert.map(|r| match r {
-                    RequireCert::Interim => CertStrength::Interim,
+                    RequireCert::Classical => CertStrength::Classical,
                     RequireCert::Pq => CertStrength::Pq,
                 }),
                 cross_check: cross_check.then(|| openssl.unwrap_or_else(|| "openssl".into())),

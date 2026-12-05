@@ -31,7 +31,7 @@ def tls_result() -> dict[str, Any]:
         "cert_key_algorithm": "ECDSA P-384",
         "cert_key_bits": 384,
         "cert_key_class": "classical",
-        "cert_strength": "interim",
+        "cert_strength": "classical",
         "key_share": None,
         "preference": {
             "server_prefers_hybrid": True,

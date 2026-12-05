@@ -42,6 +42,12 @@ pub struct SshResult {
     pub kex_algorithms: Vec<String>,
     /// The host key algorithm list of the server, in its order.
     pub host_key_algorithms: Vec<String>,
+    /// The class of each host key algorithm, in the same order: `hybrid`,
+    /// `classical`, or `unknown`. A host key is a signature key.
+    pub host_key_classes: Vec<&'static str>,
+    /// True when the server offers a host key algorithm of the class `hybrid`.
+    /// It says what the server offers, not which key a client uses.
+    pub host_key_pq_offered: bool,
     /// The client whose negotiation the probe predicts, from `profiles.toml`.
     pub client: String,
     /// The key exchange algorithm that this client negotiates with the
@@ -242,6 +248,8 @@ pub fn probe_ssh(target: &Target, timeout: Duration, profiles: &Profiles) -> Ssh
         server_version: None,
         kex_algorithms: Vec::new(),
         host_key_algorithms: Vec::new(),
+        host_key_classes: Vec::new(),
+        host_key_pq_offered: false,
         client: rules.client.clone(),
         predicted_kex: None,
         predicted_kex_class: None,
@@ -257,6 +265,13 @@ pub fn probe_ssh(target: &Target, timeout: Duration, profiles: &Profiles) -> Ssh
                 result.predicted_kex_class = rules.kex_class(kex);
             }
             result.kex_algorithms = facts.kexinit.kex_algorithms;
+            result.host_key_classes = facts
+                .kexinit
+                .host_key_algorithms
+                .iter()
+                .map(|a| rules.host_key_class(a))
+                .collect();
+            result.host_key_pq_offered = result.host_key_classes.contains(&"hybrid");
             result.host_key_algorithms = facts.kexinit.host_key_algorithms;
         }
         Err(reason) => result.error = Some(reason),

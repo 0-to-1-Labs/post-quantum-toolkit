@@ -57,7 +57,7 @@ expect() {
 out=$("$probe" tls "127.0.0.1:$port")
 expect "negotiated_group: X25519MLKEM768" "default mode negotiates the hybrid group"
 expect "server_prefers_hybrid: true" "the server prefers the hybrid group"
-expect "cert_strength: interim" "the probe reads the certificate"
+expect "cert_strength: classical" "the probe reads the certificate"
 
 out=$("$probe" tls "127.0.0.1:$port" --mode classical-only)
 expect "negotiated_group: secp384r1" "classical-only mode negotiates secp384r1"

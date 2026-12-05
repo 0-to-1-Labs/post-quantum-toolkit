@@ -25,7 +25,7 @@ docker compose -f images/envoy/compose.yaml logs pqtk-envoy | grep -E 'self-test
 Expected first line:
 
 ```
-pqtk-envoy: self-test PASS: Envoy 1.39.6, BoringSSL, profile compat, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
+pqtk-envoy: self-test PASS: Envoy 1.39.6, BoringSSL, profile pq-required, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
 ```
 
 Check it from outside the container, with two different clients:
@@ -35,7 +35,7 @@ pqtk-probe tls localhost:8443 --json
 openssl s_client -connect localhost:8443 -brief </dev/null 2>&1 | grep -E 'Negotiated TLS1.3 group|Peer Temp Key'
 ```
 
-`openssl` must be version 3.5 or later. An older client cannot offer a hybrid group; under `compat` it gets the classical fallback.
+`openssl` must be version 3.5 or later. An older client cannot offer a hybrid group. The default profile, `pq-required`, refuses it. Under `compat` it gets the classical fallback, and that connection is not protected.
 
 The Compose example makes a self-signed test certificate. For real use, mount your own certificate and key.
 
@@ -46,7 +46,7 @@ The variables are the same in every image.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PQTK_BACKEND` | required | The backend address: `host:port`, or `unix:/absolute/path` for a Unix socket. A Unix socket takes `PQTK_BACKEND_TLS=off` only. |
-| `PQTK_PROFILE` | `compat` | `compat` and `pq-required`. See "Profiles". |
+| `PQTK_PROFILE` | `pq-required` | `compat` and `pq-required`. See "Profiles". `compat` is an explicit choice for old clients. |
 | `PQTK_CERT`, `PQTK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. The user with uid 101 must be able to read both. |
 | `PQTK_LISTEN` | `8443` | The TLS port. It must be above 1024. |
 | `PQTK_SELFTEST` | `on` | `off` skips the self-test. The container then has no proof, and it says so. |
@@ -66,7 +66,7 @@ It runs with `--cap-drop ALL`, `--security-opt no-new-privileges`, and a read-on
 
 | Profile | What the server accepts |
 |---|---|
-| `compat` | Hybrid groups first. A classical fallback (`secp384r1`) for old clients. TLS 1.3 and TLS 1.2. |
+| `compat` | Your explicit choice, for old clients. Hybrid groups first, then a classical fallback (`secp384r1`). TLS 1.3 and TLS 1.2. The fallback connections and every TLS 1.2 connection have no protection against an attack on classical key exchange. |
 | `pq-required` | Hybrid groups only. TLS 1.3 only. A client with classical groups only gets a handshake failure. |
 | `cnsa` | `MLKEM1024` first, then `SecP384r1MLKEM1024`. TLS 1.3 and `TLS_AES_256_GCM_SHA384` only. A best effort; not a compliance claim. Available in `pqtk-nginx` and `pqtk-haproxy` only. |
 
@@ -117,12 +117,12 @@ The self-test still runs against `PQTK_LISTEN` with `PQTK_PROFILE`. A config tha
 
 Read these before you rely on the image.
 
-1. PQ key exchange protects confidentiality. It does not protect authentication. Your certificate stays classical.
+1. PQ key exchange protects confidentiality. It does not protect authentication. Your certificate stays classical on the public web: a public CA cannot issue a PQ certificate, and no setting of this image changes that. A classical certificate is the weakest part of a PQ connection.
 2. The image protects the client-to-proxy hop only. The proxy-to-backend hop needs its own protection: a private network, or `PQTK_BACKEND_TLS`.
-3. The `compat` profile permits classical connections for old clients. Those connections have no PQ protection. The startup output says so, and the access log shows each one.
+3. The default profile is `pq-required`. The `compat` profile is your explicit choice: it permits classical connections for old clients. Those connections have no PQ protection: they have no protection against an attack on classical key exchange. This covers every TLS 1.2 connection. The startup output says so, and the access log shows each one.
 4. Hybrid handshakes are larger. Some old network devices drop them.
 5. This image does not make a system compliant with CNSA 2.0, FIPS 140-3, or any other standard. That includes the `cnsa` profile.
-6. A classical certificate can be forged if its signature algorithm fails. PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live.
+6. A classical certificate can be forged by an attacker who can attack its signature algorithm; a larger key does not change that. PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live.
 7. A secret that crossed a classical connection before the change stays exposed. Rotate such secrets.
 
 Limits of `pqtk-envoy`:

@@ -145,11 +145,11 @@
         "cert_strength": {
           "enum": [
             "weak",
-            "interim",
+            "classical",
             "pq",
             null
           ],
-          "description": "The weaker of the leaf key and the signature on the leaf. interim: RSA 3072 or more, or ECDSA P-384 or P-521, with SHA-384 or SHA-512. pq: ML-DSA or SLH-DSA."
+          "description": "The weaker of the leaf key and the signature on the leaf. classical: RSA 3072 or more, or ECDSA P-384 or P-521, with SHA-384 or SHA-512; a compatibility class, not a safe state (the name was interim before 2026-12-04). weak: a classical key or hash that is weak against the attacks of today. pq: ML-DSA or SLH-DSA."
         },
         "key_share": {
           "type": [
@@ -448,6 +448,21 @@
           },
           "description": "The host key algorithm list of the server, in its order."
         },
+        "host_key_classes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "hybrid",
+              "classical",
+              "unknown"
+            ]
+          },
+          "description": "The class of each host key algorithm, in the same order. hybrid: a composite of a PQ and a classical signature (ssh-mldsa44-ed25519). unknown: a name that the table in profiles.toml does not hold."
+        },
+        "host_key_pq_offered": {
+          "type": "boolean",
+          "description": "True when the server offers a host key algorithm of the class hybrid. It says what the server offers, not which key a client uses."
+        },
         "client": {
           "type": "string",
           "description": "The client whose negotiation the probe predicts, from profiles.toml."
@@ -486,6 +501,8 @@
         "server_version",
         "kex_algorithms",
         "host_key_algorithms",
+        "host_key_classes",
+        "host_key_pq_offered",
         "client",
         "predicted_kex",
         "predicted_kex_class",

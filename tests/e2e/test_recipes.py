@@ -123,7 +123,9 @@ def test_the_zeek_report_equals_the_proxy_log_report(
 ) -> None:
     """Zeek watches the wire next to `pqtk-nginx`. Both inputs give the same shares."""
     host = f"zeek-{form}"
-    proxy = harness.start_proxy(nginx_image, host, {"PQTK_BACKEND": "backend:80"})
+    # `compat`: the test needs classical connections to count.
+    env = {"PQTK_BACKEND": "backend:80", "PQTK_PROFILE": "compat"}
+    proxy = harness.start_proxy(nginx_image, host, env)
     json_option = ["LogAscii::use_json=T"] if form == "json" else []
     zeek = harness.start(
         pinned("ZEEK_IMAGE"),

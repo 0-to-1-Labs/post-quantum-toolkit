@@ -24,9 +24,10 @@ groups:
         annotations:
           summary: TLS connections with a classical key exchange group
           description: >-
-            {{ $value | humanize }} connections per second use a classical group. Under the
-            compat profile this is the fallback for old clients; use the monitor report to
-            find them. Under pq-required it must not occur.
+            {{ $value | humanize }} connections per second use a classical group. These
+            connections are not protected: they have no protection against an attack on
+            classical key exchange. Under the compat profile this is the fallback for old
+            clients; use the monitor report to find them. Under pq-required it must not occur.
 
       # The classical share goes up: a client update, or a proxy that lost its group list.
       - alert: PqtkClassicalShareHigh

@@ -1,6 +1,6 @@
 # pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For nginx 1.31.10 with openssl 3.5.9.
-# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+# Classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 # Put these lines in the `http` block. nginx ignores `ssl_ecdh_curve` in a
 # `server` block that is not the default server of its listen socket (tested).
 ssl_protocols TLSv1.2 TLSv1.3;
@@ -14,5 +14,5 @@ log_format pqtk_json escape=json
     '{"time":"$time_iso8601","service":"$hostname","client_addr":"$remote_addr",'
     '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
     '"method":"$request_method","path":"$uri","status":$status}';
-WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+WARNING: classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 VERIFY: pqtk-probe check <host:port> --profile compat

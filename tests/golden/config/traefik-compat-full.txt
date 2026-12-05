@@ -1,7 +1,7 @@
 # ---- file: traefik.yaml ----
 # pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For Traefik 3.8.0 with go 1.27.4.
-# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+# Classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 entryPoints:
   websecure:
     address: ":8443"
@@ -12,7 +12,7 @@ providers:
 # ---- file: dynamic.yaml ----
 # pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For Traefik 3.8.0 with go 1.27.4.
-# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+# Classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 tls:
   certificates:
     - certFile: /certs/tls.crt

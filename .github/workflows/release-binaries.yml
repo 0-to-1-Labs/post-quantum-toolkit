@@ -245,7 +245,9 @@ jobs:
               cosign verify-blob --bundle <file>.sigstore.json --certificate-identity $IDENTITY --certificate-oidc-issuer https://token.actions.githubusercontent.com <file>
               gh attestation verify <file> --repo $REPOSITORY
 
-          The signature is classical: cosign signs with ECDSA P-256. It proves who built the file today. It gives no protection against a future quantum computer.
+          The cosign signature and the provenance are classical: cosign signs with ECDSA P-256. An attacker who can attack classical signatures can forge it. A SHA-256 digest does not depend on a signature. A maintainer adds the files DIGESTS and DIGESTS.sig to this release after a check from outside GitHub; verify with OpenSSL 3.5 or later:
+
+              openssl pkeyutl -verify -in DIGESTS -pubin -inkey pqtk-release.pub -sigfile DIGESTS.sig
           EOF
           files="dist/* LICENSE"
           if [ "$KIND" = binary ]; then files="$files $NAME.rb"; fi

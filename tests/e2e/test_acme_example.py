@@ -101,7 +101,7 @@ def test_the_sidecar_obtains_a_certificate_and_pqtk_nginx_starts(acme: Acme) -> 
     assert f"acme: installed a new certificate for {DOMAIN}" in init
     lines = [line for line in acme.logs().splitlines() if "self-test PASS:" in line]
     assert len(lines) == 1, acme.logs()
-    assert "profile compat, group X25519MLKEM768" in lines[0]
+    assert "profile pq-required, group X25519MLKEM768" in lines[0]
 
 
 def test_the_probe_passes_with_chain_validation(acme: Acme, probe_image: str) -> None:
@@ -112,7 +112,7 @@ def test_the_probe_passes_with_chain_validation(acme: Acme, probe_image: str) ->
     acme.toolbox("cat > /roots/root.pem", "-v", f"{acme.roots}:/roots", stdin=root)
     run = docker(
         "run", "--rm", "--network", acme.network, "-v", f"{acme.roots}:/roots:ro", probe_image,
-        "check", f"{SERVICE}:8443", "--profile", "compat", "--json",
+        "check", f"{SERVICE}:8443", "--profile", "pq-required", "--json",
         "--verify-cert", "--ca-file", "/roots/root.pem", "--sni", DOMAIN,
         check=False,
     )  # fmt: skip
@@ -125,7 +125,7 @@ def test_the_probe_passes_with_chain_validation(acme: Acme, probe_image: str) ->
     # The same check with the wrong name fails: the chain validation is real.
     wrong = docker(
         "run", "--rm", "--network", acme.network, "-v", f"{acme.roots}:/roots:ro", probe_image,
-        "check", f"{SERVICE}:8443", "--profile", "compat",
+        "check", f"{SERVICE}:8443", "--profile", "pq-required",
         "--verify-cert", "--ca-file", "/roots/root.pem", "--sni", "other.test",
         check=False,
     )  # fmt: skip

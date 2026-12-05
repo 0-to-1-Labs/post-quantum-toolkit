@@ -18,7 +18,8 @@ from pqtk_harness.versions import REPO_ROOT
 
 PORT = 8443
 HYBRID = "X25519MLKEM768"
-BACKEND = {"PQTK_BACKEND": "backend:80"}
+# `compat` is an explicit choice: these tests cover the fallback and TLS 1.2 also.
+BACKEND = {"PQTK_BACKEND": "backend:80", "PQTK_PROFILE": "compat"}
 
 # The rendered config file of each image, and the template line that holds the group list.
 CONF_NAME = {
@@ -64,6 +65,30 @@ def with_groups(spec: ImageSpec, tmp_path: Path, groups: str) -> Path:
     """The real template with a fixed group list in place of the profile list."""
     old, new = GROUPS_LINE[spec.proxy]
     return broken_template(spec, tmp_path, old, new.format(groups))
+
+
+# -- IMG-R36: the default profile ---------------------------------------------
+
+
+def test_the_default_profile_is_pq_required(
+    harness: Harness, spec: ImageSpec, image: str, backend: Container
+) -> None:
+    """With no PQTK_PROFILE the image refuses every classical handshake."""
+    host = f"default-{spec.id}"
+    container = start_proxy(harness, image, host, {"PQTK_BACKEND": "backend:80"})
+    stderr = container.stderr()
+    assert "profile pq-required, group X25519MLKEM768" in stderr
+    assert "classical fallback is ON" not in stderr
+    # The output names the default and the way back, so that a refused old client has a reason.
+    assert (
+        f"{spec.name}: note: PQTK_PROFILE is not set. The default is pq-required: this proxy "
+        "refuses every classical handshake. For old clients, set PQTK_PROFILE=compat; those "
+        "connections then have no protection against an attack on classical key exchange."
+    ) in stderr
+    assert harness.openssl_client(host, PORT).negotiated_group == HYBRID
+    assert harness.probe("tls", f"{host}:{PORT}", "--json").json["negotiated_group"] == HYBRID
+    assert not harness.openssl_client(host, PORT, groups="secp384r1:X25519:secp256r1").ok
+    assert not harness.openssl_client(host, PORT, groups="secp384r1", tls12=True).ok
 
 
 # -- IMG-R25: the fallback list -----------------------------------------------

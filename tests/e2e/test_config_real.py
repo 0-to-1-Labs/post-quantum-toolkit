@@ -278,7 +278,11 @@ def test_the_images_and_the_generator_give_the_same_group_list(
     )
     rendered = container.exec("cat", "/tmp/pqtk/nginx.conf").stdout  # noqa: S108
     target = TARGETS[0]
-    fragment = generate(target.server, target.version, target.lib, target.lib_version, "compat")
+    # Both sides use their default profile: `pq-required` (IMG-R36, GEN-R19).
+    fragment = generate(
+        target.server, target.version, target.lib, target.lib_version, "pq-required"
+    )
+    assert "secp384r1" not in fragment.text
     for line in fragment.text.splitlines():
         if line.startswith(("ssl_ecdh_curve", "ssl_conf_command", "ssl_ciphers", "ssl_protocols")):
             assert line in rendered, line

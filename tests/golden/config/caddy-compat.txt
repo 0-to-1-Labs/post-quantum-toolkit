@@ -1,12 +1,12 @@
 # pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For Caddy 2.11.9 with go 1.27.3.
-# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+# Classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 # Put these lines in the `tls` block of the site.
 protocols tls1.2 tls1.3
 curves x25519mlkem768 secp384r1
 ciphers TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
 WARNING: Caddy does not support SecP256r1MLKEM768. The fragment omits each of them.
-WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+WARNING: classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 WARNING: Caddy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3, and no setting changes that. The fragment sets the cipher list for TLS 1.2 only.
 WARNING: Caddy cannot log the negotiated group.
 VERIFY: pqtk-probe check <host:port> --profile compat --allow-aes128-tls13

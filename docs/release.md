@@ -70,6 +70,30 @@ gh attestation verify oci://ghcr.io/<owner>/pqtk-nginx@sha256:<digest> --repo <o
 The same commands work with the Docker Hub name. The digest is the same in each registry.
 Run the image by digest, not by tag.
 
+## Verify the digests with the hash-based signature
+
+Each release holds two more files: `DIGESTS` and `DIGESTS.sig`. `DIGESTS` has one line per image tag and per archive, with its SHA-256 digest. The public key is `pqtk-release.pub` in the repository.
+You need OpenSSL 3.5 or later. The macOS system `openssl` is too old.
+
+```
+openssl pkeyutl -verify -in DIGESTS -pubin -inkey pqtk-release.pub -sigfile DIGESTS.sig
+```
+
+Or, with the script of the project: `tools/release/digests.sh verify DIGESTS pqtk-release.pub`.
+Then compare the digest that you pull with the line in `DIGESTS`. Do this check also when the cosign check passes: the cosign signature is classical.
+
+## For the maintainer: sign the digests
+
+Do these steps on your own machine, after the release workflow ends. Do not put the key in GitHub.
+
+1. Once: `tools/release/digests.sh keygen pqtk-release.key pqtk-release.pub`. Keep `pqtk-release.key` offline. Commit `pqtk-release.pub`. Publish the fingerprint that the command prints on the second site.
+2. Write `DIGESTS` from the release notes. A line is `image <ghcr repository> <docker hub repository> <tag> sha256:<digest>` or `file <name> sha256:<digest>`.
+3. Download the archives into the same directory. Run `tools/release/digests.sh check DIGESTS`. It reads each image digest from both registries with `crane` and computes each file digest. It stops at the first difference. Run the cosign commands above also.
+4. `tools/release/digests.sh sign DIGESTS pqtk-release.key`. A signature has 29,792 bytes.
+5. Add `DIGESTS` and `DIGESTS.sig` to the GitHub release, and commit them under `releases/<tag>/`.
+
+Turn on two platform rules also: immutable releases in the GitHub repository settings, and immutable tags in each Docker Hub repository. GHCR has no such setting; the digest pin covers it.
+
 ## Verify a binary or the Python package
 
 ```
@@ -85,8 +109,10 @@ The Homebrew formula of a release pins the URL and the SHA-256 of each archive.
 
 ## Limits
 
-- **The signature is classical.** Cosign 3.1.6 signs with ECDSA P-256 and offers ECDSA and RSA only. The signature proves who built the artifact today. It gives no protection against a future quantum computer. The project knows of no fix today.
-- **One channel.** The digest in the release notes and the signature come from the same GitHub workflow. An attacker who controls the GitHub account can replace both. A second, independent channel for the digest does not exist yet.
+- **The cosign signature and the provenance are classical.** Cosign 3.1.6 signs with ECDSA P-256 and offers ECDSA and RSA only. Every key behind a keyless signature is classical also: the Sigstore certificate authority, its log, and the GitHub identity token. An attacker who can attack classical signatures can forge such a signature. No released cosign has a PQ signature (read 2026-12-04; `specs/upstream-gaps.md`, UG-11).
+- **What does not depend on a signature: the digest.** A SHA-256 digest names one content. If you have the right digest, you have the right image or file. So pin by digest, and get the digest from the signed `DIGESTS` file below.
+- **The second channel is a person and an offline key.** A maintainer checks each release from outside GitHub and signs the file `DIGESTS` with an SLH-DSA key that is not in GitHub. SLH-DSA is a hash-based signature. This channel fails if the maintainer signs a wrong digest, or if you take the public key from a place that an attacker controls. Compare the key fingerprint with the second site that the project names.
+- **Not done yet (2026-12-04):** the release key does not exist. Before the first release the project must decide who holds the key, publish `pqtk-release.pub`, and publish its fingerprint on a second site. The sign and verify commands are tested with OpenSSL 3.5.9.
 - **The identity is the workflow file at a tag.** Verify with the full identity above. A check of the issuer alone accepts a signature from each GitHub repository.
 - **Tested in GitHub (2026-12-04):** a rehearsal of `release-binaries` for `pqtk-probe` and for `pqtk-config`. The checksums, the cosign signature, and the provenance verify from a machine outside GitHub.
 - **Not tested yet:** `release-images` in GitHub, a release from a tag, and `brew install`. The local rehearsal covers the publish script with one platform and a local key. The first image run in GitHub can show errors in the login, the keyless signature, and the Docker Hub copy.

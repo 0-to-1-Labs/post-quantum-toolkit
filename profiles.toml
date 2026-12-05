@@ -73,15 +73,18 @@ groups = { X25519MLKEM768 = "X25519MLKEM768", MLKEM1024 = "MLKEM1024", X25519 = 
 # Certificate strength (probe field `cert_strength`). The value is the weaker
 # of the leaf key and the signature on the leaf.
 #   pq:      ML-DSA or SLH-DSA. The probe decides this from the algorithm class.
-#   interim: the CNSA 1.0 choice: RSA 3072 bits or more, ECDSA P-384, and SHA-384.
-#            P-521 and SHA-512 are stronger, so they count also.
-#   weak:    everything else.
+#   classical: a classical certificate with a current key size and hash: RSA 3072
+#            bits or more, ECDSA P-384, and SHA-384 (the CNSA 1.0 table). It is a
+#            compatibility class, not a safe state: an attacker on classical
+#            signatures forges it as well as a `weak` one.
+#            P-521 and SHA-512 count also.
+#   weak:    everything else: weak against the attacks of today.
 # Source: NSA advisory PP-26-4956, CNSA 1.0 table (specs/00-context.md sections
 # 1.2 and 1.3), read 2026-12-03.
 [cert_strength]
-rsa_interim_min_bits = 3072
-ecdsa_interim_curves = ["P-384", "P-521"]
-interim_signatures = [
+rsa_classical_min_bits = 3072
+ecdsa_classical_curves = ["P-384", "P-521"]
+classical_signatures = [
     "sha384WithRSAEncryption",
     "sha512WithRSAEncryption",
     "ecdsa-with-SHA384",
@@ -113,6 +116,40 @@ hybrid_kex = [
     "mlkem768x25519-sha256",
     "sntrup761x25519-sha512",
     "sntrup761x25519-sha512@openssh.com",
+]
+# Host key algorithms (PRB-R22). A host key is a signature key.
+# `hybrid_host_keys`: the composite of ML-DSA-44 and Ed25519, enabled in
+# OpenSSH 10.6 (primary: the OpenSSH 10.6 release notes, read 2026-12-04).
+# `classical_host_keys`: the classical names of OpenSSH 10.6p2 (`ssh_config.5`
+# at tag V_10_6_P2) and the older names `ssh-rsa` and `ssh-dss`. A certificate
+# form has the same class as its key type. A name in neither list is `unknown`.
+hybrid_host_keys = [
+    "ssh-mldsa44-ed25519",
+    "ssh-mldsa44-ed25519-cert",
+]
+classical_host_keys = [
+    "ssh-ed25519",
+    "ssh-ed25519-cert-v01@openssh.com",
+    "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp256-cert-v01@openssh.com",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp384-cert-v01@openssh.com",
+    "ecdsa-sha2-nistp521",
+    "ecdsa-sha2-nistp521-cert-v01@openssh.com",
+    "sk-ssh-ed25519@openssh.com",
+    "sk-ssh-ed25519-cert-v01@openssh.com",
+    "sk-ecdsa-sha2-nistp256@openssh.com",
+    "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
+    "webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
+    "webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
+    "rsa-sha2-512",
+    "rsa-sha2-512-cert-v01@openssh.com",
+    "rsa-sha2-256",
+    "rsa-sha2-256-cert-v01@openssh.com",
+    "ssh-rsa",
+    "ssh-rsa-cert-v01@openssh.com",
+    "ssh-dss",
+    "ssh-dss-cert-v01@openssh.com",
 ]
 
 # A profile is an ordered list of tiers. A server must use a group from the

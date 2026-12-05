@@ -39,14 +39,16 @@ impl std::fmt::Display for CertClass {
     }
 }
 
-/// The strength of a certificate. The order is weak, interim, pq.
+/// The strength of a certificate. The order is weak, classical, pq.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CertStrength {
-    /// Below the CNSA 1.0 choice, or not known.
+    /// A classical key or hash that is weak against the attacks of today, or not known.
     Weak,
-    /// The CNSA 1.0 choice: RSA 3072 or more, or ECDSA P-384 or P-521, with SHA-384 or SHA-512.
-    Interim,
+    /// A classical certificate with a current key size and hash: RSA 3072 or more,
+    /// or ECDSA P-384 or P-521, with SHA-384 or SHA-512 (the CNSA 1.0 table).
+    /// A compatibility class, not a safe state. The name was `interim` before 2026-12-04.
+    Classical,
     /// An ML-DSA or SLH-DSA key and signature.
     Pq,
 }
@@ -56,7 +58,7 @@ impl CertStrength {
     pub fn as_str(self) -> &'static str {
         match self {
             CertStrength::Weak => "weak",
-            CertStrength::Interim => "interim",
+            CertStrength::Classical => "classical",
             CertStrength::Pq => "pq",
         }
     }
@@ -77,13 +79,13 @@ impl CertFacts {
                 let rsa = self.key_algorithm == "RSA"
                     && self
                         .key_bits
-                        .is_some_and(|bits| bits >= rules.rsa_interim_min_bits);
+                        .is_some_and(|bits| bits >= rules.rsa_classical_min_bits);
                 let ecdsa = self
                     .key_algorithm
                     .strip_prefix("ECDSA ")
-                    .is_some_and(|curve| rules.ecdsa_interim_curves.iter().any(|c| c == curve));
+                    .is_some_and(|curve| rules.ecdsa_classical_curves.iter().any(|c| c == curve));
                 if rsa || ecdsa {
-                    CertStrength::Interim
+                    CertStrength::Classical
                 } else {
                     CertStrength::Weak
                 }
@@ -97,8 +99,12 @@ impl CertFacts {
     fn signature_strength(&self, rules: &CertStrengthRules) -> CertStrength {
         match self.signature_class {
             Some(Pq) => CertStrength::Pq,
-            Some(Classical) if rules.interim_signatures.contains(&self.signature_algorithm) => {
-                CertStrength::Interim
+            Some(Classical)
+                if rules
+                    .classical_signatures
+                    .contains(&self.signature_algorithm) =>
+            {
+                CertStrength::Classical
             }
             _ => CertStrength::Weak,
         }
@@ -455,19 +461,39 @@ mod tests {
     fn certificate_strength() {
         let profiles = pqtk_profiles::Profiles::embedded().unwrap();
         let rules = profiles.cert_strength();
-        use CertStrength::{Interim, Weak};
+        use CertStrength::Weak;
         let cases = [
             ("sha256WithRSAEncryption", "RSA", Some(2048), Weak),
             ("sha384WithRSAEncryption", "RSA", Some(3071), Weak),
-            ("sha384WithRSAEncryption", "RSA", Some(3072), Interim),
-            ("sha512WithRSAEncryption", "RSA", Some(4096), Interim),
+            (
+                "sha384WithRSAEncryption",
+                "RSA",
+                Some(3072),
+                CertStrength::Classical,
+            ),
+            (
+                "sha512WithRSAEncryption",
+                "RSA",
+                Some(4096),
+                CertStrength::Classical,
+            ),
             // A strong key with a SHA-256 signature is weak: the weaker part decides.
             ("sha256WithRSAEncryption", "RSA", Some(4096), Weak),
             ("sha384WithRSAEncryption", "RSA", None, Weak),
             ("ecdsa-with-SHA256", "ECDSA P-256", Some(256), Weak),
             ("ecdsa-with-SHA384", "ECDSA P-256", Some(256), Weak),
-            ("ecdsa-with-SHA384", "ECDSA P-384", Some(384), Interim),
-            ("ecdsa-with-SHA512", "ECDSA P-521", Some(521), Interim),
+            (
+                "ecdsa-with-SHA384",
+                "ECDSA P-384",
+                Some(384),
+                CertStrength::Classical,
+            ),
+            (
+                "ecdsa-with-SHA512",
+                "ECDSA P-521",
+                Some(521),
+                CertStrength::Classical,
+            ),
             ("ecdsa-with-SHA256", "ECDSA P-384", Some(384), Weak),
             ("ED25519", "ED25519", None, Weak),
             ("RSASSA-PSS", "RSA", Some(4096), Weak),
@@ -475,10 +501,20 @@ mod tests {
             ("ML-DSA-65", "ML-DSA-65", None, CertStrength::Pq),
             ("SLH-DSA-SHA2-128s", "ML-DSA-87", None, CertStrength::Pq),
             // A PQ signature on a classical key: the key decides.
-            ("ML-DSA-65", "ECDSA P-384", Some(384), Interim),
+            (
+                "ML-DSA-65",
+                "ECDSA P-384",
+                Some(384),
+                CertStrength::Classical,
+            ),
             ("ML-DSA-65", "ECDSA P-256", Some(256), Weak),
             // A classical signature on a PQ key: the signature decides.
-            ("ecdsa-with-SHA384", "ML-DSA-65", None, Interim),
+            (
+                "ecdsa-with-SHA384",
+                "ML-DSA-65",
+                None,
+                CertStrength::Classical,
+            ),
             ("ecdsa-with-SHA256", "ML-DSA-65", None, Weak),
             // An algorithm that the table does not hold is weak, not strong.
             ("1.2.3.4", "ML-DSA-65", None, Weak),
@@ -495,8 +531,8 @@ mod tests {
 
     #[test]
     fn strength_order() {
-        assert!(CertStrength::Weak < CertStrength::Interim);
-        assert!(CertStrength::Interim < CertStrength::Pq);
+        assert!(CertStrength::Weak < CertStrength::Classical);
+        assert!(CertStrength::Classical < CertStrength::Pq);
     }
 
     #[test]

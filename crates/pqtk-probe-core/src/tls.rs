@@ -306,7 +306,7 @@ pub struct TlsResult {
     pub cert_key_bits: Option<u32>,
     /// The class of the leaf certificate key: `classical` or `pq`.
     pub cert_key_class: Option<CertClass>,
-    /// `weak`, `interim`, or `pq`: the weaker of the leaf key and the leaf
+    /// `weak`, `classical`, or `pq`: the weaker of the leaf key and the leaf
     /// signature (PRB-R18). `None` when the probe read no certificate.
     pub cert_strength: Option<CertStrength>,
     /// The classical group of the one key share, in a preference test handshake.

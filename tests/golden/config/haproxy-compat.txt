@@ -1,6 +1,6 @@
 # pqtk-config 0.1.0, profile compat, data 2026-12-04.
 # For HAProxy 3.4.9 with openssl 3.5.9.
-# Classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+# Classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 # Put these lines in the `global` section.
     ssl-default-bind-options ssl-min-ver TLSv1.2
     ssl-default-bind-curves X25519MLKEM768:SecP256r1MLKEM768/secp384r1
@@ -10,5 +10,5 @@
 # Put these two lines in the frontend (mode http):
 #     http-request set-var(txn.pqtk_path) path
 #     log-format '{"time":"%[date,utime(%Y-%m-%dT%H:%M:%SZ)]","service":"%H","client_addr":"%ci","tls_version":"%sslv","tls_group":"%[ssl_fc_curve]","tls_cipher":"%sslc","method":"%HM","path":"%[var(txn.pqtk_path),json(utf8s)]","status":%ST}'
-WARNING: classical fallback is ON (secp384r1): old clients connect with no PQ protection.
+WARNING: classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 VERIFY: pqtk-probe check <host:port> --profile compat

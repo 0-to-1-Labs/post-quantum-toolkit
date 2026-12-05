@@ -189,6 +189,11 @@ def test_the_image_notes_hold_the_digest_the_verify_commands_and_the_limit() -> 
     assert "--certificate-oidc-issuer https://token.actions.githubusercontent.com" in notes
     assert "96 passed" in notes
     assert "ECDSA P-256" in notes and "classical" in notes
+    # IMG-R38: plain words, no future event, and the digest pin as what holds.
+    assert "An attacker who can attack classical signatures can forge it." in notes
+    assert "quantum computer" not in notes
+    assert "DIGESTS" in notes and "openssl pkeyutl -verify" in notes
+    assert "does not depend on a signature" in notes
     assert "latest" not in notes
     for word in ("quantum safe", "quantum-safe", "quantum proof"):
         assert word not in notes.lower()

@@ -107,3 +107,11 @@ Search the upstream tracker for a duplicate before you report. That search is no
 - **Next step:** add a comment with the use case to the discussion. Keep the digest in the signed `DIGESTS` file.
 - **Size:** none.
 
+## UG-13 rustls (rustls-webpki, aws-lc-rs): no SLH-DSA certificate signature verification
+
+- **Project:** rustls/webpki and aws/aws-lc-rs. **Status:** found; not reported. **Blocks:** `pqtk-probe tls --verify-cert` against a chain with an SLH-DSA root (PKI-R1, PKI-R14); a rustls client in such a fleet.
+- **Evidence (T, 2026-12-04):** rustls 0.23.47 with aws-lc-rs. Against a chain with an `SLH-DSA-SHA2-256s` root the probe fails with `UnsupportedSignatureAlgorithmContext` for the OID 2.16.840.1.101.3.4.3.24. Against a chain with an ML-DSA-87 root it passes. An OpenSSL 3.5.9 client verifies both chains.
+  P: `webpki::aws_lc_rs` lists ML-DSA-44, -65, and -87 and no SLH-DSA; AWS-LC 5.15.0 has no SLH-DSA (`00-context.md` section 4.6).
+- **Next step:** read the rustls and aws-lc-rs issue lists for SLH-DSA first. The work starts in AWS-LC (the algorithm), then aws-lc-rs, then webpki. Ask upstream for the plan; send no patch that holds cryptography.
+- **Size:** large, and not in this project.
+

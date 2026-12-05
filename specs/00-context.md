@@ -320,14 +320,20 @@ This table is the reason spec 03 exists. Most production hosts run a distro with
 | Software | ML-DSA certificate signature | SLH-DSA certificate signature | Level |
 |---|---|---|---|
 | X.509 standard | RFC 9881 | RFC 9909 (December 2025) | P |
-| OpenSSL 3.5 and later | Yes (T for an ML-DSA-65 leaf) | Keys and signatures since 3.5.0, in the default and the FIPS provider. `openssl req -x509` makes an SLH-DSA certificate (upstream test). Chain verification in a TLS handshake with an SLH-DSA-signed CA certificate: not stated, not tested (U). TLS handshake signatures with SLH-DSA: only on the 4.1 branch. | P, with the U parts named |
+| OpenSSL 3.5 and later | Yes (T for an ML-DSA-65 leaf) | Keys and signatures since 3.5.0, in the default and the FIPS provider. `openssl req -x509` makes an SLH-DSA certificate (upstream test). Chain verification in a TLS handshake with an SLH-DSA-signed CA certificate: works (T, 2026-12-04, OpenSSL 3.5.9; see the test note below). TLS handshake signatures with SLH-DSA: only on the 4.1 branch. | P; T for the chain |
 | Go | Yes from Go 1.27 (`crypto/mldsa`, `crypto/x509`, TLS 1.3). Not in 1.26. | No package and no accepted proposal found. | P |
-| rustls 0.23.44 and later with aws-lc-rs | Yes, on by default | No | P (T for ML-DSA-65 with 0.23.47) |
+| rustls 0.23.44 and later with aws-lc-rs | Yes, on by default | No (T: the probe refuses the chain with `UnsupportedSignatureAlgorithm`) | P; T for both with 0.23.47 |
 | BoringSSL (main) | Yes | Key types exist; the X.509 code does not verify SLH-DSA | P (source) |
 | AWS-LC 5.15.0 | Yes | No | P (source) |
 | Bouncy Castle Java | Yes from 1.79 | Yes from 1.79; TLS 1.3 schemes in BCJSSE from 1.83 | P |
 
 SLH-DSA sizes (FIPS 205, table 2): the public key has 32, 48, or 64 bytes. A signature has 7,856 bytes (128s), 16,224 bytes (192s), or 29,792 bytes (256s); the `f` sets are about twice as large.
+**Test note (T, 2026-12-04, OpenSSL 3.5.9 in the pinned nginx image; a manual test, not in the suite yet).** Three chains from `openssl req` and `openssl x509`: a root, an ML-DSA-65 issuing CA, and a leaf.
+- Root `SLH-DSA-SHA2-256s`, leaf ML-DSA-65: `openssl verify` passes. `openssl s_client -verify_return_error` with that root completes a TLS 1.3 handshake with `openssl s_server` ("Verification: OK", group `X25519MLKEM768`). With another root it fails.
+- Root `SLH-DSA-SHA2-128s`, leaf ECDSA P-384: the same result.
+- Root ML-DSA-87, leaf ML-DSA-65: the same result, and `pqtk-probe tls --verify-cert` (rustls 0.23.47) passes also. Against the SLH-DSA chain the probe fails: rustls has no SLH-DSA verification.
+- The issuing CA certificate has 32,010 bytes with an `SLH-DSA-SHA2-256s` signature, 10,078 bytes with `128s`, and 6,849 bytes with ML-DSA-87. A server sends this certificate in each full handshake.
+
 **Consequence:** an SLH-DSA root rests on hash functions only, but a client must verify the root's signature on the next certificate. Go, rustls, BoringSSL, and AWS-LC clients cannot do that today. Caddy and Traefik (Go) and Envoy (BoringSSL) are in that group.
 
 ### 4.7 FIPS modules (2026-12-04)

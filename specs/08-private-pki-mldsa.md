@@ -54,7 +54,8 @@ A documented, scripted setup with a two-level hierarchy:
 
 - **Root CA:** offline, ML-DSA-87 by default.
   **Option (2026-12-04): an SLH-DSA root.** Reason: SLH-DSA needs hash functions only, so the root does not rest on the lattice assumption (`00-context.md` section 1.6). A root signs seldom, so the large signature (29,792 bytes for `SLH-DSA-SHA2-256s`) and the slow signing cost little.
-  The limit: every client must verify the root's SLH-DSA signature on the issuing CA certificate. OpenSSL 3.5 has the algorithm, but chain verification in a TLS handshake is not tested (U). Go, rustls, BoringSSL, and AWS-LC cannot verify it today (`00-context.md` section 4.6). So the SLH-DSA root is an option for fleets of OpenSSL-based clients, after Part 1 proves it with a handshake. It is not the default.
+  The limit: every client must verify the root's SLH-DSA signature on the issuing CA certificate. An OpenSSL 3.5.9 client verifies such a chain in a TLS 1.3 handshake (T, 2026-12-04, a manual test; `00-context.md` section 4.6). Go, rustls, BoringSSL, and AWS-LC cannot verify it today; `pqtk-probe` is a rustls client, so it cannot verify it also (T). So the SLH-DSA root is an option for fleets of OpenSSL-based clients. It is not the default.
+  A second cost: the issuing CA certificate carries the root's signature, and the server sends it in each full handshake: 32,010 bytes with `SLH-DSA-SHA2-256s`, against 6,849 bytes with an ML-DSA-87 root (T).
   A second way to get the same property with wider client support: cross-sign the issuing CA from an ML-DSA root and from an SLH-DSA root, and let each client trust the root it can verify. Part 1 tests it.
 - **Issuing CA:** online, ML-DSA-65 by default, short-lived leaf certificates.
 
@@ -122,7 +123,7 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 
 1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener?
 2. Answered on 2026-12-04: rustls 0.23.44 and later with aws-lc-rs verifies ML-DSA (P; T for 0.23.47). Go verifies ML-DSA from 1.27 (P: the release notes); Go 1.26 does not. So Caddy and Traefik need a build with Go 1.27. Not tested by this project for Go.
-6. Does an OpenSSL 3.5 client verify a chain with an SLH-DSA root and an ML-DSA issuing CA in a TLS handshake? Not stated upstream. Part 1 tests it.
+6. Answered on 2026-12-04 (T, a manual test) and moved into Design: an OpenSSL 3.5.9 client verifies a chain with an SLH-DSA root in a TLS 1.3 handshake. Part 1 puts the test into the suite, with nginx and HAProxy as the server.
 7. Which proxies and clients accept a cross-signed issuing CA (an ML-DSA root and an SLH-DSA root)?
 3. Does ML-DSA chain size (about 2,420 bytes per ML-DSA-44 signature) cause handshake failures in real networks?
 4. Should the project wait for composite certificate standards before it recommends a dual approach?

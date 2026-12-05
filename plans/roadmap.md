@@ -16,7 +16,7 @@ Phase 1 leaves these things for the later phases:
 
 ## New order (user decision, 2026-12-04)
 
-Authentication moves up: spec 08 goes ahead of the remaining Phase 2 and Phase 3 work. The table and the reason are in `specs/README.md`, "Order of the remaining work". It replaces the Phase 2 and Phase 3 order below; the text below stays for its notes on each spec. Write a full plan for spec 08 before its build starts.
+Authentication moves up: spec 08 goes ahead of the remaining Phase 2 and Phase 3 work. The table and the reason are in `specs/README.md`, "Order of the remaining work". It replaces the Phase 2 and Phase 3 order below; the text below stays for its notes on each spec. The plan for spec 08, Part 1 is `pki-part-1.md` (2026-12-04; it waits for the user's approval).
 
 ## Phase 2: widen the reach
 

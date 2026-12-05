@@ -530,14 +530,17 @@ class Harness:
         *,
         groups: str | None = None,
         sigalgs: str | None = None,
+        server_name: str | None = None,
     ) -> SClientResult:
         """A handshake with ``openssl s_client`` that trusts one root only and stops on an error.
 
         ``root`` names the file ``<root>-root.crt`` in the volume. ``sigalgs`` is the
-        signature algorithm list of the client.
+        signature algorithm list of the client. ``server_name`` is the name in the
+        ``server_name`` extension; with None, the client sends no such extension.
         """
         more = ["-groups", groups] if groups is not None else []
         more += ["-sigalgs", sigalgs] if sigalgs is not None else []
+        more += ["-noservername"] if server_name is None else ["-servername", server_name]
         result = docker(
             "run", "--rm", "-i", "--network", self.network,
             "-v", f"{self.cert_volume}:{CERT_DIR}:ro", self.toolbox_image,

@@ -27,15 +27,18 @@ ECDSA = "ecdsa_secp384r1_sha384"
 MLDSA = "mldsa65"
 # The certificate that a client with both kinds of signature algorithm gets from each
 # proxy (T, 2026-12-05). `openssl s_client` 3.5.9 puts ML-DSA first in its offer.
-BOTH_CAPABLE_GETS = {"nginx": MLDSA, "haproxy": MLDSA, "envoy": ECDSA}
-# HAProxy 3.3.19 with two `crt` entries on one bind line: an `openssl s_client` with
-# classical signature algorithms only gets a handshake failure (T, 2026-12-05). The Go
-# client of the next test connects. The cause is not known; it can be this config
-# form. Spec 08, open question 11. When this changes, update the spec and the docs.
-CLASSICAL_ONLY_FAILS = {"haproxy"}
+# HAProxy 3.3.19 takes its ECDSA certificate when the client offers an ECDSA signature
+# algorithm; the order is in its source (`ssl_sock_choose_sni_ctx`). UG-17.
+BOTH_CAPABLE_GETS = {"nginx": MLDSA, "haproxy": ECDSA, "envoy": ECDSA}
 
 
-def with_second_certificate(spec: ImageSpec, cert: str, key: str) -> tuple[str, str]:
+HAPROXY_DEFAULT_CRT = 'ssl default-crt "@pqtk/main" default-crt "@pqtk/second"'
+HAPROXY_TWO_CRT = 'ssl crt "@pqtk/main" crt "@pqtk/second"'
+
+
+def with_second_certificate(
+    spec: ImageSpec, cert: str, key: str, haproxy_bind: str | None = None
+) -> tuple[str, str]:
     """The template of an image with one more certificate. Return its name and its text."""
     if spec.proxy == "nginx":
         name = "nginx.conf.template"
@@ -59,15 +62,21 @@ def with_second_certificate(spec: ImageSpec, cert: str, key: str) -> tuple[str, 
     assert old in text, f"the template of {spec.id} changed"
     text = text.replace(old, new)
     if spec.proxy == "haproxy":
+        # Two `default-crt` entries: HAProxy then selects by algorithm also for a client
+        # with no server name. With two `crt` entries, that client gets the first one only.
         bind = 'ssl crt "@pqtk/main"'
         assert bind in text
-        text = text.replace(bind, bind + ' crt "@pqtk/second"')
+        text = text.replace(bind, haproxy_bind or HAPROXY_DEFAULT_CRT)
     return name, text
 
 
-def signature_of(harness: Harness, host: str, root: str, sigalgs: str | None = None) -> str | None:
+def signature_of(
+    harness: Harness, host: str, root: str, sigalgs: str | None = None, *, sni: bool = True
+) -> str | None:
     """The handshake signature type that a verified `openssl s_client` saw, or None."""
-    result = harness.openssl_verified_client(host, PORT, root, sigalgs=sigalgs)
+    result = harness.openssl_verified_client(
+        host, PORT, root, sigalgs=sigalgs, server_name=host if sni else None
+    )
     found = SIGNATURE.search(result.raw)
     return found.group(1) if result.ok and found else None
 
@@ -107,18 +116,52 @@ def test_one_listener_serves_a_classical_and_an_ml_dsa_certificate(
     harness.wait_tls(host, PORT)
 
     # A client with classical signature algorithms only gets the classical chain.
-    classical = signature_of(harness, host, f"{host}-ec", CLASSICAL_ONLY)
-    assert classical == (None if spec.proxy in CLASSICAL_ONLY_FAILS else ECDSA)
-    # A client with ML-DSA only gets the ML-DSA chain.
+    # The same holds for a client that sends a server name and for one that sends none.
+    for sni in (True, False):
+        assert signature_of(harness, host, f"{host}-ec", CLASSICAL_ONLY, sni=sni) == ECDSA
+        # A client with ML-DSA only gets the ML-DSA chain.
+        assert signature_of(harness, host, host, MLDSA, sni=sni) == MLDSA
+        # A chain is never verified with the root of the other one.
+        assert signature_of(harness, host, host, CLASSICAL_ONLY, sni=sni) is None
+        # A client with both: the proxy decides. A change here is a change of the proxy.
+        got = MLDSA if signature_of(harness, host, host, sni=sni) == MLDSA else ECDSA
+        assert got == BOTH_CAPABLE_GETS[spec.proxy]
+        if got == ECDSA:
+            assert signature_of(harness, host, f"{host}-ec", sni=sni) == ECDSA
+
+
+def test_haproxy_with_two_crt_entries_selects_by_algorithm_for_a_known_server_name_only(
+    harness: Harness,
+    backend: Container,
+    build_image: Callable[[ImageSpec], str],
+    tmp_path: Path,
+) -> None:
+    """The cause of the former open question 11 of spec 08 (T, 2026-12-05).
+    HAProxy selects between certificates in its server name lookup. A client with no
+    server name gets the first `crt` entry, whatever algorithms it offers."""
+    host = "dual-haproxy-crt"
+    harness.make_pki(host, "mldsa", host)
+    harness.make_pki(f"{host}-ec", "classical", host)
+    name, text = with_second_certificate(
+        HAPROXY, f"/certs/{host}-ec.crt", f"/certs/{host}-ec.key", HAPROXY_TWO_CRT
+    )
+    template = tmp_path / name
+    template.write_text(text)
+    env = {
+        "PQTK_BACKEND": "backend:80",
+        "PQTK_CERT": f"/certs/{host}.crt",
+        "PQTK_KEY": f"/certs/{host}.key",
+    }
+    image = build_image(HAPROXY)
+    proxy = harness.start(image, host, env=env, files={f"/etc/pqtk/{name}": template})
+    proxy.wait_for_stderr("self-test PASS")
+    harness.wait_tls(host, PORT)
+    # With the server name: selection by algorithm.
+    assert signature_of(harness, host, f"{host}-ec", CLASSICAL_ONLY) == ECDSA
     assert signature_of(harness, host, host, MLDSA) == MLDSA
-    # A chain is never verified with the root of the other one.
-    assert signature_of(harness, host, host, CLASSICAL_ONLY) is None
-    # A client with both: the proxy decides. A change here is a change of the proxy.
-    both = harness.openssl_verified_client(host, PORT, host)
-    got = MLDSA if both.ok else ECDSA
-    assert got == BOTH_CAPABLE_GETS[spec.proxy]
-    if got == ECDSA:
-        assert signature_of(harness, host, f"{host}-ec") == ECDSA
+    # With no server name: the first entry (ML-DSA) only. The classical client fails.
+    assert signature_of(harness, host, f"{host}-ec", CLASSICAL_ONLY, sni=False) is None
+    assert signature_of(harness, host, host, MLDSA, sni=False) == MLDSA
 
 
 @pytest.mark.parametrize("spec", [NGINX, HAPROXY], ids=lambda spec: spec.id)

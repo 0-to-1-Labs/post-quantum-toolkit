@@ -82,8 +82,11 @@ A documented, scripted setup with a two-level hierarchy:
   **Option (2026-12-04): an SLH-DSA root.** Reason: SLH-DSA needs hash functions only, so the root does not rest on the lattice assumption (`00-context.md` section 1.6). A root signs seldom, so the large signature (29,792 bytes for `SLH-DSA-SHA2-256s`) and the slow signing cost little.
   The limit: every client must verify the root's SLH-DSA signature on the issuing CA certificate. An OpenSSL 3.5.9 client verifies such a chain in a TLS 1.3 handshake (T, 2026-12-04, a manual test; `00-context.md` section 4.6). Go, rustls, BoringSSL, and AWS-LC cannot verify it today; `pqtk-probe` is a rustls client, so it cannot verify it also (T). So the SLH-DSA root is an option for fleets of OpenSSL-based clients. It is not the default.
   A second cost: the issuing CA certificate carries the root's signature, and the server sends it in each full handshake: 32,010 bytes with `SLH-DSA-SHA2-256s`, against 6,849 bytes with an ML-DSA-87 root (T).
-  A second way to get the same property with wider client support: cross-sign the issuing CA from an ML-DSA root and from an SLH-DSA root, and let each client trust the root it can verify. Part 1 tests it.
+  **The form of the option (user decision, 2026-12-05): a cross-signed issuing CA.** One issuing CA key has a certificate from the SLH-DSA root and a certificate from the ML-DSA root. The server sends the leaf, then the CA certificate of the SLH-DSA root, then the CA certificate of the ML-DSA root. Each client trusts the root that it can verify.
+  Tested on one nginx listener (T, 2026-12-05; `tests/e2e/test_pki_dual.py`): an OpenSSL client that trusts the SLH-DSA root passes, and a rustls client that trusts the ML-DSA root passes. The limit: an OpenSSL client that trusts the ML-DSA root only fails, because OpenSSL takes the first CA certificate of the list. So the order of the CA certificates is part of the design, and the docs state it.
+  **The default parameter set of the option (user decision, 2026-12-05): `SLH-DSA-SHA2-128s`.** Reason: an `SLH-DSA-SHA2-256s` root gives a certificate message of 37,624 bytes, and Bouncy Castle refuses a message over 32,768 bytes (T). With `SLH-DSA-SHA2-128s`, the issuing CA certificate has 10,085 bytes (T, `docs/pki-sizes.md`). `SLH-DSA-SHA2-128s` is security category 1 (FIPS 205); the docs say so, and they name `SLH-DSA-SHA2-256s` as a setting with the Java limit. Not tested yet: the client matrix with a `SLH-DSA-SHA2-128s` root. Part 2 tests it before it documents the option.
 - **Issuing CA:** online, ML-DSA-65 by default, short-lived leaf certificates.
+- **Leaf key form (user decision, 2026-12-05):** the scripts write each ML-DSA leaf key in the seed-only form by default (`openssl pkey -provparam ml-dsa.output_formats=seed-only`). It is the one form that all four proxies read (T): Caddy and Envoy refuse the default form of OpenSSL. An option writes the default form of OpenSSL, for other software.
 
 Three backends behind one interface:
 1. OpenSSL 3.5 command line, for learning and for small teams.
@@ -94,7 +97,19 @@ Three backends behind one interface:
 
 During migration a server must serve old and new clients. Options to test and document:
 
-1. **Two certificates on one listener.** The server selects by the client's `signature_algorithms`. Verify which proxies support this for ML-DSA.
+1. **Two certificates on one listener.** The server selects by the client's `signature_algorithms`. **This is the way of the reference design for services with Go or Java clients (user decision, 2026-12-05).** Go 1.27.4 fails with an ML-DSA-only chain from nginx or HAProxy, and Java fails with default settings (UG-14, UG-16); with a second, classical certificate on the listener, those clients connect again (T for Go). The limit, which the docs state: such a connection has a classical certificate, so it has no protection against a forged classical certificate.
+   Tested (T, 2026-12-05; `tests/e2e/test_pki_dual.py`):
+
+   | Proxy | Config form | Client with classical algorithms only | Client with ML-DSA only | Client with both |
+   |---|---|---|---|---|
+   | nginx 1.31.10 | Two `ssl_certificate` pairs | ECDSA chain | ML-DSA chain | ML-DSA chain |
+   | HAProxy 3.3.19 | Two `default-crt` entries on the `bind` line | ECDSA chain | ML-DSA chain | ECDSA chain |
+   | Envoy 1.39.6 | Two entries in `tls_certificates` | ECDSA chain | ML-DSA chain | ECDSA chain |
+   | Caddy | Not tested | | | |
+
+   Each row holds for a client that sends a server name and for one that sends none.
+   **HAProxy (cause found 2026-12-05; T, and P from `src/ssl_clienthello.c` at tag `v3.3.19`).** HAProxy selects between certificates in its server name lookup. With two `crt` entries, a client with no server name, or with a name that no certificate has, gets the first entry only; a client with classical algorithms then gets alert 40 when the first entry is the ML-DSA certificate. Two `default-crt` entries remove that limit (T). In the lookup, the order is fixed: the ECDSA certificate when the client offers an ECDSA algorithm, then the RSA one, then a certificate of any other kind. So HAProxy gives the ML-DSA certificate only to a client that offers no ECDSA and no RSA algorithm; no setting changes the order (UG-17). Envoy gives the same result; its cause is not checked.
+   The effect for the transition: behind HAProxy or Envoy, a client gets the ML-DSA chain only when it stops its classical offer, or when the server drops the classical certificate. The spec 06 monitor field for the certificate signature shows which chain each connection got.
 2. **Two listeners or SNI names.** Simple, with more configuration.
 3. **Composite or hybrid certificates.** Standards are unsettled. Record status only.
 
@@ -123,10 +138,12 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 - **PKI-R10** The Terraform module creates an ML-DSA hierarchy in AWS Private CA.
 - **PKI-R11** The docs record handshake size for each ML-DSA parameter set and the effect on latency. (Part 1, 2026-12-05: `docs/pki-sizes.md` has the sizes and a handshake rate per chain type, from `tools/pki_sizes.py`. The effect on a real network path is not measured.)
 - **PKI-R12** The parameter sets are settings. A `cnsa` option uses ML-DSA-87 at every level.
-- **PKI-R13** The scripted setup can create the root with SLH-DSA in place of ML-DSA. The option is off by default. The docs name the clients that cannot verify such a chain.
+- **PKI-R13** (Changed 2026-12-05.) The scripted setup can create an SLH-DSA root next to the ML-DSA root, with a cross-signed issuing CA. The option is off by default. Its default parameter set is `SLH-DSA-SHA2-128s`; the parameter set is a setting. The docs name the clients that cannot verify such a chain, and the order of the CA certificates that a server sends.
 - **PKI-R14** The compatibility table (PKI-R2) has a column for a chain with an SLH-DSA root, from real handshakes.
 - **PKI-R15** No text of this spec's docs calls a classical root or certificate safe because of its key size.
 - **PKI-R16** (New 2026-12-04.) The compatibility table is the data file `pki-matrix.toml`. A test writes each entry from a real handshake, with the version and the date. A unit test fails when the table in the docs differs from the file.
+- **PKI-R17** (New 2026-12-05.) The scripted setup writes each ML-DSA leaf key in the seed-only form by default. An option writes the default form of OpenSSL. A test loads a key of the default setting into each of the four images.
+- **PKI-R18** (New 2026-12-05.) The docs of the dual chain give, for each proxy, the config form and the chain that a client with both kinds of signature algorithm gets, from real handshakes. The HAProxy form uses two `default-crt` entries.
 
 ## Security requirements
 
@@ -148,15 +165,11 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 
 ## Open questions
 
-1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener? **Answered in part (T, 2026-12-05; `tests/e2e/test_pki_dual.py`):** nginx 1.31.10, HAProxy 3.3.19, and Envoy 1.39.6 load both and select by the client's signature algorithms. A client with ML-DSA only gets the ML-DSA chain from each one. A client with both kinds gets the ML-DSA chain from nginx and HAProxy, and the ECDSA chain from Envoy. A Go 1.27.4 client connects to nginx and HAProxy again, with the ECDSA chain. Caddy is not tested. See question 11 for HAProxy.
-11. HAProxy with two `crt` entries on one bind line refuses an `openssl s_client` that has classical signature algorithms only (alert 40), while the Go client connects (T). The cause is not known. Part 3 must find the right HAProxy form (a `crt-list`, or another one) before it documents a dual chain for HAProxy.
-12. The cross-signed issuing CA works for two kinds of client on one listener (T): the server sends the leaf, the CA certificate of the SLH-DSA root, and the CA certificate of the ML-DSA root. An OpenSSL client that trusts the SLH-DSA root passes, and a rustls client that trusts the ML-DSA root passes. An OpenSSL client that trusts the ML-DSA root only fails: OpenSSL takes the first CA certificate of the list. Does Part 2 make this the form of the SLH-DSA root option?
-9. Go 1.27.4 clients fail with an ML-DSA chain from an OpenSSL server (nginx, HAProxy), and Java 25 clients fail with default settings (UG-14, UG-16; the causes are known since 2026-12-05). So an ML-DSA-only nginx or HAProxy refuses common service clients today, and the dual-chain transition of Part 3 is needed for a real fleet. Open: does the reference design put Caddy or Envoy in front where Go clients must connect, or wait for Go 1.28?
-10. An SLH-DSA-SHA2-256s root makes a certificate message of 37,624 bytes. Bouncy Castle refuses it at its default limit of 32,768 bytes (T). Should the SLH-DSA root option use `SLH-DSA-SHA2-128s` (a 10 KB issuing CA certificate) by default?
-8. Should the reference CA scripts (Part 2) write each ML-DSA leaf key in the seed-only form? It is the one form that all four proxies read (T). The seed-only form is also the smallest file.
+1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener? Answered on 2026-12-05 for nginx, HAProxy, and Envoy, and moved into Design, Part 3. Open: Caddy is not tested.
+9. Go 1.28 is not released. When it is, test a Go 1.28 client against nginx and HAProxy with an ML-DSA-only chain (UG-14). The result decides when the classical certificate of the dual chain can go.
 2. Answered on 2026-12-04: rustls 0.23.44 and later with aws-lc-rs verifies ML-DSA (P; T for 0.23.47). Go verifies ML-DSA from 1.27 (P: the release notes); Go 1.26 does not. So Caddy and Traefik need a build with Go 1.27. Not tested by this project for Go.
 6. Answered on 2026-12-04 (T, a manual test) and moved into Design: an OpenSSL 3.5.9 client verifies a chain with an SLH-DSA root in a TLS 1.3 handshake. Part 1 puts the test into the suite, with nginx and HAProxy as the server.
-7. Which proxies and clients accept a cross-signed issuing CA (an ML-DSA root and an SLH-DSA root)?
+7. Which proxies and clients accept a cross-signed issuing CA (an ML-DSA root and an SLH-DSA root)? Answered in part on 2026-12-05 (Design, Part 2): nginx serves it; an OpenSSL client and a rustls client pass, each with its root. Open: HAProxy, Caddy, and Envoy as the server; Go and Java as the client.
 3. Does ML-DSA chain size (about 2,420 bytes per ML-DSA-44 signature) cause handshake failures in real networks?
 4. Should the project wait for composite certificate standards before it recommends a dual approach?
 5. What do SPIFFE and SPIRE support for ML-DSA?

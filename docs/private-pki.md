@@ -119,7 +119,24 @@ During the move, a server must serve old clients and new clients.
 | Two certificates on one listener | The server selects by the signature algorithms that the client offers. Where the proxy supports it. |
 | Two listeners, or two server names | Simple. More configuration. |
 
-<!-- TODO: add which proxy images can serve a classical and an ML-DSA certificate on one listener (PKI-R6). -->
+Tested on 2026-12-05 with a classical (ECDSA P-384) and an ML-DSA-65 certificate on one listener:
+
+| Proxy | How you add the second certificate | A client with both kinds of algorithm gets |
+|---|---|---|
+| nginx 1.31.10 | A second `ssl_certificate` and `ssl_certificate_key` pair | The ML-DSA chain |
+| HAProxy 3.3.19 | Two `default-crt` entries on the `bind` line | The classical chain |
+| Envoy 1.39.6 | A second entry in `tls_certificates` | The classical chain |
+| Caddy | Not tested | |
+
+With each of the three, a client with classical algorithms only gets the classical chain, and a client with ML-DSA only gets the ML-DSA chain.
+The images have no setting for a second certificate yet. Put it into your own config template (`PQTK_CONFIG`).
+
+Know two limits:
+
+- **A connection with the classical chain has a classical certificate.** It has no protection against a forged classical certificate. Use the two certificates for the move only.
+- **HAProxy and Envoy give the classical chain to a client that offers both.** That client gets the ML-DSA chain only after it stops its classical offer, or after you remove the classical certificate. HAProxy has no setting for the order.
+
+For HAProxy, do not use two `crt` entries. With them, a client that sends no server name gets the first certificate only, and a client that cannot use it fails.
 
 The cutover plan, with a rollback step at each stage:
 

@@ -139,3 +139,12 @@ Search the upstream tracker for a duplicate before you report. That search is no
   With a chain under an `SLH-DSA-SHA2-256s` root, the Bouncy Castle client fails for another reason: "Handshake message length exceeds the maximum: certificate(11), 37624 > 32768".
 - **Next step:** read the JDK release notes for ML-DSA in TLS, and the BCJSSE documentation for the handshake message limit. The docs of this project give the property for Bouncy Castle.
 - **Size:** none for this project.
+
+## UG-17 HAProxy: no setting to prefer an ML-DSA certificate over an ECDSA one
+
+- **Project:** haproxy/haproxy. **Status:** found; cause known; not reported. **Blocks:** nothing. It shapes the dual-chain transition (spec 08, Part 3; PKI-R18).
+- **Evidence (T and P, 2026-12-05):** HAProxy 3.3.19 with an ECDSA P-384 certificate and an ML-DSA-65 certificate for one name. A client that offers ML-DSA and ECDSA signature algorithms gets the ECDSA certificate. A client that offers ML-DSA only gets the ML-DSA certificate. Test: `tests/e2e/test_pki_dual.py`.
+  The cause is in `ssl_sock_choose_sni_ctx` (`src/ssl_clienthello.c`, tag `v3.3.19`): the function keeps one ECDSA, one RSA, and one "anonymous" certificate per name, and takes them in that fixed order. An ML-DSA certificate is in the third class. The callback reads the client's signature algorithms for RSA and ECDSA only.
+  A second fact, which is documented behavior and no gap: with two `crt` entries, a client with no server name gets the first entry only. Two `default-crt` entries give the selection by algorithm to that client also (T).
+- **Next step:** search the HAProxy issue list and the mailing list for ML-DSA certificate selection. Test HAProxy 3.4 and 3.5. Propose a class for PQ signature keys that the function takes first when the client offers a matching algorithm.
+- **Size:** medium (inference).

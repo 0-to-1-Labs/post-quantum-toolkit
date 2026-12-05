@@ -63,7 +63,7 @@ A fact that fails here goes to the user before the next task, as in Phase 1.
 | P1.4 | Done. 28 tests in `tests/e2e/test_pki_images.py`. Each image serves both PQ chains under each of its profiles. `pki-matrix.toml` holds the 12 server entries. **Gate: reported to the user.** |
 | P1.5 | Done. 13 tests in `tests/e2e/test_pki_hop.py`. nginx and HAProxy verify both PQ chains as a client. Caddy and Envoy verify the ML-DSA chain and not the SLH-DSA root. Envoy needed a signature algorithm list on the hop: IMG-R39, new. |
 | P1.6 | Done. Six client directories under `clients/` and the probe as the rustls client; 22 tests in `tests/e2e/test_pki_clients.py`. **Gate: reported to the user.** |
-| P1.7 | Done. 6 tests in `tests/e2e/test_pki_dual.py`. nginx, HAProxy, and Envoy serve a classical and an ML-DSA certificate on one listener. The cross-signed issuing CA works for an OpenSSL client and a rustls client on one listener. Open: HAProxy refuses one kind of classical client (spec 08, open question 11); Caddy is not tested. |
+| P1.7 | Done. 7 tests in `tests/e2e/test_pki_dual.py`. nginx, HAProxy, and Envoy serve a classical and an ML-DSA certificate on one listener. The cross-signed issuing CA works for an OpenSSL client and a rustls client on one listener. The HAProxy cause is known since 2026-12-05: selection is by server name, so the form is two `default-crt` entries; HAProxy and Envoy give a client with both kinds the ECDSA chain (UG-17). Open: Caddy is not tested. |
 | P1.8 | Done. `tools/pki_sizes.py` wrote `docs/pki-sizes.md`. |
 | P1.9 | Done. `pki-matrix.toml` has 48 results; `docs/private-pki.md` holds the table and what it means. |
 

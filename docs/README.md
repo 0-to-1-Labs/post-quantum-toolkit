@@ -26,14 +26,14 @@ flowchart TD
 - [The plain-language guide](guide/README.md): ten short pages for people who are not cryptographers.
 - [Getting started](getting-started.md): a working result in ten minutes.
 - [Concepts](concepts.md): the threat, the hybrid group, the negotiated group, and a glossary.
-- [Profiles](profiles.md): `compat`, `pq-required`, and `cnsa`. How to select one.
+- [Profiles](profiles.md): `pq-required` (the default), `compat`, and `cnsa`. How to select one.
 
 ### Tools for TLS
 
 - [The probe: `pqtk-probe`](probe.md): check an endpoint by hand or in CI.
 - [The proxy images](proxy-images.md): `pqtk-nginx`, `pqtk-haproxy`, `pqtk-caddy`, `pqtk-envoy`.
 - [The config generator: `pqtk-config`](config-generator.md): the correct settings for a server that you run.
-- [The fallback monitor: `pqtk-monitor`](monitor.md): count the classical connections. Know when `pq-required` is safe.
+- [The fallback monitor: `pqtk-monitor`](monitor.md): count the classical connections under `compat`. Know when you can move to `pq-required`.
 
 ### Tools for more protocols, hosts, and clients
 

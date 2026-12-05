@@ -9,11 +9,13 @@ One data file, `profiles.toml`, holds them. One change there updates every tool.
 
 | Profile | TLS groups, in order | Minimum TLS | Cipher suites | Use |
 |---|---|---|---|---|
-| `compat` | `X25519MLKEM768`, `SecP256r1MLKEM768`, then `secp384r1` | 1.2 (1.3 preferred) | AES-256-GCM, ChaCha20-Poly1305 | The default. PQ for modern clients, service for old clients. |
-| `pq-required` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | 1.3 | AES-256-GCM, ChaCha20-Poly1305 | Refuse every classical handshake. |
+| `pq-required` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` | 1.3 | AES-256-GCM, ChaCha20-Poly1305 | The default. Refuse every classical handshake. |
+| `compat` | `X25519MLKEM768`, `SecP256r1MLKEM768`, then `secp384r1` | 1.2 (1.3 preferred) | AES-256-GCM, ChaCha20-Poly1305 | Your explicit choice, for old clients. PQ for modern clients. Old clients connect with no protection of the key exchange. |
 | `cnsa` | `MLKEM1024`, then `SecP384r1MLKEM1024` | 1.3 | AES-256-GCM only | The nearest match to CNSA 2.0. |
 
 No profile permits AES-128, a CBC suite, a suite with SHA-1, TLS 1.0, or TLS 1.1.
+
+The default profile of every tool is `pq-required`. A tool applies `compat` only when you name it.
 
 ## Tiers
 
@@ -31,9 +33,9 @@ A server that does not support a group in the list omits that group. A tool neve
 
 ```mermaid
 flowchart TD
-    a{"Do you know that every client<br/>offers a hybrid group?"}
-    a -- "No, or not sure" --> compat["compat"]
-    a -- Yes --> c{"Do you need the nearest match<br/>to CNSA 2.0?"}
+    a{"Must you serve an old client<br/>that offers no hybrid group?"}
+    a -- "Yes. You accept that those<br/>connections are not protected." --> compat["compat"]
+    a -- No --> c{"Do you need the nearest match<br/>to CNSA 2.0?"}
     c -- No --> pq["pq-required"]
     c -- Yes --> d{"Is the server nginx, HAProxy,<br/>or Apache httpd?"}
     d -- Yes --> e{"Do your clients offer MLKEM1024<br/>or SecP384r1MLKEM1024?"}
@@ -42,24 +44,27 @@ flowchart TD
     e -- "No, or not sure" --> pq
 ```
 
-Start with `compat` when you are not sure. An old client can still connect when it has TLS 1.2, a cipher suite of the profile, and `secp384r1`.
+Start with `pq-required`. It is the default. Select `compat` only when you must serve an old client that offers no hybrid group.
+Under `compat`, an old client can still connect when it has TLS 1.2, a cipher suite of the profile, and `secp384r1`. That connection is not protected.
 
-> A client that offers only `X25519` or `secp256r1` cannot connect under the default `compat`. See [the fallback list](#the-fallback-list-in-compat).
+> A client that offers only `X25519` or `secp256r1` cannot connect under `compat` with the default fallback list. See [the fallback list](#the-fallback-list-in-compat).
 
 ## `compat`
 
+`compat` is not the default. It is your explicit choice, for old clients.
 `compat` gives a hybrid group to each client that supports one. It gives `secp384r1` to each client that does not.
 
-**Limit:** a connection with the fallback group has no PQ protection. Each tool says so:
+**Limit:** a connection with the fallback group, and every TLS 1.2 connection, has no protection against an attack on classical key exchange. Each tool says so:
 
-- The image prints `limit: classical fallback is ON (secp384r1): old clients connect with no PQ protection` at startup.
-- The generator puts the same sentence in the fragment as a comment.
+- The image prints `limit: classical fallback is ON (secp384r1): these connections have no protection against an attack on classical key exchange. This covers every TLS 1.2 connection.` at startup.
+- The generator puts this comment in the fragment: `# Classical fallback is ON (secp384r1). These connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.`
 - The access log shows the group of each connection in `tls_group`.
 
 ### The fallback list in `compat`
 
 The default fallback is `secp384r1` only. The default excludes `X25519` and `secp256r1` as standalone groups.
-The reason is the open question about 256-bit curves. See [Concepts](concepts.md#what-is-known-and-what-is-not).
+The reason is compatibility, not security: `secp384r1` is the CNSA 1.0 choice, and old client fleets follow those rules.
+Every classical group has the same standing: none protects the key exchange. A larger curve is not safer.
 
 The list is a setting. In a proxy image:
 
@@ -74,7 +79,7 @@ The image stops before it listens when the value names a group that is not a kno
 
 ## `pq-required`
 
-`pq-required` has no classical group. A client with classical groups only gets a TLS alert (`handshake_failure`, alert 40).
+`pq-required` is the default profile of every tool. It has no classical group. A client with classical groups only gets a TLS alert (`handshake_failure`, alert 40).
 It needs TLS 1.3, because the hybrid groups exist in TLS 1.3 only.
 
 `pqtk-probe check --profile pq-required` makes a classical-only handshake and fails when the server completes it.
@@ -124,7 +129,8 @@ Print a list yourself: `pqtk-probe profile compat --server caddy`. The command m
 
 ## Move from `compat` to `pq-required`
 
-`pq-required` is the destination. The risk is an old client that you did not know about.
+`pq-required` is the default. If you run `compat` for old clients, plan the move to `pq-required`.
+Until the move, each classical connection is not protected. The risk of the move is an old client that you did not know about.
 
 ```mermaid
 flowchart LR
@@ -136,7 +142,7 @@ flowchart LR
     e --> f["Prove it:<br/>pqtk-probe check<br/>--profile pq-required"]
 ```
 
-1. Run `compat`. Send the access log to [the monitor](monitor.md).
+1. While you run `compat`, send the access log to [the monitor](monitor.md).
 2. Read the report: `pqtk-monitor report --since 7d`. It gives the share of classical handshakes and the top classical clients.
 3. Upgrade those clients. The [client compatibility](client-compatibility.md) matrix shows the setting that each client needs.
 4. Wait for the readiness verdict. By default it needs a classical share under 0.1% for 14 days. Make the window longer if you have slow clients: batch jobs, partners.

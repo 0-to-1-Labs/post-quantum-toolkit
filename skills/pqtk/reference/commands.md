@@ -15,7 +15,7 @@ Run `<tool> --help` when you have not seen a tool's options in this session. The
 
 ```
 pqtk-probe tls <host:port> [--mode default|pq-only|classical-only] [--json]
-pqtk-probe check <host:port> --profile compat|pq-required|cnsa [--json]
+pqtk-probe check <host:port> --profile pq-required|compat|cnsa [--json]
 pqtk-probe ssh <host:port> [--json]
 pqtk-probe profile <name> [--server nginx|haproxy|caddy|envoy]
 ```
@@ -25,8 +25,10 @@ Use `--json` when you will read the result yourself. Use the text output when th
 **The usual first command:**
 
 ```bash
-pqtk-probe check example.com:443 --profile compat --json
+pqtk-probe check example.com:443 --profile pq-required --json
 ```
+
+`check` has no default profile: you name it. `pq-required` is the routine choice. Use `--profile compat` only when the user chose `compat` for old clients.
 
 `check` makes several handshakes: a modern client (`default`), one per classical key share (the preference test), and handshakes that the server must refuse: `aes128-tls13`, `aes128-tls12` under `compat`, and `classical-only` under `pq-required` and `cnsa`.
 Under `compat` it makes no `classical-only` handshake. Run `tls --mode classical-only` yourself to see which group an old client gets.
@@ -45,7 +47,7 @@ Useful options for `tls` and `check`:
 | `--verify-cert [--ca-file PATH]` | The user also wants the certificate chain validated. Off by default: the probe's purpose is the key exchange. |
 | `--timeout SECONDS` | The host is slow. Default 10. |
 | `--allow-aes128-tls13` | The server is Caddy, Traefik, or Envoy. They cannot refuse AES-128 in TLS 1.3. The flag reports it as a finding and not a failure. No effect under `cnsa`. |
-| `--require-cert interim` or `pq` | The user wants a weak certificate to fail the check. |
+| `--require-cert classical` or `pq` | The user wants a `weak` certificate to fail the check. A pass with `classical` does not mean that the certificate is safe. |
 | `--cross-check [--openssl PATH]` | The user needs the groups in `not_tested` covered. Needs a local OpenSSL 3.5 or later. |
 
 Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64` usage error.
@@ -75,6 +77,7 @@ pqtk-config matrix
 ```
 
 In a PQTK checkout, prefix with `uv run`.
+`generate` with no `--profile` gives `pq-required`. `--profile compat` is an explicit choice of the user, for old clients.
 
 1. **Find the versions.** `pqtk-config detect` reads nginx, HAProxy, Caddy, and Apache httpd on this host and prints the `generate` command for each. `detect --ssh user@host` reads a remote host through the user's own `ssh` client. Ask before you connect to a remote host.
 2. **Generate.** The fragment goes to stdout. Warnings and the verify command go to stderr. Show both to the user.
@@ -120,11 +123,11 @@ The settings that matter first (the same in every image):
 | Variable | Default | Meaning |
 |---|---|---|
 | `PQTK_BACKEND` | required | `host:port`, or `unix:/absolute/path` |
-| `PQTK_PROFILE` | `compat` | `compat`, `pq-required`, `cnsa` |
+| `PQTK_PROFILE` | `pq-required` | `pq-required`, `compat`, `cnsa`. `compat` is an explicit choice for old clients. |
 | `PQTK_CERT`, `PQTK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Must be readable by uid 101 |
 | `PQTK_LISTEN` | `8443` | The TLS port, above 1024 |
 | `PQTK_BACKEND_TLS` | `off` | `off`, `on`, `verify`. Protects the proxy-to-backend hop. |
-| `PQTK_FALLBACK_GROUPS` | from the profile | The classical fallback list. Empty removes it. |
+| `PQTK_FALLBACK_GROUPS` | from the profile | `compat` only. The classical fallback list. Empty removes it. |
 
 The image README has the full list. Read it before you write a Compose file for the user: `images/<proxy>/README.md`.
 
@@ -134,8 +137,10 @@ If the self-test fails, the container stops. That is by design.
 Check from inside the container, then from outside:
 
 ```bash
-docker compose -f images/nginx/compose.yaml exec pqtk-nginx pqtk-probe check 127.0.0.1:8443 --profile compat
+docker compose -f images/nginx/compose.yaml exec pqtk-nginx pqtk-probe check 127.0.0.1:8443 --profile pq-required
 ```
+
+Name the profile that the container runs (`PQTK_PROFILE`, default `pq-required`).
 
 Inside the container, the target is the container's own port (`PQTK_LISTEN`, default 8443), not the port that the host publishes.
 The self-test proves the local listener only. A load balancer in front of the container is another endpoint; probe that from outside too, with a probe on the host or on another machine.
@@ -157,6 +162,7 @@ Without it, count the groups in a log file yourself:
 jq -r '.tls_group // "null"' access.log | sort | uniq -c | sort -rn
 ```
 
+A line with a classical `tls_group` is a connection with no protection against an attack on classical key exchange. This covers every TLS 1.2 connection.
 Map the spellings before you add them up: nginx prints `secp384r1` (and `prime256v1` for `secp256r1`), HAProxy prints upper case (`SECP384R1`), and Envoy prints `P-384`.
 `pqtk-caddy` cannot log the group; its lines have `"tls_group": null`. Count those as unknown, never as hybrid.
 

@@ -7,12 +7,12 @@ Read it before you tell someone that a system is "post-quantum".
 
 These apply to every tool in the toolkit.
 
-1. **PQ key exchange protects confidentiality. It does not protect authentication.** Certificates stay classical on the public web.
+1. **PQ key exchange protects confidentiality. It does not protect authentication.** Certificates stay classical on the public web: a public CA cannot issue a PQ certificate, and no setting changes that. A classical certificate is the weakest part of a PQ connection.
 2. **A front proxy protects the client-to-proxy hop only.** The proxy-to-backend hop needs its own protection.
-3. **The `compat` profile permits classical handshakes for old clients.** Those connections have no PQ protection.
+3. **The `compat` profile permits classical handshakes for old clients.** The default profile is `pq-required`; `compat` is your explicit choice. Those connections have no PQ protection: they have no protection against an attack on classical key exchange. This covers every TLS 1.2 connection.
 4. **Hybrid handshakes are larger.** Some old network devices drop them.
 5. **These tools do not make a system compliant** with CNSA 2.0, FIPS 140-3, or any other standard. That includes the `cnsa` profile.
-6. **A classical certificate can be forged if its signature algorithm fails.** PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live.
+6. **A classical certificate can be forged by an attacker who can attack its signature algorithm; the size of the key does not change that.** PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live. With a classical certificate, the certificate is the weakest part of the connection.
 7. **A secret that crossed a classical connection before the change stays exposed.** These tools protect new connections only. Rotate such secrets.
 
 ## What a pass does and does not mean
@@ -23,7 +23,7 @@ When `pqtk-probe check` prints `PASS`, or an image prints `self-test PASS`:
 |---|---|
 | A modern client got a hybrid or PQ group from this endpoint, in a real handshake. | Every client gets a hybrid group. Under `compat`, an old client gets a classical group. |
 | The server prefers the hybrid group for each classical key share that the probe can send. | The server refuses every weak option. See `not_tested` in the result. |
-| The server refused the handshakes that the profile does not permit, with a TLS alert. | The certificate is safe against a future attack. |
+| The server refused the handshakes that the profile does not permit, with a TLS alert. | The certificate is safe. A classical certificate is the weakest part of a PQ connection. |
 | The endpoint that the probe connected to matches the profile. | Each hop behind or in front of that endpoint matches it. |
 | | The system is compliant with a standard. |
 
@@ -108,7 +108,7 @@ The project marks what it did not test. The most important open items today:
 - **New cryptographic code.** The tools use upstream libraries only.
 - **A fork of a proxy or a TLS library.**
 - **Email, messaging, DNSSEC, JWT, disk encryption, software signing, and cryptocurrency.**
-- **PQ certificates on the public web.** Public CAs cannot issue them today.
+- **PQ certificates on the public web.** Public CAs cannot issue them today. The toolkit has no fix for this, and it invents none.
 
 ## How the tools behave
 

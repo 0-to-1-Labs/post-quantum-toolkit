@@ -1,6 +1,6 @@
 # Client compatibility
 
-Before you select `pq-required`, you must know which of your clients will break.
+The default profile, `pq-required`, refuses each client that offers no hybrid group. You must know which of your clients those are.
 Browsers negotiate a hybrid group. The risk is in everything else: Java services, Python scripts, old `curl`, mobile SDKs, monitoring agents, and partner integrations.
 
 The client compatibility harness tests real clients against the proxy images and publishes the result as a matrix.

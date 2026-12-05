@@ -6,7 +6,8 @@
 
 No public document says so. The NSA advisory and the joint statement name no broken algorithm.
 The statement says that recent advances "do not present an immediate and widespread threat".
-The reason to act now is recorded traffic: an attacker can record a session today and decrypt it later. See [Concepts](concepts.md).
+One reason to act now is recorded traffic: an attacker can record a session today and decrypt it later.
+A second reason is the certificate: an attacker who can attack its signature algorithm can forge it. See [Concepts](concepts.md).
 
 ### My server supports `X25519MLKEM768`. Am I done?
 
@@ -16,12 +17,14 @@ Not yet. "Supports" is not "negotiates". Three things can still go wrong:
 2. A load balancer or CDN in front of the server ends TLS with its own settings.
 3. Your clients do not offer a hybrid group.
 
-Run `pqtk-probe check <host:port> --profile compat` from outside your network. That is the proof.
+Run `pqtk-probe check <host:port> --profile pq-required` from outside your network. That is the proof.
+If you chose `compat` for old clients, name `--profile compat`. The classical connections of those clients are not protected.
 
 ### Does this make me quantum-safe?
 
 No tool can promise that. A hybrid key exchange protects the confidentiality of new sessions against "harvest now, decrypt later".
 It does not protect your certificate, your old traffic, or secrets that already crossed a classical connection.
+A classical certificate is the weakest part of a PQ connection.
 [Limits and security notes](limits.md) has the full list.
 
 ### Does this make me compliant with CNSA 2.0 or FIPS 140-3?
@@ -30,21 +33,21 @@ No. The toolkit makes no compliance claim. That includes the `cnsa` profile, whi
 
 ### Why is the default fallback `secp384r1` and not `X25519`?
 
-The NSA advisory flags the algorithms that are not in the CNSA suites. That list includes the 256-bit curves and excludes P-384.
-One reading says that this is routine compliance language. Another reading says that 256-bit curves can be weaker than believed. NSA has confirmed neither.
-So the toolkit treats 256-bit curves as suspect for standalone use. In a hybrid group, `X25519` stays safe if ML-KEM holds.
+For a compatibility reason only. `secp384r1` is the CNSA 1.0 choice, and old client fleets follow those rules.
+It is not a security reason. Every classical group has the same standing: none protects the key exchange. A larger curve is not safer.
+The fallback applies under `compat` only, and `compat` is your explicit choice. The default profile, `pq-required`, has no fallback.
 The fallback list is a setting: `PQTK_FALLBACK_GROUPS`.
 
 ### Why a hybrid group and not pure ML-KEM?
 
-A hybrid group stays safe if either part holds. ML-KEM is a new standard; the classical part is a second line of defense.
-`X25519MLKEM768` is also what browsers and OpenSSL 3.5 offer by default, so it works with the most clients.
+For compatibility. `X25519MLKEM768` is what browsers and OpenSSL 3.5 offer by default, so it works with the most clients.
+A hybrid group is safe because of its PQ part only. Do not count the classical part as protection.
 The `cnsa` profile puts pure `MLKEM1024` first, because the CNSA 2.0 TLS draft accepts that group only.
 
 ### Is a hybrid handshake slower?
 
 A little. The project measured full handshakes on one host. The hybrid rate was 0.83 to 0.93 of the `X25519` rate, for the four images.
-The default classical fallback, `secp384r1`, was slower than both. [Handshake rate](handshake-rate.md) has the numbers and how to read them.
+The default classical fallback of `compat`, `secp384r1`, was slower than both. [Handshake rate](handshake-rate.md) has the numbers and how to read them.
 Measure on your own hardware before you plan capacity.
 
 ### Which proxy image do I select?
@@ -69,7 +72,8 @@ The toolkit does not replace an inventory scanner. The project uses pqcscan as a
 
 ### Can I get a PQ certificate?
 
-Not from a public CA today. A private CA can issue ML-DSA certificates, for clients that support them. See [Private PKI with ML-DSA](private-pki.md).
+Not from a public CA today. So a public certificate stays classical, and it is the weakest part of a PQ connection. The public web has no fix for this.
+A private CA can issue ML-DSA certificates, for clients that support them. See [Private PKI with ML-DSA](private-pki.md).
 See [Certificates](certificates.md).
 
 ## Problems
@@ -91,7 +95,9 @@ docker compose -f images/nginx/compose.yaml logs pqtk-nginx
 
 ### The log shows `secp384r1` and I expected a hybrid group
 
-The client did not offer a hybrid group, so it got the classical fallback of `compat`. The server is correct.
+The client did not offer a hybrid group, so it got the classical fallback of `compat`. The server does what `compat` permits.
+That connection is not protected: it has no protection against an attack on classical key exchange.
+Under the default profile, `pq-required`, the server refuses that client.
 Check the client: `curl --version` shows its TLS library. An OpenSSL client needs version 3.5 or later.
 The `curl` of macOS, for example, uses a library with no hybrid group.
 

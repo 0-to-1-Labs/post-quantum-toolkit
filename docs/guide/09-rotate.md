@@ -25,7 +25,7 @@ flowchart TD
 A secret that you rotate over a classical connection is exposed again.
 Do [the first hour](03-first-hour.md) before this page.
 
-**Check:** `pqtk-probe check <host:port> --profile compat` gives `PASS` for each service that carries a secret.
+**Check:** `pqtk-probe check <host:port> --profile pq-required` gives `PASS` for each service that carries a secret.
 
 ## Step 2: List the services that carried classical traffic
 

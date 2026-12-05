@@ -39,7 +39,7 @@ Disk and backup encryption uses symmetric algorithms such as AES. The NSA suites
 Source: [NSA advisory, PDF](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF), appendix, read 2026-12-03.
 
 **Inference:** the weak point is not the disk cipher. It is the place where a public-key algorithm protects or moves the disk key: a key server, a recovery key that is sent over a network, a backup that is encrypted to a public key.
-Ask your vendor how the key is protected, and which key size the product uses.
+Ask your vendor how the key is protected, and which algorithm the product uses.
 
 ## Cryptocurrency
 

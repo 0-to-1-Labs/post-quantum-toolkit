@@ -12,7 +12,7 @@ The gap is policy and proof. A project image adds five things:
 1. A pinned, tested version of the proxy and its TLS library.
 2. A profile, applied from one data file.
 3. Hybrid preference: the server selects the hybrid group also when the client sends a classical key share first.
-4. A refusal of classical clients, on request (`pq-required`).
+4. A refusal of classical clients, by default (`pq-required`).
 5. A proof at each start, and a log field for each connection.
 
 ## The four images
@@ -54,11 +54,11 @@ The variables are the same in every image, with the same meaning.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PQTK_BACKEND` | required | The backend address: `host:port`, or `unix:/absolute/path` for a Unix socket. |
-| `PQTK_PROFILE` | `compat` | `compat`, `pq-required`, or `cnsa`. See [Profiles](profiles.md). |
+| `PQTK_PROFILE` | `pq-required` | `pq-required`, `compat`, or `cnsa`. See [Profiles](profiles.md). `compat` is an explicit choice for old clients. |
 | `PQTK_CERT`, `PQTK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. |
 | `PQTK_LISTEN` | `8443` | The TLS listen port. It must be above 1024. |
 | `PQTK_SELFTEST` | `on` | `off` skips the startup self-test. The container then has no proof, and it says so. |
-| `PQTK_FALLBACK_GROUPS` | from the profile | Replaces the classical fallback list. Groups separated by `:`. An empty value removes the fallback. |
+| `PQTK_FALLBACK_GROUPS` | `secp384r1` | `compat` only. Replaces the classical fallback list. Groups separated by `:`. An empty value removes the fallback. |
 | `PQTK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. See [The backend hop](#the-backend-hop). |
 | `PQTK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | A PEM file with the trust roots for `PQTK_BACKEND_TLS=verify`. |
 | `PQTK_MODE` | `http` | `http` or `tcp`. `tcp` ends TLS and passes the byte stream to the backend. `pqtk-nginx` and `pqtk-haproxy` only. |
@@ -90,9 +90,20 @@ An image that cannot apply a setting stops **before it listens**, with a non-zer
 7. It prints one line for each active limit.
 
 ```
-pqtk-envoy: self-test PASS: Envoy 1.39.6, BoringSSL, profile compat, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
-pqtk-envoy: limit: classical fallback is ON (secp384r1): old clients connect with no PQ protection
+pqtk-envoy: self-test PASS: Envoy 1.39.6, BoringSSL, profile pq-required, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
 pqtk-envoy: limit: pqtk-envoy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3, and no setting changes that. For the full cipher policy, use pqtk-nginx or pqtk-haproxy.
+```
+
+When `PQTK_PROFILE` is not set, the image prints one note also:
+
+```
+pqtk-envoy: note: PQTK_PROFILE is not set. The default is pq-required: this proxy refuses every classical handshake. For old clients, set PQTK_PROFILE=compat; those connections then have no protection against an attack on classical key exchange.
+```
+
+With `PQTK_PROFILE=compat`, your explicit choice, the image prints this limit line:
+
+```
+pqtk-envoy: limit: classical fallback is ON (secp384r1): these connections have no protection against an attack on classical key exchange. This covers every TLS 1.2 connection.
 ```
 
 [Getting started](getting-started.md#what-happens-at-startup) has a diagram of this sequence.
@@ -172,7 +183,7 @@ Every image reads a certificate and key that you mount. The image does not get c
 - **`pqtk-nginx` with an ACME sidecar.** `images/nginx/compose.acme.yaml` is an example with the ACME client lego. The sidecar gets a certificate and sends `SIGHUP` to `pqtk-nginx` after each new one.
 - **`pqtk-caddy` with `PQTK_ACME=on`.** Caddy gets and renews its certificate itself. Set `PQTK_DOMAIN` and `PQTK_ACME_EMAIL`. Mount a volume at `/acme`, or each new container asks the CA for a new certificate. The [`pqtk-caddy` README](../images/caddy/README.md) has every ACME setting.
 
-A certificate from a public CA is classical. See [Certificates](certificates.md).
+A certificate from a public CA is classical: a public CA cannot issue a PQ certificate. A classical certificate is the weakest part of a PQ connection. See [Certificates](certificates.md).
 
 ## Metrics
 
@@ -203,6 +214,7 @@ So you keep the proof also when you write the config yourself.
 
 - **Registries:** GHCR and Docker Hub. The same digest goes to both, and each copy is signed with cosign.
 - **Evidence:** each release image has an SBOM and build provenance.
+- **Limit:** the cosign signature and the provenance are classical signatures. An attacker who can attack the signature algorithm can forge them. A digest pin does not depend on them. See [Releases](release.md).
 - **Tags:** `<proxy-version>-<tls-lib-version>-pqtk<n>`. Pin a tag or a digest. Do not use a `latest` tag in production.
 - **Platforms:** `linux/amd64` and `linux/arm64`.
 - **Updates:** a new upstream proxy or TLS library release starts a rebuild. A critical upstream security fix gives a new image within 48 hours.
@@ -212,7 +224,12 @@ So you keep the proof also when you write the config yourself.
 `pqtk-nginx` and `pqtk-haproxy` have a FIPS variant. Its tag has the suffix `-fips`.
 Its startup line names the cryptographic module and says whether the module runs in FIPS mode.
 
-**The variant makes no compliance claim.** It passes the same handshake tests as the standard image, with one permitted difference:
-where the module cannot offer `X25519MLKEM768` in FIPS mode, the variant negotiates `SecP256r1MLKEM768`.
+**This image is not FIPS 140-3 validated.** It holds the OpenSSL FIPS Provider 3.5.9, built from the source of CMVP certificate 5586, and the provider runs in FIPS mode. The certificate does not list this environment (Debian 13, a container).
+The variant makes no compliance claim.
 
-<!-- TODO: name the FIPS module and its certificate number only when a primary source confirms them (specs/01-pq-proxy-images.md, open question 2). -->
+- The settings, the profiles, and the group order equal the standard image. `X25519MLKEM768` is first.
+- At each start, the image installs the module, runs its self-tests, and checks that the proxy refuses standalone `X25519`. If one step fails, the container stops before it listens.
+- A group list with standalone `X25519` or `X448` stops the container.
+- The module has no ChaCha20-Poly1305. A client that offers ChaCha20 cipher suites only cannot connect.
+
+The README of each image has the full text: `images/nginx/README.md` and `images/haproxy/README.md`, "The FIPS variant".

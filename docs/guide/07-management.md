@@ -5,7 +5,7 @@ One page, no jargon. Change the words to fit your company.
 ## The short version
 
 > Governments and the largest technology companies told everyone in December 2026 to upgrade their encryption sooner than planned.
-> Nothing is broken today. The upgrade protects our data against an attack that can come later.
+> No public document names a broken algorithm. The upgrade protects our data against an attack on the old encryption.
 > The first step is small and we can do it now. Some steps depend on our vendors. One part cannot be fixed by anyone yet.
 
 Sources: [CISA joint statement](https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities), read 2026-12-02; [NSA advisory, PDF](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF), read 2026-12-03.
@@ -33,11 +33,13 @@ These are typical sizes, not a quote. Our inventory gives the real numbers.
 
 - No product makes us "quantum safe". A product that says so promises more than anyone can keep.
 - The certificates that identify our website cannot be upgraded yet. No public provider can issue the new kind. Every company has this limit.
+  The certificate is then the weakest part of each connection: someone who can attack the old signature method can pretend to be our website.
 - These steps do not make us compliant with a standard. Compliance is a separate question.
 
 ## What can go wrong
 
-- **Old systems stop connecting.** If we refuse old encryption too early, an old partner system or device cannot reach us. So we measure first, and we switch later.
+- **Old systems stop connecting.** The new default refuses old encryption. An old partner system or device then cannot reach us.
+  We can permit old encryption for those systems, as an explicit choice. Their connections are then not protected. So we measure them, and we set a date for their upgrade.
 - **A later change removes the fix.** So we add an automatic check to our build process.
 
 ## What I need from you

@@ -32,7 +32,7 @@ A live check runs `pqtk-probe check` against an endpoint: a preview environment,
 
 ```toml
 # .pqtk-gate.toml
-profile = "compat"
+profile = "pq-required"
 fail_on = ["error"]
 
 [[allow]]
@@ -42,6 +42,7 @@ reason = "Partner X client, removal tracked in TICKET-123"
 expires = "2027-03-01"
 ```
 
+The exception in the example permits a classical fallback in one file. The connections of that fallback are not protected.
 An exception needs a reason and an expiry date. An expired exception becomes an error.
 So an exception cannot stay in the file with no owner.
 

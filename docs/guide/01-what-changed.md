@@ -42,6 +42,9 @@ Two risks, and they are different:
 | Forged identity | Someone forges your certificate and pretends to be you. | **Not fully.** See [page 5](05-cannot-fix-yet.md). |
 
 Start with the first risk. The fix exists, and the damage has already started for data that must stay secret for years.
+The second risk is at the same level. Your certificate is the weakest part of a connection that has the new key exchange.
+
+Plan for the case that classical public-key cryptography fails. No public document gives a date for that. So do not wait for one.
 
 ## Check
 

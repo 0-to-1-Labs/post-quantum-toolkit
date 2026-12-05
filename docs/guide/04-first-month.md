@@ -14,10 +14,12 @@ The toolkit is not an inventory scanner. Open source scanners exist; pqcscan is 
 
 ## 2. Find your old clients
 
-The default profile, `compat`, lets old clients connect with a classical key exchange. Those connections have no PQ protection.
+The default profile, `pq-required`, refuses each client that has no hybrid key exchange.
+If you must serve such clients, the `compat` profile is your explicit choice. It lets old clients connect with a classical key exchange.
+Those connections are not protected: they have no protection against an attack on classical key exchange.
 Browsers are not the problem. The problem is other software: old scripts, Java services, monitoring agents, partner systems.
 
-Run [the monitor](../monitor.md) on your access logs:
+Under `compat`, run [the monitor](../monitor.md) on your access logs:
 
 ```
 pqtk-monitor report --since 7d
@@ -34,7 +36,7 @@ A proxy at the edge protects the connection from the visitor to the proxy. It do
 
 List the internal hops that cross a network that you do not fully control: between data centers, between cloud accounts, to a partner.
 
-**Check:** `pqtk-probe check internal-host:port --profile compat` from a machine inside the network.
+**Check:** `pqtk-probe check internal-host:port --profile pq-required` from a machine inside the network.
 
 ## 4. Fix the backend hop
 
@@ -45,7 +47,8 @@ See [The backend hop](../proxy-images.md#the-backend-hop).
 
 ## 5. Plan the move to `pq-required`
 
-`pq-required` refuses every classical connection. It is the destination.
+`pq-required` is the default. It refuses every classical connection.
+If you run `compat`, each classical connection is not protected. So plan the move to `pq-required`.
 Do not switch on a guess. The monitor gives a readiness verdict when the classical share stays low for a full window.
 See [Move from `compat` to `pq-required`](../profiles.md#move-from-compat-to-pq-required).
 

@@ -30,7 +30,7 @@ No government or company document names a broken algorithm. [Why post-quantum, a
 | [**Probe**](docs/probe.md) (`pqtk-probe`) | Makes real TLS handshakes and reports the negotiated group. Checks an endpoint against a profile. Reads the SSH key exchange list. |
 | [**Proxy images**](docs/proxy-images.md) (`pqtk-nginx`, `pqtk-haproxy`, `pqtk-caddy`, `pqtk-envoy`) | The official proxy image with one added layer: a TLS policy, and a proof at startup. Your application does not change. |
 | [**Config generator**](docs/config-generator.md) (`pqtk-config`) | Prints the correct TLS settings for a server that you run: nginx, HAProxy, Apache httpd, Caddy, Traefik, Envoy. |
-| [**Fallback monitor**](docs/monitor.md) (`pqtk-monitor`) | Counts the connections that still use a classical group. Tells you when `pq-required` is safe. |
+| [**Fallback monitor**](docs/monitor.md) (`pqtk-monitor`) | Counts the connections that still use a classical group under `compat`. Tells you when you can move to `pq-required`. |
 | [**SSH hardening**](docs/ssh.md) | Ansible roles. Each SSH server offers and prefers a hybrid key exchange. Weak keys get a controlled rotation. |
 | [**Client compatibility**](docs/client-compatibility.md) | A test of real clients against the images, and a public matrix of the results. |
 | [**VPN pre-shared keys**](docs/vpn-psk.md) (`pqtk-vpn`) | Adds a 256-bit pre-shared key to a tunnel, and proves that both ends use it. |
@@ -81,18 +81,19 @@ The example builds `pqtk-nginx`, makes a test certificate, and puts the proxy in
 The first line is the proof:
 
 ```
-pqtk-nginx: self-test PASS: nginx/1.31.10, OpenSSL 3.5.9, profile compat, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
-pqtk-nginx: limit: classical fallback is ON (secp384r1): old clients connect with no PQ protection
+pqtk-nginx: self-test PASS: nginx/1.31.10, OpenSSL 3.5.9, profile pq-required, group X25519MLKEM768, cipher TLS_AES_256_GCM_SHA384
 ```
+
+The example uses the default profile, `pq-required`. The proxy refuses every classical handshake.
 
 Now check it yourself. The image holds the probe:
 
 ```
-docker compose -f images/nginx/compose.yaml exec pqtk-nginx pqtk-probe check 127.0.0.1:8443 --profile compat
+docker compose -f images/nginx/compose.yaml exec pqtk-nginx pqtk-probe check 127.0.0.1:8443 --profile pq-required
 ```
 
 ```
-PASS: 127.0.0.1:8443 against the profile compat
+PASS: 127.0.0.1:8443 against the profile pq-required
 negotiated_group: X25519MLKEM768
 group_class: hybrid
 cipher_suite: TLS_AES_256_GCM_SHA384
@@ -107,8 +108,8 @@ server_prefers_hybrid: true
 
 ![The three profiles: compat, pq-required, and cnsa](docs/assets/profiles.svg)
 
-- **`compat`** is the default. Modern clients get a hybrid group. Old clients get a classical fallback, and those connections have no PQ protection.
-- **`pq-required`** refuses every classical handshake. It is the destination.
+- **`pq-required`** is the default. It refuses every classical handshake.
+- **`compat`** is your explicit choice, for old clients. Modern clients get a hybrid group. Old clients get a classical fallback. Those connections, and every TLS 1.2 connection, have no protection against an attack on classical key exchange.
 - **`cnsa`** is the nearest match to CNSA 2.0. It is a best effort and makes no compliance claim.
 
 [Profiles](docs/profiles.md) explains the tiers, the choice, and the move from `compat` to `pq-required`.
@@ -128,12 +129,12 @@ These facts come from real handshakes against the official images. PQ support ch
 
 Read these before you rely on a tool. Each tool states the limits that apply to it.
 
-1. PQ key exchange protects confidentiality. It does not protect authentication. Certificates stay classical on the public web.
+1. PQ key exchange protects confidentiality. It does not protect authentication. Certificates stay classical on the public web: a public CA cannot issue a PQ certificate, and no setting changes that. A classical certificate is the weakest part of a PQ connection.
 2. A front proxy protects the client-to-proxy hop only. The proxy-to-backend hop needs its own protection.
-3. The `compat` profile permits classical handshakes for old clients. Those connections have no PQ protection.
+3. The default profile is `pq-required`. The `compat` profile is your explicit choice: it permits classical handshakes for old clients. Those connections have no PQ protection: they have no protection against an attack on classical key exchange. This covers every TLS 1.2 connection.
 4. Hybrid handshakes are larger. Some old network devices drop them.
 5. These tools do not make a system compliant with CNSA 2.0, FIPS 140-3, or any other standard.
-6. A classical certificate can be forged if its signature algorithm fails. PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live.
+6. A classical certificate can be forged by an attacker who can attack its signature algorithm; a larger key does not change that. PQ key exchange does not stop an attacker who forges the certificate and intercepts the connection live.
 7. A secret that crossed a classical connection before the change stays exposed. These tools protect new connections only. Rotate such secrets.
 
 [Limits and security notes](docs/limits.md) has the detail for each server and each tool.
@@ -145,11 +146,11 @@ Read these before you rely on a tool. Each tool states the limits that apply to 
 | [The plain-language guide](docs/guide/README.md) | You are not a cryptographer and must act. |
 | [Getting started](docs/getting-started.md) | You want a working result in ten minutes. |
 | [Concepts](docs/concepts.md) | You want to know what a hybrid group is, and what the threat is. |
-| [Profiles](docs/profiles.md) | You must select a profile, or plan the move to `pq-required`. |
+| [Profiles](docs/profiles.md) | You must select a profile, or plan the move from `compat` to `pq-required`. |
 | [The probe: `pqtk-probe`](docs/probe.md) | You want to check an endpoint, by hand or in CI. |
 | [The proxy images](docs/proxy-images.md) | You put a container in front of a workload. |
 | [The config generator: `pqtk-config`](docs/config-generator.md) | You keep your own server and need the correct settings. |
-| [The fallback monitor: `pqtk-monitor`](docs/monitor.md) | You plan the move to `pq-required`, or you need evidence. |
+| [The fallback monitor: `pqtk-monitor`](docs/monitor.md) | You run `compat` and plan the move to `pq-required`, or you need evidence. |
 | [SSH hardening](docs/ssh.md) | You own a fleet of SSH servers. |
 | [Client compatibility](docs/client-compatibility.md) | You must know which clients break under `pq-required`. |
 | [VPN pre-shared keys](docs/vpn-psk.md) | You run WireGuard or IKEv2 tunnels. |

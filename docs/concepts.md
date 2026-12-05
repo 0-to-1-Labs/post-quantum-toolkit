@@ -6,7 +6,7 @@ This page explains the ideas behind the toolkit. You do not need to be a cryptog
 
 Most encrypted connections start with a key exchange: the two sides agree on a secret, and that secret protects the traffic.
 The key exchanges in common use are **classical**: RSA, finite-field Diffie-Hellman, and elliptic curves.
-A **post-quantum (PQ)** algorithm is one that resists the known quantum attacks.
+**Post-quantum (PQ)** is the name of the NIST algorithm family ML-KEM, ML-DSA, and SLH-DSA, and of the protection it gives. No efficient attack on these algorithms is known.
 
 ### What happened in December 2026
 
@@ -23,8 +23,11 @@ A **post-quantum (PQ)** algorithm is one that resists the known quantum attacks.
 - **Not known:** whether 256-bit elliptic curves (P-256, X25519, Ed25519) are weaker than the public believed.
   One cryptographer [infers that from the advisory](https://words.filippo.io/nsa-advisory/). A second reading says that the advisory's list is routine compliance language. NSA has confirmed neither reading.
 
-The toolkit makes one design decision from this: it treats 256-bit curves as suspect **for standalone use**.
-The default classical fallback is `secp384r1`, not `X25519`. The fallback list is a setting, so the project can react in one release if the facts change.
+The toolkit does not select a reading. Its design does not depend on one:
+
+- Every classical algorithm has the same standing. None protects against an attack on classical key exchange. A larger key or curve is not safer.
+- The default profile, `pq-required`, refuses every classical handshake.
+- The fallback of `compat` is `secp384r1` for a compatibility reason only: it is the CNSA 1.0 choice that old client fleets follow. The fallback list is a setting.
 
 ### The six actions of the advisory
 
@@ -49,13 +52,15 @@ Two threats need different fixes. Keep them apart:
 
 | | Harvest now, decrypt later | Forged authentication |
 |---|---|---|
-| What the attacker does | Records your traffic today. Decrypts it when an attack exists. | Breaks a signature key. Then impersonates your server in a live connection. |
+| What the attacker does | Records your traffic today. Decrypts it when an attack on classical key exchange is practical. | Computes a classical signature key. Then impersonates your server in a live connection. |
 | What it attacks | The key exchange | The certificate |
-| When the damage starts | Today, for data that must stay secret for years | At the time that an attack exists |
+| When the damage starts | Today, for data that must stay secret for years | At the time of the attack. No date is known, so plan for it now. |
 | The fix | A PQ or hybrid key exchange | PQ signatures in certificates |
-| Can you fix it now? | Yes. It is a server setting. | Not on the public web. Public CAs cannot issue PQ certificates. |
+| Can you fix it now? | Yes. It is a server setting. | Not on the public web. A public CA cannot issue a PQ certificate. |
 
 This toolkit starts with the first threat, because the fix is available and the damage has already started.
+The second threat is at the same level. A classical certificate is the weakest part of a PQ connection, and the public web has no fix today.
+Where you control the CA, the servers, and the clients, see [Private PKI with ML-DSA](private-pki.md).
 
 ## The hybrid group
 
@@ -63,7 +68,8 @@ A TLS 1.3 key exchange uses a **group**. A **hybrid group** combines one classic
 
 ![How a hybrid group protects a session](assets/hybrid-key-exchange.svg)
 
-The session stays confidential if either part holds. So a hybrid group is a safe default also when you do not fully trust one of its parts.
+A hybrid group is safe because of its PQ part only. Do not count the classical part as protection.
+The toolkit uses hybrid groups because browsers and OpenSSL 3.5 offer them by default.
 
 | Group | Parts | Use |
 |---|---|---|
@@ -142,7 +148,9 @@ Not every server can enforce that in TLS 1.3. See [the limit for Caddy, Traefik,
 
 ## Certificate strength
 
-The probe gives the server certificate a strength: `pq`, `interim`, or `weak`.
+The probe gives the server certificate a strength: `pq`, `classical`, or `weak`.
+`classical` means a classical certificate with a current key size and hash. It is a compatibility class, not a safe state.
+`weak` means weak against the attacks of today.
 Most public certificates are `weak` today. That is a finding, not a failure. [Certificates](certificates.md) explains the rule.
 
 ## Confidence levels
@@ -162,17 +170,18 @@ A user page states a fact as tested only when it is **T**.
 
 | Term | Meaning |
 |---|---|
-| **PQ** | Post-quantum. Resistant to known quantum attacks. |
+| **PQ** | Post-quantum: the name of the NIST algorithm family (ML-KEM, ML-DSA, SLH-DSA) and of the protection it gives. No efficient attack on them is known, with a classical or with a quantum computer. |
 | **classical** | RSA, finite-field Diffie-Hellman, and elliptic curve algorithms. |
 | **group** | The key exchange algorithm of a TLS handshake. |
 | **hybrid group** | A TLS group that combines one classical and one PQ algorithm. |
 | **negotiated group** | The group that a real handshake selected. |
 | **key share** | The public value that a client sends for one group in its first message. |
-| **profile** | A named policy: `compat`, `pq-required`, or `cnsa`. |
+| **profile** | A named policy: `pq-required` (the default), `compat`, or `cnsa`. |
 | **tier** | One level of a profile's group list. The server uses the first tier that has a common group with the client. |
 | **classical fallback** | A connection that negotiated a classical group on a server that offers a hybrid group. |
 | **probe** | The tool that makes a handshake and reports the negotiated group. |
 | **ML-KEM** | The NIST PQ algorithm for key establishment (FIPS 203). |
 | **ML-DSA** | The NIST PQ algorithm for signatures (FIPS 204). |
+| **SLH-DSA** | The NIST PQ algorithm for hash-based signatures (FIPS 205). |
 | **CNSA 2.0** | The NSA algorithm suite for National Security Systems. |
 | **NSS** | National Security Systems. |

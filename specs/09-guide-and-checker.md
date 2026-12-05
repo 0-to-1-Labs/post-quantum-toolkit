@@ -72,7 +72,7 @@ It wraps `pqtk-probe` and prints a short verdict per endpoint:
 example.com:443  TLS 1.3
   Key exchange:  X25519MLKEM768 (hybrid)      GOOD: recorded traffic stays protected
   Old clients:   accepted (secp384r1)         ACTION: these connections have no protection against an attack on classical key exchange
-  Certificate:   ECDSA P-256 (classical)      EXPECTED: no public CA issues PQ certificates yet; the certificate is the weakest part of this connection
+  Certificate:   ECDSA P-384 (classical)      EXPECTED: no public CA issues PQ certificates yet; the certificate is the weakest part of this connection
   Next step:     see docs/guide/04-first-month.md
 ```
 

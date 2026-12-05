@@ -60,7 +60,7 @@ When a PQTK probe and an `openssl` 3.5 or later are both present, one `openssl s
 
 | The user wants | Do this | Detail |
 |---|---|---|
-| "Is this endpoint PQ?" | `pqtk-probe check <host:port> --profile compat --json` | [reference/commands.md](reference/commands.md) |
+| "Is this endpoint PQ?" | `pqtk-probe check <host:port> --profile pq-required --json` | [reference/commands.md](reference/commands.md) |
 | A plain-words verdict for a domain | `pqtk-check <domain>` if present; otherwise the probe, and write the verdict yourself | [reference/results.md](reference/results.md) |
 | TLS settings for a server they run | `pqtk-config detect`, then `pqtk-config generate ...` | [reference/commands.md](reference/commands.md) |
 | PQ TLS in front of a service, no code change | A proxy image with Compose | [reference/commands.md](reference/commands.md) |
@@ -78,12 +78,15 @@ Every PQTK tool uses the same three named policies.
 
 | Profile | What the server accepts | Use |
 |---|---|---|
-| `compat` | Hybrid groups first, then a classical fallback (`secp384r1`). TLS 1.2 and 1.3. | The default. Start here. |
-| `pq-required` | Hybrid groups only. TLS 1.3 only. A classical client gets a TLS alert. | The destination. It breaks old clients. |
+| `pq-required` | Hybrid groups only. TLS 1.3 only. A classical client gets a TLS alert. | The default of every tool. It refuses old clients. |
+| `compat` | Hybrid groups first, then a classical fallback (`secp384r1`). TLS 1.2 and 1.3. | An explicit choice of the user, for old clients. The fallback connections are not protected. |
 | `cnsa` | `MLKEM1024` first, then `SecP384r1MLKEM1024`. TLS 1.3 and AES-256-GCM only. | A best effort toward CNSA 2.0. nginx, HAProxy, and Apache httpd only. |
 
-Recommend `compat` unless the user knows that every client offers a hybrid group. Under `compat`, tell the user that old clients still connect with no PQ protection; that is the price of not breaking them.
-Do not move a user to `pq-required` on a guess. The order is: run `compat`, measure the classical share, upgrade those clients, then switch, then prove it with `pqtk-probe check --profile pq-required`.
+The default profile of every tool is `pq-required`. `pqtk-probe check` has no default: you name the profile, and `pq-required` is the routine choice.
+`compat` is an explicit choice of the user, for old clients that cannot offer a hybrid group. Do not select it for the user.
+Under `compat`, tell the user that the fallback connections and every TLS 1.2 connection have no protection against an attack on classical key exchange.
+`pq-required` refuses old clients. Say so before the user loads it on a live server.
+When the user must keep old clients, the order is: run `compat` as a stated choice, measure the classical share, upgrade those clients, then switch, then prove it with `pqtk-probe check --profile pq-required`.
 
 ## Whose endpoint is it
 
@@ -113,7 +116,7 @@ Lead with the answer, then the evidence, then the limits. Use this shape:
 - Server prefers hybrid: <true | false | not tested>
 - Classical clients: <accepted with `<group>` | refused with a TLS alert | not tested>
 - AES-128: <refused | accepted | not tested>
-- Certificate: <key algorithm>, signature <algorithm>, strength <pq | interim | weak>
+- Certificate: <key algorithm>, signature <algorithm>, strength <pq | classical | weak>
 - Findings: <each `findings` sentence from the tool, or none>
 - Not tested: <the `not_tested` groups>
 
@@ -125,11 +128,13 @@ Lead with the answer, then the evidence, then the limits. Use this shape:
 Write "not tested" on a line that you did not test. Never fill a line from an assumption.
 The "Not tested" line matters: the probe cannot offer every group, and the user must know what a pass leaves open.
 
-Under `compat`, `check` makes no classical-only handshake, because the profile permits classical clients. To fill the "Classical clients" line, also run `pqtk-probe tls <host:port> --mode classical-only`.
+Under `pq-required` and `cnsa`, `check` makes the classical-only handshake, and a failure sentence names the group when the server accepts it.
+Under `compat`, `check` makes no classical-only handshake, because the profile permits classical clients. To fill the "Classical clients" line there, also run `pqtk-probe tls <host:port> --mode classical-only`.
+For an SSH result, report `predicted_kex` with its class, and the host key classes (`host_key_classes`, `host_key_pq_offered`).
 
 **One endpoint is not the organization.** When the user asks about "we" or "our company" and you probed one endpoint, answer for that endpoint and say that the rest is not tested.
 When the user needs a sentence for a manager, give one they can repeat as it is, for example:
-"New connections from modern clients to this service use a hybrid post-quantum key exchange. Old clients still connect without it. The certificate is classical. Data sent before the change is not protected."
+"New connections from modern clients to this service use a hybrid post-quantum key exchange. Old clients still connect without it, and those connections are not protected. The certificate is classical, and it is the weakest part of the connection. Data sent before the change is not protected."
 
 ## Words to use and to avoid
 
@@ -137,7 +142,11 @@ The user will repeat your words to their manager or their auditor, so a loose wo
 
 - Do not say a system is "quantum safe", "quantum proof", or "quantum secure". Say what is protected: "new connections from modern clients use a hybrid key exchange".
 - Do not say "compliant" with CNSA 2.0, FIPS 140-3, or another standard. PQTK makes no compliance claim, and neither does a pass under the `cnsa` profile.
-- A classical certificate on a public site is expected, not a failure: no public CA issues PQ certificates. A `weak` certificate is a finding with an action (ask the CA for P-384 or RSA 3072).
+- A classical certificate on a public site is expected, not a failure: no public CA issues PQ certificates, and no setting changes that. Say also that the certificate is the weakest part of the connection. Invent no mitigation.
+- A `weak` certificate is a finding with an action: a certificate with a current key size and hash (P-384 or RSA 3072, with SHA-384). That gives the strength `classical`. It is a compatibility choice. Do not call it safe, and do not present it as a safe state for a limited time.
+- Do not call a classical key, certificate, or group safe because it is large. A larger key does not stop an attacker who can attack the algorithm.
+- A classical connection "has no protection against an attack on classical key exchange", or is "not protected". Do not tie the risk to a future event or to a kind of computer. Do not say "protected until ...". The date of a practical attack is unknown.
+- A hybrid group is safe because of its PQ part only.
 - PQ key exchange protects confidentiality of new sessions. Say plainly that it does not protect the certificate, traffic that was already recorded, or secrets that crossed a classical connection before.
 - No public document names a broken algorithm. If the user asks whether something is "broken", say what the NSA advisory and the joint statement say, and label inference as inference. Do not repeat a social media claim as fact.
 
@@ -149,7 +158,7 @@ The user will repeat your words to their manager or their auditor, so a loose wo
 | Exit code 2 | The probe could not prove the result: no connection, a timeout, no TLS alert. | Report "no result", not "fail" and not "pass". Check host, port, firewall. |
 | Exit code 64 | Usage error. | Run `--help` and correct the command. |
 | `server_prefers_hybrid: false` | The server lists a hybrid group and selects a classical one for some clients. | On OpenSSL-based servers the group list needs `/` between tiers. Generate the fragment with `pqtk-config`. |
-| `tls_group` is classical in a log | That client did not offer a hybrid group. Under `compat` the server is correct. | Look at the client, not the server. |
+| `tls_group` is classical in a log | That client did not offer a hybrid group. This occurs only under `compat`. The connection is not protected. | Look at the client, not the server. |
 | A proxy image exits at startup | Fail closed: the self-test could not prove the profile, or the image cannot apply a setting. | Read stderr. Do not turn the self-test off. |
 | `pqtk-config` refuses | The TLS library has no hybrid group (OpenSSL before 3.5.0, Go before 1.24). | Tell the user the version it names. Offer a proxy image as the other route. |
 

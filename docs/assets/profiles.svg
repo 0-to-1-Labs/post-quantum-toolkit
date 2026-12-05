@@ -22,10 +22,8 @@
     <rect width="286" height="412" rx="12" fill="#FFFFFF" stroke="#D5D9E0"/>
     <rect width="286" height="6" rx="3" fill="#1D4ED8"/>
     <text x="20" y="42" class="name">compat</text>
-    <rect x="196" y="24" width="70" height="24" rx="12" fill="#1D4ED8"/>
-    <text x="231" y="40" class="tag" text-anchor="middle">DEFAULT</text>
-    <text x="20" y="68" class="small">PQ for modern clients.</text>
-    <text x="20" y="85" class="small">Service for old clients.</text>
+    <text x="20" y="68" class="small">Your explicit choice, for old clients.</text>
+    <text x="20" y="85" class="small">Their connections are not protected.</text>
 
     <text x="20" y="118" class="lbl">TIER 1 · HYBRID</text>
     <rect x="20" y="126" width="246" height="58" rx="8" fill="#ECFDF5" stroke="#0F766E"/>
@@ -48,8 +46,10 @@
     <rect width="286" height="412" rx="12" fill="#FFFFFF" stroke="#D5D9E0"/>
     <rect width="286" height="6" rx="3" fill="#0F766E"/>
     <text x="20" y="42" class="name">pq-required</text>
+    <rect x="196" y="24" width="70" height="24" rx="12" fill="#0F766E"/>
+    <text x="231" y="40" class="tag" text-anchor="middle">DEFAULT</text>
     <text x="20" y="68" class="small">Refuses every classical</text>
-    <text x="20" y="85" class="small">handshake. The destination.</text>
+    <text x="20" y="85" class="small">handshake.</text>
 
     <text x="20" y="118" class="lbl">TIER 1 · HYBRID</text>
     <rect x="20" y="126" width="246" height="80" rx="8" fill="#ECFDF5" stroke="#0F766E"/>

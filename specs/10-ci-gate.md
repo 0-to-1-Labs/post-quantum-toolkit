@@ -50,7 +50,7 @@ NSA action 5 says to lock each product to the approved profile. A check in CI is
 
 ```toml
 # .pqtk-gate.toml
-profile = "compat"
+profile = "pq-required"
 fail_on = ["error"]
 
 [[allow]]

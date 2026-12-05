@@ -24,10 +24,10 @@ The last column is the hybrid rate divided by the `X25519` rate.
 - **The certificate is ECDSA P-384 in each run.** The signature is a large part of each handshake, so it hides part of the difference between the groups.
 - **Each handshake is a full handshake.** Real clients resume sessions, and a resumed session does no key exchange with the certificate.
 - **The numbers change from run to run.** A difference of a few percent means nothing. Run the script on your own hardware before you plan capacity.
-- The proxies ran under `compat` with `PQTK_FALLBACK_GROUPS=secp384r1:X25519`, for this measurement only. The default fallback list has no `X25519`.
+- The proxies ran under `compat` with `PQTK_FALLBACK_GROUPS=secp384r1:X25519`, for this measurement only. `compat` is not the default profile, and its default fallback list has no `X25519`.
 
 What the table does show: a hybrid handshake costs more than an `X25519` handshake, and the same order of magnitude.
-`secp384r1`, the default classical fallback, is itself slower than `X25519`.
+`secp384r1`, the default classical fallback of `compat`, is itself slower than `X25519`.
 
 ## How to repeat it
 

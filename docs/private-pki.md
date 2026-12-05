@@ -1,6 +1,8 @@
 # Private PKI with ML-DSA
 
-PQ key exchange does not protect authentication. On the public web, certificates stay classical until public CAs can issue PQ certificates.
+PQ key exchange does not protect authentication. A forged classical certificate is a near-term threat: an attacker who can attack the signature algorithm can forge the certificate and intercept the connection live.
+A classical certificate is the weakest part of a PQ connection.
+On the public web, certificates stay classical: a public CA cannot issue a PQ certificate. The public web has no fix today, and this toolkit has none.
 Inside your organization the situation is different: you control the CA, the servers, and the clients.
 Internal mTLS can move to ML-DSA certificates now.
 
@@ -27,11 +29,24 @@ flowchart TD
     issuing --> leaf2["Leaf certificate<br/>7 days or less"]
 ```
 
-- **Root CA:** offline. Its private key never exists on a networked machine. The docs describe the key ceremony.
+- **Root CA:** offline, ML-DSA-87 by default. Its private key never exists on a networked machine. The docs describe the key ceremony.
 - **Issuing CA:** online. It issues short-lived leaf certificates, with automated renewal.
 - **Revocation:** short lifetimes first. A CRL or OCSP where you need one.
 
 The parameter sets are settings. A `cnsa` option uses ML-DSA-87 at every level.
+
+### Option: an SLH-DSA root
+
+The scripted setup can create the root with SLH-DSA in place of ML-DSA. The option is off by default.
+
+- **The reason:** SLH-DSA needs hash functions only. ML-DSA rests on a lattice problem, so an SLH-DSA root does not depend on that assumption.
+  A root signs seldom, so the large signature (29,792 bytes for `SLH-DSA-SHA2-256s`) and the slow signing cost little.
+- **The limit:** every client must verify the SLH-DSA signature of the root on the issuing CA certificate.
+  Go, rustls, BoringSSL, and AWS-LC clients cannot verify it today. Caddy and Traefik (Go) and Envoy (BoringSSL) are in that group.
+  OpenSSL 3.5 has the algorithm, but the project has not tested chain verification in a TLS handshake.
+- **So it is an option, not the default.** It is for a fleet of OpenSSL-based clients, and only after a handshake test proves it there.
+
+<!-- TODO: add the handshake result for a chain with an SLH-DSA root when the compatibility table exists (PKI-R14). Add the cross-signed issuing CA (an ML-DSA root and an SLH-DSA root) when Part 1 of specs/08-private-pki-mldsa.md has tested it. -->
 
 ### Backends
 
@@ -41,7 +56,7 @@ The parameter sets are settings. A `cnsa` option uses ML-DSA-87 at every level.
 | An open source CA | A team that runs its own CA service. |
 | AWS Private CA, through a Terraform module | A team that prefers a managed CA. |
 
-<!-- TODO: name the open source CA when its ML-DSA support is verified (step-ca: not confirmed). -->
+<!-- TODO: name the open source CA when its ML-DSA support is released (step-ca: merged and not released on 2026-12-04; specs/00-context.md section 4.6). -->
 
 The OpenSSL backend is a reference. Production use needs key protection that fits your organization.
 
@@ -71,12 +86,15 @@ Certificates reach a workload through a `Secret`. See [Kubernetes](kubernetes.md
 
 ## Where ML-DSA is not possible
 
-Use the interim choice from the NSA advisory: RSA 3072 or P-384 for roots. `pqtk-probe` reports such a certificate as `interim`.
+Where a system cannot use ML-DSA, no fix exists for that system today.
+RSA 3072 or P-384 for roots is a compatibility choice from the NSA advisory. It is not a safe state: an attacker who can attack the signature algorithm forges such a certificate also, and a larger key does not change that.
+`pqtk-probe` reports such a certificate as `classical`.
 See [Certificates](certificates.md).
 
 ## Limits
 
-- **Private PKI only.** A public CA cannot issue an ML-DSA certificate for a website today.
+- **Private PKI only.** A public CA cannot issue an ML-DSA certificate for a website today. A public site must use a classical certificate, and the toolkit has no fix for that.
+- While a trust bundle carries the classical root, an attacker who can attack its signature algorithm can forge a certificate that the client accepts. Remove the classical root when no client needs it.
 - An ML-DSA signature is larger than a classical one. The handshake grows, and that can affect latency and old network devices. The docs record the handshake size for each parameter set.
 - Hardware security modules are not integrated. The docs describe the interface.
 - Code signing and firmware signing are not covered.

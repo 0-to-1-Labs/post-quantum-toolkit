@@ -14,12 +14,12 @@ pqtk-check example.com
 ```
 example.com:443  TLS 1.3
   Key exchange:  X25519MLKEM768 (hybrid)      GOOD: recorded traffic stays protected
-  Old clients:   accepted (secp384r1)         NOTE: these connections have no PQ protection
-  Certificate:   ECDSA P-256 (classical)      EXPECTED: no public CA issues PQ certificates yet
+  Old clients:   accepted (secp384r1)         ACTION: these connections have no protection against an attack on classical key exchange
+  Certificate:   ECDSA P-384 (classical)      EXPECTED: no public CA issues PQ certificates yet; the certificate is the weakest part of this connection
   Next step:     see docs/guide/04-first-month.md
 ```
 
-<!-- TODO: replace this with real output. The example is from specs/09-guide-and-checker.md, written before GDE-R14: a P-256 certificate is `weak`, and a `weak` public certificate gets ACTION, not EXPECTED. -->
+<!-- TODO: replace this with real output. The example is from specs/09-guide-and-checker.md (the text of 2026-12-04). -->
 
 Each verdict line has a status, a reason of one sentence, and a pointer into the guide.
 
@@ -35,15 +35,17 @@ The checker also takes a file of hosts and prints a summary table.
 | Status | Meaning |
 |---|---|
 | `GOOD` | This part has PQ protection. |
-| `NOTE` | A fact that you must know. Example: old clients connect with a classical group. |
-| `EXPECTED` | Not PQ, and you cannot change it today. Example: an `interim` certificate from a public CA. |
-| `ACTION` | You can make this better now. Example: a `weak` certificate, where the CA offers RSA 3072 or P-384. |
+| `NOTE` | A fact that you must know. |
+| `EXPECTED` | Not PQ, and you cannot change it today. Example: a `classical` certificate from a public CA. |
+| `ACTION` | You can change this now. Examples: the server accepts classical clients; the certificate is `weak`. |
 | `UNKNOWN` | The checker could not get a result. |
 
-Two rules keep the verdict honest:
+Four rules keep the verdict honest:
 
-- The checker never calls a classical certificate on a public site a failure. No public CA issues PQ certificates.
-- A `weak` certificate gets `ACTION`, never `EXPECTED`. See [Certificates](certificates.md).
+- Classical acceptance gets `ACTION`. The reason: these connections have no protection against an attack on classical key exchange.
+- The checker never calls a classical certificate on a public site a failure. It gets `EXPECTED`. The reason: no public CA issues PQ certificates, and the certificate is the weakest part of the connection.
+- A `weak` certificate gets `ACTION`, never `EXPECTED`. The key or the hash is weak against the attacks of today. The action is a certificate with a current key size and hash. That certificate is still classical; the checker does not call it safe. See [Certificates](certificates.md).
+- No verdict says that a classical connection or a classical certificate is protected until a future event.
 
 ## What it reports
 

@@ -13,7 +13,7 @@ You do not need the provider's console to know the result. Ask the endpoint:
 
 ```
 pqtk-check your-domain.com
-pqtk-probe check your-domain.com:443 --profile compat
+pqtk-probe check your-domain.com:443 --profile pq-required
 ```
 
 The probe sees what your visitors see. Run it from outside your network.

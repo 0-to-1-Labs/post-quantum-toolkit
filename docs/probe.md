@@ -75,7 +75,8 @@ This is the test for [the preference trap](concepts.md#the-preference-trap).
 
 ### The certificate fields
 
-The probe reads the leaf certificate. It reports the signature algorithm, the key algorithm, the key size, and `cert_strength` (`pq`, `interim`, or `weak`).
+The probe reads the leaf certificate. It reports the signature algorithm, the key algorithm, the key size, and `cert_strength` (`pq`, `classical`, or `weak`).
+`classical` means a classical certificate with a current key size and hash. It is a compatibility class, not a safe state.
 [Certificates](certificates.md) explains the strength.
 
 By default the probe does **not** validate the certificate chain, because its purpose is the key exchange. It accepts every chain.
@@ -95,10 +96,11 @@ It still checks the handshake signature, so the server must hold the key of the 
 ## `check`: does this endpoint match a profile?
 
 ```
-pqtk-probe check example.com:443 --profile compat
+pqtk-probe check example.com:443 --profile pq-required
 ```
 
 `check` makes the handshakes that a profile needs and compares the results with the profile.
+`check` has no default profile: you name it.
 The first line is `PASS` or `FAIL`. Each policy failure is one plain sentence:
 
 ```
@@ -140,9 +142,9 @@ A handshake that must be refused and that ends another way (a timeout, a closed 
 
 | Option | Meaning |
 |---|---|
-| `--profile NAME` | `compat`, `pq-required`, or `cnsa`. Required. |
+| `--profile NAME` | `pq-required`, `compat`, or `cnsa`. Required. `compat` is an explicit choice for old clients. |
 | `--allow-aes128-tls13` | Report an AES-128 handshake in TLS 1.3 as a finding, not a failure. For servers that cannot refuse it (Caddy, Envoy, Traefik). No effect under `cnsa`. |
-| `--require-cert interim` or `pq` | Fail when the certificate is weaker than this. Without it, a weak certificate is a finding. |
+| `--require-cert classical` or `pq` | Fail when the certificate is weaker than this. Without it, a `weak` certificate is a finding. |
 | `--cross-check` | Test the groups that this probe cannot offer with a local `openssl s_client`. |
 | `--openssl PATH` | The `openssl` program for `--cross-check`. Default: `openssl` on `PATH`. |
 
@@ -173,6 +175,8 @@ pqtk-probe ssh example.com:22 --json
   "server_version": "SSH-2.0-OpenSSH_10.3",
   "kex_algorithms": ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "curve25519-sha256"],
   "host_key_algorithms": ["ecdsa-sha2-nistp256", "ssh-ed25519"],
+  "host_key_classes": ["classical", "classical"],
+  "host_key_pq_offered": false,
   "client": "OpenSSH 10.3",
   "predicted_kex": "mlkem768x25519-sha256",
   "predicted_kex_class": "hybrid",
@@ -186,6 +190,23 @@ The probe reads the server's key exchange list. It does not complete the key exc
 
 **It is a prediction.** A user with another client, or with a changed `KexAlgorithms` setting, can get another algorithm.
 The project tested the prediction against a real `ssh -vv` for OpenSSH 8.8, 9.9, and 10.3.
+
+The probe also gives each host key algorithm a class.
+
+- `host_key_classes` holds one class per algorithm, in the order of `host_key_algorithms`: `hybrid`, `classical`, or `unknown`.
+  `hybrid` is `ssh-mldsa44-ed25519` and its certificate form. `unknown` is a name that the table in `profiles.toml` does not hold.
+- `host_key_pq_offered` is `true` when the server offers a host key algorithm of the class `hybrid`.
+  It says what the server offers, not which key a client uses.
+
+The text output has the same fields:
+
+```
+host_key_algorithms: ecdsa-sha2-nistp256,ssh-ed25519
+host_key_classes: classical,classical
+host_key_pq_offered: false
+```
+
+When `host_key_pq_offered` is `false`, every host key of the server is classical. An attacker who can attack the signature algorithm can forge such a host key. See [SSH](ssh.md).
 
 `ssh` has no profile check in this version. The exit code is 0 when the probe read the list, and 2 when it did not.
 
@@ -258,7 +279,7 @@ A TLS result:
   "cert_key_algorithm": "ECDSA P-384",
   "cert_key_bits": 384,
   "cert_key_class": "classical",
-  "cert_strength": "interim",
+  "cert_strength": "classical",
   "error": null,
   "duration_ms": 41
 }
@@ -276,7 +297,7 @@ pqtk-probe check staging.example.com:443 --profile pq-required --json > probe-re
 ```
 
 Keep `probe-result.json` as evidence. It names each handshake, each alert, and each group that was not tested.
-To fail on a weak certificate also, add `--require-cert interim`.
+To fail on a `weak` certificate also, add `--require-cert classical`. A pass with this flag does not mean that the certificate is safe: a `classical` certificate is a classical certificate.
 
 ## Limits of the probe
 
@@ -284,6 +305,6 @@ To fail on a weak certificate also, add `--require-cert interim`.
 - It cannot offer a TLS 1.2 suite with RSA key exchange, or a CBC suite. So `check` cannot prove that a server refuses them.
 - Under `cnsa` it proves `MLKEM1024` only. A pass is not a compliance claim.
 - It proves the endpoint that it connects to. A load balancer in front of your server is a different endpoint. Run the probe from outside also.
-- The SSH result is a prediction for one client. It gives the host key algorithms no class.
+- The SSH result is a prediction for one client. The host key fields say what the server offers, not which key a client uses.
 - It supports TLS and SSH only. It has no STARTTLS (SMTP, PostgreSQL) in this version.
 - It makes outbound connections only to the target that you name. It writes no key material to disk.

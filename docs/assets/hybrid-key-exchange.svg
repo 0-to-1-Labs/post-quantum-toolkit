@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-labelledby="t d">
   <title id="t">How a hybrid group protects a session</title>
-  <desc id="d">The hybrid group X25519MLKEM768 combines a classical part, X25519, and a post-quantum part, ML-KEM-768, into one secret. The session stays safe if either part holds.</desc>
+  <desc id="d">The hybrid group X25519MLKEM768 combines a classical part, X25519, and a post-quantum part, ML-KEM-768, into one secret. The protection of the session comes from the post-quantum part.</desc>
   <style>
     text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1B2333; }
     .h { font-size: 22px; font-weight: 700; }
@@ -50,7 +50,7 @@
   <rect x="720" y="150" width="208" height="112" rx="10" fill="#FFFFFF" stroke="#1B2333" stroke-width="1.5"/>
   <text x="824" y="178" class="lbl" text-anchor="middle">SESSION KEYS</text>
   <text x="824" y="206" class="body" text-anchor="middle">Encrypt the traffic.</text>
-  <text x="824" y="228" class="small" text-anchor="middle">Safe if either part holds.</text>
+  <text x="824" y="228" class="small" text-anchor="middle">Protected by the PQ part.</text>
 
   <!-- Scenarios -->
   <rect x="32" y="336" width="438" height="62" rx="10" fill="#FFFFFF" stroke="#D5D9E0"/>

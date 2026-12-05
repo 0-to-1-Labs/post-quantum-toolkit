@@ -383,7 +383,7 @@ fn judge_cert(handshake: &TlsResult, required: Option<CertStrength>) -> Verdict 
             describe_cert()
         )),
         (Some(CertStrength::Weak), None) => Verdict::Finding(format!(
-            "the certificate strength is weak ({}): it is below RSA 3072 or P-384 with SHA-384",
+            "the certificate strength is weak ({}): the key or the hash is weak against the attacks of today (below RSA 3072 or P-384 with SHA-384)",
             describe_cert()
         )),
         (Some(_), _) => Verdict::Refused,

@@ -10,15 +10,20 @@ Your certificate proves to a visitor that your site is your site. It uses a clas
   Source: secondary sources only, [`specs/00-context.md`](../../specs/00-context.md) section 4.6, read 2026-12-02. Treat this as "reported".
 - So a `pqtk-check` line that says your public certificate is classical is `EXPECTED`. It is not a failure of your setup.
 
-**What a hybrid key exchange does not stop:** if a signature algorithm fails, an attacker can forge a certificate and intercept a connection live.
+**What a hybrid key exchange does not stop:** an attacker who can attack the signature algorithm can forge a certificate and intercept a connection live.
 A hybrid key exchange protects recorded traffic. It does not protect against that attacker.
+So a classical certificate is the weakest part of a connection with a hybrid key exchange. Treat this risk at the same level as recorded traffic.
 
 ### What you can do now
 
-Ask your CA for a stronger classical certificate. The NSA advisory gives RSA with 3072 bits or P-384 as the base size for roots.
+On the public web, nothing fixes this today. No setting and no product changes it.
+A larger classical key is not a fix. It does not stop an attacker who can attack the signature algorithm.
+
+You can ask your CA for a certificate with a current key size and hash. The NSA advisory gives RSA with 3072 bits or P-384 as the base size for roots.
+That is a compatibility choice. It does not make the certificate safe.
 Source: [NSA advisory, PDF](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF), page 2, read 2026-12-03.
 
-**Check:** `pqtk-probe tls your-host:443` prints `cert_strength`. `interim` is the best value that a public CA can give today. See [Certificates](../certificates.md).
+**Check:** `pqtk-probe tls your-host:443` prints `cert_strength`. `classical` is the best value that a public CA can give today. It means a classical certificate with a current key size and hash. It is not a safe state. See [Certificates](../certificates.md).
 
 ### Inside your own organization
 
@@ -34,7 +39,8 @@ Nothing protects a session that someone recorded before your change. The new set
 ## Clients that you do not control
 
 A partner's old system or a customer's old device can stay on a classical key exchange for years.
-Under `compat` they still connect, with no PQ protection. Under `pq-required` they do not connect.
+Under the default profile, `pq-required`, they do not connect.
+Under `compat`, your explicit choice, they connect, and those connections are not protected.
 
 **What you can do:** measure them with [the monitor](../monitor.md), and tell their owners.
 

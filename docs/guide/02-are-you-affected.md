@@ -23,7 +23,7 @@ Examples: nginx, HAProxy, Apache httpd, Caddy, Traefik, or Envoy on your own hos
 - A server can list the new key exchange and still not use it. The toolkit tests that.
 
 **Do this:** [page 3](03-first-hour.md).
-**Check:** `pqtk-probe check your-host:443 --profile compat`.
+**Check:** `pqtk-probe check your-host:443 --profile pq-required`.
 
 ## C. You run Kubernetes
 

@@ -51,7 +51,9 @@ check() {
                 done
                 ;;
             file)
-                [ -n "$b" ] && [ -z "$c" ] || fail "bad file line: $kind $a $b $c"
+                if [ -z "$b" ] || [ -n "$c" ]; then
+                    fail "bad file line: $kind $a $b $c"
+                fi
                 [ -f "$a" ] || fail "the file $a is not in this directory"
                 found="sha256:$(sha256_of "$a")"
                 [ "$found" = "$b" ] || fail "$a has the digest $found; DIGESTS says $b"

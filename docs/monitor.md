@@ -1,6 +1,7 @@
 # The fallback monitor: `pqtk-monitor`
 
-Under the `compat` profile, a proxy still accepts classical handshakes from old clients.
+The default profile is `pq-required`. Under the `compat` profile, your explicit choice, a proxy still accepts classical handshakes from old clients.
+Those connections are not protected.
 `pqtk-monitor` reads the access log, counts the connections per key exchange class, and tells you which clients still fall back.
 It answers one question: "Can we turn on `pq-required`?"
 
@@ -16,6 +17,7 @@ docker compose -f images/nginx/compose.monitor.yaml exec pqtk-monitor \
 curl -s localhost:9145/metrics | grep pqtk_tls_handshakes_total
 ```
 
+The example sets `PQTK_PROFILE: compat` as an explicit choice, so that it has classical connections to count.
 `tools/mix.sh` makes 70 hybrid and 30 classical requests. The report then shows 70% and 30%, the client network of the classical requests, and the verdict "not ready".
 
 ## Three ways to run it
@@ -41,8 +43,10 @@ curl -s localhost:9145/metrics | grep pqtk_tls_handshakes_total
 |---|---|
 | `hybrid` | A hybrid group, for example `X25519MLKEM768`. |
 | `pq` | A pure ML-KEM group. |
-| `classical` | A classical group. The connection has no PQ protection. |
+| `classical` | A classical group. The connection is not protected: it has no protection against an attack on classical key exchange. |
 | `unknown` | The line has no group (`pqtk-caddy`), or a group name that the tool does not know. **An unknown connection is never counted as hybrid.** |
+
+Each report prints this line: `note: a classical connection is not protected: it has no protection against an attack on classical key exchange`.
 
 Proxies spell one group in different ways: `secp384r1`, `SECP384R1`, `P-384`. The monitor maps each spelling to one name, with the table in `profiles.toml`.
 
@@ -94,7 +98,7 @@ A client address is personal data in many places. The monitor keeps as little as
 ## Limits
 
 - The monitor counts what the proxy logs. `pqtk-nginx`, `pqtk-envoy`, and `pqtk-caddy` log one line per HTTP request, not per TLS connection; one connection with ten requests is ten lines. `pqtk-haproxy` logs a request also. The shares are shares of requests in `http` mode and of connections in `tcp` mode and for Zeek.
-- A failed handshake is not in the count. A client that the server refused does not show in the report.
+- A failed handshake is not in the count. A client that the server refused does not show in the report. Under `pq-required`, that covers every client with no hybrid group.
 - `unknown` blocks the readiness verdict. With `pqtk-caddy` every line is `unknown`, so the verdict never says "ready"; use Zeek for that proxy.
 - A TLS 1.2 line from Zeek with no curve (RSA key exchange) is `unknown`, not `classical`.
 - Log rotation by rename loses nothing. Rotation by copy and truncate loses the lines that the monitor did not read before the truncate. If a file is rotated two times before the monitor opens it, the monitor never sees that file.

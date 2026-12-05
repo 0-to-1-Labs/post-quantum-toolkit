@@ -24,7 +24,7 @@ A file of domains gives a summary table. Keep the output; it is your starting po
 
 ## Step 2: Turn on hybrid key exchange where it is a setting (30 minutes)
 
-A hybrid key exchange combines a classical algorithm and a post-quantum algorithm. The connection stays safe if either one holds.
+A hybrid key exchange combines a classical algorithm and a post-quantum algorithm. The post-quantum part is the protection.
 The common one for the web is `X25519MLKEM768`.
 Source: [RFC 10024](https://www.rfc-editor.org/info/rfc10024/), read 2026-12-02.
 
@@ -37,6 +37,9 @@ pqtk-config detect
 The command reads your server version and prints the next command. That command prints the lines for your config file.
 If your software is too old, the tool says so and names the version that you need. It does not print a config that cannot work.
 
+The lines use the default profile, `pq-required`. The server then refuses each client that has no hybrid key exchange.
+If you must serve such clients, see [page 4](04-first-month.md), step 2.
+
 **If you cannot change the server,** put a [proxy image](../proxy-images.md) in front of it. Your application does not change.
 
 **If a provider ends TLS for you,** see [page 8](08-cloud.md).
@@ -44,10 +47,10 @@ If your software is too old, the tool says so and names the version that you nee
 **Check:**
 
 ```
-pqtk-probe check your-host:443 --profile compat
+pqtk-probe check your-host:443 --profile pq-required
 ```
 
-`PASS` means: a modern client got a hybrid key exchange, in a real connection. A config file that looks right is not a check.
+`PASS` means: a modern client got a hybrid key exchange, in a real connection, and the server refused a classical one. A config file that looks right is not a check.
 
 ## Step 3: Update SSH (20 minutes)
 

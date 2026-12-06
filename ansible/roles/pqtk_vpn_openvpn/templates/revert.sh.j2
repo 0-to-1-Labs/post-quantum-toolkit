@@ -14,7 +14,7 @@ else
 fi
 systemctl restart '{{ pqtk_vpn_unit }}'
 logger -t pqtk-vpn "the tls-crypt-v2 state of {{ pqtk_vpn_unit }} from before the PQTK run is back" 2>/dev/null
-if [ "${1:-}" != timer ]; then
-    systemctl stop 'pqtk-vpn-revert-openvpn-{{ pqtk_vpn_conf_name }}.timer' 2>/dev/null
-fi
+# The unit files of the timer go away: after a run by hand, and after the run of the
+# timer itself, so the timer cannot run a second time after a restart of the host.
+/usr/local/lib/pqtk/pqtk-revert-timer.sh cancel 'pqtk-vpn-revert-openvpn-{{ pqtk_vpn_conf_name }}' 2>/dev/null
 exit 0

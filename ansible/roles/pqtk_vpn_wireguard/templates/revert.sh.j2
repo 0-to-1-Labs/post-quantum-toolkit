@@ -17,7 +17,7 @@ else
     rm -f '{{ pqtk_vpn_psk_file }}'
 fi
 logger -t pqtk-vpn "the pre-shared key state of {{ pqtk_vpn_interface }} from before the PQTK run is back" 2>/dev/null
-if [ "${1:-}" != timer ]; then
-    systemctl stop 'pqtk-vpn-revert-{{ pqtk_vpn_interface }}.timer' 2>/dev/null
-fi
+# The unit files of the timer go away: after a run by hand, and after the run of the
+# timer itself, so the timer cannot run a second time after a restart of the host.
+/usr/local/lib/pqtk/pqtk-revert-timer.sh cancel 'pqtk-vpn-revert-{{ pqtk_vpn_interface }}' 2>/dev/null
 exit 0

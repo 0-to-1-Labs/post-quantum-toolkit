@@ -31,8 +31,7 @@ else
     logger -t pqtk-ssh "the revert left a config that sshd refuses; sshd was not reloaded" 2>/dev/null
     result=1
 fi
-# A run by hand stops the timer. The timer itself is gone after it fires.
-if [ "${1:-}" != timer ]; then
-    systemctl stop pqtk-ssh-revert.timer 2>/dev/null
-fi
+# The unit files of the timer go away: after a run by hand, and after the run of the
+# timer itself, so the timer cannot run a second time after a restart of the host.
+/usr/local/lib/pqtk/pqtk-revert-timer.sh cancel 'pqtk-ssh-revert' 2>/dev/null
 exit "$result"

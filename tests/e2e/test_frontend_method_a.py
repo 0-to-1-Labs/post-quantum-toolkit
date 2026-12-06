@@ -247,6 +247,60 @@ def test_no_check_from_outside_in_time_moves_the_public_port_back(fleet: Fleet) 
         assert rows[name]["failed"] == 0 and fleet.group(name) == HYBRID, name
 
 
+def test_a_tls_backend_with_method_a_stops_with_the_reason(fleet: Fleet) -> None:
+    """DST-R19: method a stops with the reason. The image makes its backend hop with a hybrid
+    group only, and the old server has none; method b has the TLS backend."""
+    fleet.harness.ansible_playbook("frontend-rollback.yml", list(fleet.hosts))
+    out = fleet.apply("-e", "pqtk_frontend_backend=127.0.0.1:443",
+                      "-e", "pqtk_frontend_backend_tls=on", check=False)  # fmt: skip
+    assert "Method a cannot use a TLS backend on an old distribution" in out
+    for name in fleet.hosts:
+        assert recap(out)[name]["failed"] == 1, name
+        fleet.clean(name)
+
+
+def tls_backend(fleet: Fleet) -> None:
+    """The steps of the TLS backend test, for method B: `on` makes no check of the backend
+    certificate; `verify` checks it against a CA file and stops on a wrong one."""
+    fleet.harness.ansible_playbook("frontend-rollback.yml", list(fleet.hosts))
+    rows = recap(fleet.apply("-e", "pqtk_frontend_backend=127.0.0.1:443",
+                             "-e", "pqtk_frontend_backend_tls=on"))  # fmt: skip
+    for name in fleet.hosts:
+        assert rows[name]["failed"] == 0, name
+        assert fleet.group(name) == HYBRID, name
+        answer = fleet.harness.curl(f"https://{name}/whoami")
+        assert answer.body.startswith("old server; client 127.0.0.1; forwarded for 1"), answer.body
+    # `verify`: the certificate of the test server is its own CA, and it has the host name.
+    for name in fleet.hosts:
+        fleet.harness.ansible_playbook("frontend-rollback.yml", [name])
+        out = fleet.harness.ansible_playbook(
+            "frontend-apply.yml", [name], *fleet.args,
+            "-e", f"pqtk_frontend_backend={name}:443", "-e", "pqtk_frontend_backend_tls=verify",
+            "-e", f"pqtk_frontend_backend_ca={distro_hosts.CERT}",
+        ).stdout  # fmt: skip
+        assert recap(out)[name]["failed"] == 0, name
+        answer = fleet.harness.curl(f"https://{name}/whoami")
+        assert answer.body.startswith("old server; client "), answer.body
+    # A CA file that did not sign the backend certificate: no front end stays.
+    name = "debian12"
+    fleet.harness.ansible_playbook("frontend-rollback.yml", [name])
+    fleet.sh(
+        name,
+        "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2"
+        " -subj '/CN=another ca' -keyout /dev/null -out /etc/ssl/other-ca.crt 2>/dev/null",
+    )
+    out = fleet.harness.ansible_playbook(
+        "frontend-apply.yml", [name], *fleet.args,
+        "-e", f"pqtk_frontend_backend={name}:443", "-e", "pqtk_frontend_backend_tls=verify",
+        "-e", "pqtk_frontend_backend_ca=/etc/ssl/other-ca.crt", check=False,
+    ).stdout  # fmt: skip
+    assert recap(out)[name]["failed"] == 1 and recap(out)[name]["rescued"] == 1
+    fleet.clean(name)
+    fleet.harness.ansible_playbook("frontend-rollback.yml", list(fleet.hosts))
+    for host in fleet.hosts:
+        fleet.clean(host)
+
+
 def test_a_distribution_that_is_not_in_version_1_gets_a_reason_and_no_change(
     harness: Harness, fleet: Fleet, ssh_host_image: Callable[[str], str]
 ) -> None:

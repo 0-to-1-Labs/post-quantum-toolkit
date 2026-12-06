@@ -119,6 +119,7 @@ Design:
 - **VPN-R13** The role reports the kind of its proof: `ppk=yes` for strongSwan, a handshake after the change for WireGuard, a completed connection after the restart for OpenVPN.
 - **VPN-R14** The OpenVPN role sets `tls-crypt-v2` keys on one server and one client. A rotation makes a new server key, so the earlier client key does not connect. A test shows it.
 - **VPN-R15** The docs and the assess report say that `tls-crypt-v2` hides the key exchange and does not go into the session keys.
+- **VPN-R16** The automatic revert of each end survives a restart of that host in its window (the helper of spec 07, SSH-R29). A test restarts one end in the window.
 
 ## Security requirements
 
@@ -145,9 +146,9 @@ Design:
 3. Answered 2026-12-06 (user): Ansible Vault first. Other stores come later.
 4. Answered 2026-12-06: no VPN mode in `pqtk-probe`. A pre-shared key is not visible from outside (T: the handshake fails or completes; nothing names the key).
 5. Should the spec cover cloud VPN gateways (AWS, Google Cloud, Azure) through Terraform examples?
-6. With no IKE SA and no drop policy, traffic between two strongSwan hosts in transport mode goes in clear (T). Should the assess report check for a policy that drops such traffic?
-7. A WireGuard interface that systemd-networkd or NetworkManager manages has another place for the key (`PresharedKeyFile=`). Version 1 covers `wg-quick` only. Which one is next?
-8. The revert timer does not survive a restart of the host, as in spec 07.
+6. Answered 2026-12-06 (user): the assess report gets a finding for it. Not built yet; first verify how swanctl shows such a policy.
+7. Answered 2026-12-06 (user): systemd-networkd is next. Not built yet.
+8. Answered 2026-12-06 (user), built: the revert survives a restart of the host (VPN-R16).
 10. After the revert timers of a strongSwan connection, both ends start the connection at the same moment, and two IKE SAs can stay (T, 2026-12-06, seen in one of two runs). Each one has the PPK and traffic passes. Should only one end start it?
 9. An OpenVPN server with many clients: how does a fleet move to `tls-crypt-v2` with no outage for each client? The server can hold `tls-crypt` and `tls-crypt-v2` together (T), so a fleet with a shared key has a path; a fleet with no key has none on one port.
 

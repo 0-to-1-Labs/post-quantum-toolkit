@@ -82,6 +82,6 @@
   tags: [pqtk_ssh_confirm]
 
 - name: Cancel the automatic revert
-  ansible.builtin.command: systemctl stop pqtk-ssh-revert.timer
+  ansible.builtin.command: /usr/local/lib/pqtk/pqtk-revert-timer.sh cancel pqtk-ssh-revert
   changed_when: true
   tags: [pqtk_ssh_confirm]

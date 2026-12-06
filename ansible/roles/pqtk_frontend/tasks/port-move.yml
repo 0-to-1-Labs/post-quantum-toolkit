@@ -14,14 +14,15 @@
 
 # The timer covers the move of the public port: it runs on the host, also when the
 # controller cannot reach the host any more.
+- name: Install the helper for the automatic revert
+  ansible.builtin.include_role:
+    name: pqtk_revert
+
+# The timer is on disk with a fixed time, so it survives a restart of the host.
 - name: Schedule the automatic revert of the port move
-  ansible.builtin.shell: |
-    set -eu
-    systemctl stop pqtk-frontend-revert.timer 2>/dev/null || true
-    systemctl reset-failed pqtk-frontend-revert.service 2>/dev/null || true
-    systemd-run --quiet --unit pqtk-frontend-revert \
-      --on-active='{{ pqtk_frontend_confirm_seconds | int }}' --timer-property=AccuracySec=1s \
-      /bin/sh '{{ pqtk_frontend_state_dir }}/rollback.sh' timer
+  ansible.builtin.command: >-
+    /usr/local/lib/pqtk/pqtk-revert-timer.sh schedule pqtk-frontend-revert {{ pqtk_frontend_confirm_seconds | int }}
+    /bin/sh {{ pqtk_frontend_state_dir }}/rollback.sh timer
   changed_when: true
 
 - name: Move the public port to the front end
@@ -47,7 +48,7 @@
   tags: [pqtk_frontend_confirm]
 
 - name: Cancel the automatic revert
-  ansible.builtin.command: systemctl stop pqtk-frontend-revert.timer
+  ansible.builtin.command: /usr/local/lib/pqtk/pqtk-revert-timer.sh cancel pqtk-frontend-revert
   changed_when: true
   tags: [pqtk_frontend_confirm]
 

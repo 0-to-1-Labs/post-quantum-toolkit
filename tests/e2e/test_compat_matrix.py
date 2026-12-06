@@ -22,7 +22,16 @@ from pqtk_harness.images import NGINX, ImageSpec
 from pqtk_harness.versions import REPO_ROOT, pinned
 
 CLIENTS = compat.clients()
-CELLS = [(client, version) for client in CLIENTS for version in client.versions]
+# CMP-R15. A run with no setting tests one client version per TLS library, as a guard for
+# the harness and the client programs. `PQTK_COMPAT_FULL=1` tests each client version;
+# the weekly job sets it, because the complete matrix needs many large images.
+FULL = os.environ.get(compat.FULL_ENV) == "1"
+CELLS = [
+    (client, version)
+    for client in CLIENTS
+    for version in client.versions
+    if FULL or (client.directory, version.label) in compat.GUARD
+]
 WRITE = os.environ.get(compat.WRITE_ENV) == "1"
 
 

@@ -124,7 +124,7 @@ sequenceDiagram
 The automatic revert is a systemd timer. The default time is 5 minutes (`pqtk_ssh_revert_seconds`).
 The temporary port is 22022 (`pqtk_ssh_test_port`). The controller must reach it; if a firewall blocks it, the role stops and changes nothing.
 If a step fails, the role restores the old state at once and says which step failed.
-The timer does not survive a restart of the host. Do not restart a host while the role runs on it.
+The timer is on the disk of the host with a fixed time. It survives a restart: after a restart in the window, the old state comes back at that time, or at once when the time passed while the host was down.
 
 To go back by hand at a later time, run the script that the role left on the host:
 

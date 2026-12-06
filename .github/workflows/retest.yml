@@ -43,6 +43,7 @@ jobs:
         continue-on-error: true
         env:
           PQTK_UNPINNED: "1"
+          PQTK_COMPAT_FULL: "1"
           FORCE_FAILURE: ${{ inputs.force_failure }}
         run: |
           set -o pipefail
@@ -52,7 +53,7 @@ jobs:
             exit 1
           fi
           uv run pytest tests/e2e/test_config_real.py tests/e2e/test_image_matrix.py \
-            tests/e2e/test_compat_matrix.py 2>&1 | tee test.log
+            tests/e2e/test_compat_matrix.py tests/e2e/test_middlebox.py 2>&1 | tee test.log
       - name: summary
         if: always()
         run: |

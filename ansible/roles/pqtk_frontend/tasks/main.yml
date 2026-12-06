@@ -31,12 +31,15 @@
       - pqtk_frontend_key_file is match('^/[A-Za-z0-9_./-]+$')
       - pqtk_frontend_cert or pqtk_frontend_host.certificates | map(attribute='file') | unique | list | length == 1
       - pqtk_frontend_backend is match('^[A-Za-z0-9_.-]+:[0-9]+$')
+      - pqtk_frontend_backend_tls in ['off', 'on', 'verify']
+      - pqtk_frontend_backend_tls != 'verify' or pqtk_frontend_backend_ca is match('^/[A-Za-z0-9_./-]+$')
       - pqtk_frontend_host.systemd
     fail_msg: >-
       The role needs: a method a, b, or c; a profile; a front end port above 1024 that is
       not the public port; one certificate and one key (set pqtk_frontend_cert and
       pqtk_frontend_key when the host has more than one pair, or none in a server config);
-      a backend as host:port; and systemd.
+      a backend as host:port; pqtk_frontend_backend_tls as off, on, or verify (verify
+      needs pqtk_frontend_backend_ca, a PEM file on the host); and systemd.
     quiet: true
 
 - name: Run the method

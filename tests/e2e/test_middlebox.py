@@ -84,6 +84,10 @@ def stage(
     yield server, relay
 
 
+@pytest.mark.skipif(
+    os.environ.get(compat.FULL_ENV) != "1",
+    reason=f"the middlebox test runs in the weekly job; set {compat.FULL_ENV}=1 (CMP-R15)",
+)
 @pytest.mark.parametrize("cell", CELLS, ids=lambda cell: f"{cell[0].directory}:{cell[1].label}")
 def test_each_client_through_each_kind_of_device(
     harness: Harness,

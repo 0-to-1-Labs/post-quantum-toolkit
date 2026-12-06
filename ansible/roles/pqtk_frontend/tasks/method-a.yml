@@ -11,6 +11,18 @@
          and not ('docker' in pqtk_frontend_host.runtimes | map(attribute='name')
                   and not pqtk_frontend_runtime) }}
 
+# The images make the backend hop with TLS 1.3 and the hybrid groups of the profile only
+# (specs/01, "The backend hop"). An old server with OpenSSL 3.0 has none, so that hop
+# fails (tested 2026-12-06). The role says so before it changes anything.
+- name: Stop for a TLS backend with method a
+  ansible.builtin.fail:
+    msg: >-
+      Method a cannot use a TLS backend on an old distribution: the image connects to its
+      backend with a hybrid group only, and the old server has none. Use method b for an
+      old server that has TLS only, or give the old server a plain HTTP listener on
+      127.0.0.1 and set pqtk_frontend_backend to it.
+  when: pqtk_frontend_backend_tls != 'off'
+
 - name: Check the image setting
   ansible.builtin.assert:
     that:

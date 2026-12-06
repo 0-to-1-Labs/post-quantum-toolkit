@@ -42,7 +42,7 @@
       {{ 'Plan, method b. Unpack the static nginx (checksum ' ~ pqtk_frontend_binary_sha256[:12]
          ~ '...) under /opt/pqtk/nginx. Write /etc/pqtk-frontend/nginx.conf with the TLS fragment of'
          ~ ' pqtk-config for the profile ' ~ pqtk_profile ~ ', port ' ~ pqtk_frontend_port
-         ~ ', backend ' ~ pqtk_frontend_backend ~ '. Run it as the unit pqtk-frontend. Check it with'
+         ~ ', backend ' ~ pqtk_frontend_backend ~ ' (TLS: ' ~ pqtk_frontend_backend_tls ~ '). Run it as the unit pqtk-frontend. Check it with'
          ~ ' the probe from the controller. Then send port ' ~ pqtk_frontend_public_port
          ~ ' from outside to it with one nftables rule (unit pqtk-frontend-port). The system'
          ~ ' nginx, its config, the key file, and the OpenSSL package do not change.'
@@ -157,7 +157,11 @@
       changed_when: true
 
     - name: Check that the old server answers as the backend
-      ansible.builtin.command: curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://{{ pqtk_frontend_backend }}/
+      ansible.builtin.command: >-
+        curl -s -o /dev/null -w '%{http_code}' --max-time 10
+        {{ '--cacert ' ~ pqtk_frontend_backend_ca if pqtk_frontend_backend_tls == 'verify'
+           else '-k' if pqtk_frontend_backend_tls == 'on' else '' }}
+        {{ 'http' if pqtk_frontend_backend_tls == 'off' else 'https' }}://{{ pqtk_frontend_backend }}/
       register: pqtk_frontend_backend_check
       changed_when: false
       failed_when: pqtk_frontend_backend_check.rc != 0 or pqtk_frontend_backend_check.stdout | trim == '000'

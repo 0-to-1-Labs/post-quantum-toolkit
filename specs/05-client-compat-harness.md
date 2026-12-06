@@ -106,6 +106,7 @@ The test records whether the handshake completes.
 - **CMP-R12** The harness can test a user's own client container against the reference servers.
 - **CMP-R13** Each client passes under `compat` before its other rows count. A client that fails there stops the test with the error text.
 - **CMP-R14** A client that the harness cannot test has `blocked` with the reason in its `client.toml`, and the docs list it. No row exists for it.
+- **CMP-R15** A test run with no setting tests a guard set: one client version per TLS library. `PQTK_COMPAT_FULL=1` tests each client version and the middlebox test; the weekly job sets it.
 
 ## Security requirements
 
@@ -125,8 +126,8 @@ The test records whether the handshake completes.
 ## Open questions
 
 1. How should Safari and mobile clients (iOS, Android) be tested without paid device farms? Also Chrome and Edge: the branded builds have no Linux arm64 package; the matrix has Chromium.
-5. gRPC clients and `libpq` need an ALPN protocol from the server (`h2`, `postgresql`). The images set none (spec 01, open question 6). Until then they have no row (T, 2026-12-06).
-6. The matrix runs in each CI run now. It adds about 8 minutes and several large images (Playwright, two .NET SDKs). Should it run in the weekly job only?
+5. gRPC clients and `libpq` need an ALPN protocol from the server (`h2`, `postgresql`). The images set none. The user decided on 2026-12-06 that the images get both (spec 01, open question 6); the two clients get rows after that work.
+6. Answered 2026-12-06 (user): the complete matrix and the middlebox test run in the weekly job only. Each push runs a small set, one client per TLS library, as a guard (CMP-R15). Reason: a CI run with the complete matrix took one hour.
 2. Should the matrix include TLS-terminating SDKs inside cloud services?
 3. Where should the rendered matrix live? Hosting is the user's decision.
 4. Is a weekly refresh enough during a fast-moving period?

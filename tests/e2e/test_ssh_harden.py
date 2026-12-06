@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator
 import pytest
 
 from pqtk_harness import Container, Harness
+from pqtk_harness.harness import docker
 
 # name -> (method, the list under pq-required)
 SUPPORTED = {
@@ -293,6 +294,39 @@ def test_the_timer_restores_the_old_state_when_no_login_confirms(fleet: Fleet) -
             assert time.monotonic() < deadline, f"{name}: the main sshd did not take the old list"
             time.sleep(1)
         no_leftover(host)
+
+
+def test_the_revert_survives_a_restart_of_the_host(fleet: Fleet) -> None:
+    """SSH-R29: the host restarts in the window, with the new config on its disk. The timer
+    is on disk also, so the old state comes back after the restart. One host per method."""
+    fleet.baseline()
+    seconds = 45
+    fleet.harden("--skip-tags", "pqtk_ssh_confirm", "-e", f"pqtk_ssh_revert_seconds={seconds}")
+    restarted = ("debian13", "rocky9")
+    for name in restarted:
+        assert content(fleet.hosts[name]) != fleet.original[name], name
+        docker("restart", fleet.hosts[name].name, timeout=120)
+    deadline = time.monotonic() + seconds + 120
+    pending = set(SUPPORTED)
+    while pending and time.monotonic() < deadline:
+        done = set()
+        for name in pending:
+            state = fleet.hosts[name].exec("sh", "-c", CONTENT, check=False)
+            if state.returncode == 0 and state.stdout == fleet.original[name]:
+                done.add(name)
+        pending -= done
+        time.sleep(2)
+    assert not pending, f"no revert on {sorted(pending)}"
+    for name in restarted:
+        host = fleet.hosts[name]
+        assert effective_kex(host) == fleet.original_kex[name], name
+        deadline = time.monotonic() + 30
+        while not fleet.connects(name, CLASSICAL_ONLY):
+            assert time.monotonic() < deadline, f"{name}: sshd did not take the old list"
+            time.sleep(1)
+        # The unit files of the timer are gone: it cannot run again after the next restart.
+        left = host.exec("sh", "-c", "ls /etc/systemd/system | grep -c pqtk-ssh-revert; true")
+        assert left.stdout.strip() == "0", name
 
 
 def test_an_unknown_profile_stops_with_a_reason(fleet: Fleet) -> None:

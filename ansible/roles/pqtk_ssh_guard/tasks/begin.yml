@@ -41,12 +41,13 @@
     mode: "0700"
 
 # A systemd timer has an accuracy of one minute by default.
+- name: Install the helper for the automatic revert
+  ansible.builtin.include_role:
+    name: pqtk_revert
+
+# The timer is on disk with a fixed time, so it survives a restart of the host.
 - name: Schedule the automatic revert
-  ansible.builtin.shell: |
-    set -eu
-    systemctl stop pqtk-ssh-revert.timer 2>/dev/null || true
-    systemctl reset-failed pqtk-ssh-revert.service 2>/dev/null || true
-    systemd-run --quiet --unit pqtk-ssh-revert \
-      --on-active='{{ pqtk_ssh_revert_seconds | int }}' --timer-property=AccuracySec=1s \
-      /bin/sh '{{ pqtk_ssh_state_dir }}/revert.sh' timer
+  ansible.builtin.command: >-
+    /usr/local/lib/pqtk/pqtk-revert-timer.sh schedule pqtk-ssh-revert {{ pqtk_ssh_revert_seconds | int }}
+    /bin/sh {{ pqtk_ssh_state_dir }}/revert.sh timer
   changed_when: true

@@ -8,8 +8,14 @@ pqtk_profile: pq-required
 # on its own port first; then a firewall rule sends the public port to it.
 pqtk_frontend_public_port: 443
 pqtk_frontend_port: 8443
-# The old server, as the backend of the front end: host:port, plain HTTP.
+# The old server, as the backend of the front end: host:port.
 pqtk_frontend_backend: 127.0.0.1:80
+# How the front end talks to the backend: off = plain HTTP; on = TLS with no check of the
+# certificate (for an old server that has TLS only, on the host itself); verify = TLS
+# with a check against pqtk_frontend_backend_ca, a PEM file on the host. For `verify`,
+# the host part of pqtk_frontend_backend must be a name of the backend certificate.
+pqtk_frontend_backend_tls: "off"
+pqtk_frontend_backend_ca: ""
 
 # The certificate and the key of the host. The front end reads them in place.
 # Default: the one pair that the assess step found.

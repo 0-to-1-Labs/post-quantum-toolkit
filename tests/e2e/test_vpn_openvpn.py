@@ -239,6 +239,29 @@ def test_no_proof_in_time_puts_the_old_keys_back_on_each_end(tunnel: Tunnel) -> 
     assert all(row["changed"] == 0 for row in rows.values())
 
 
+def test_the_revert_survives_a_restart_of_one_end(tunnel: Tunnel) -> None:
+    """VPN-R16: the client host restarts in the window, with the new key on its disk. Its
+    timer is on disk also; after it ran on both ends, the tunnel has the keys from before."""
+    old = tunnel.keys()
+    out = tunnel.play("-e", "pqtk_vpn_action=rotate", "--skip-tags", "pqtk_vpn_confirm",
+                      "-e", "pqtk_vpn_confirm_seconds=20")  # fmt: skip
+    assert recap(out)["os"]["failed"] == 0
+    assert tunnel.keys() != old
+    docker("restart", tunnel.client.name, timeout=120)
+    deadline = time.monotonic() + 180
+    while True:
+        state = tunnel.client.exec("sh", "-c", f"cat {CLIENT_KEY}", check=False)
+        if state.returncode == 0 and body(state.stdout) == old[1] and tunnel.keys() == old:
+            break
+        assert time.monotonic() < deadline, "the timer did not restore the keys after the restart"
+        time.sleep(3)
+    vpn.sh(tunnel.client, "mkdir -p /dev/net; [ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200;"
+           " systemctl restart openvpn-client@site")  # fmt: skip
+    tunnel.wait_connected(timeout=90)
+    left = vpn.sh(tunnel.client, "ls /etc/systemd/system | grep -c pqtk-vpn-revert; true")
+    assert left.strip() == "0"
+
+
 def test_a_config_with_a_shared_tls_crypt_key_stops_the_role(tunnel: Tunnel) -> None:
     """The role does not plan the move of a fleet from one shared key."""
     before = tunnel.keys()

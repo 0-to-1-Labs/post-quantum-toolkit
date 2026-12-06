@@ -25,7 +25,20 @@ http {
         ssl_certificate_key {{ pqtk_frontend_key_file }};
 
         location / {
+{% if pqtk_frontend_backend_tls == 'off' %}
             proxy_pass http://{{ pqtk_frontend_backend }};
+{% else %}
+            # The old server has TLS only. This hop is on the host itself, and it is classical.
+            proxy_pass https://{{ pqtk_frontend_backend }};
+            proxy_ssl_server_name on;
+            proxy_ssl_name {{ pqtk_frontend_backend.split(':')[0] }};
+            proxy_ssl_protocols TLSv1.2 TLSv1.3;
+{% if pqtk_frontend_backend_tls == 'verify' %}
+            proxy_ssl_verify on;
+            proxy_ssl_verify_depth 3;
+            proxy_ssl_trusted_certificate {{ pqtk_frontend_backend_ca }};
+{% endif %}
+{% endif %}
             proxy_http_version 1.1;
             proxy_set_header Host $host;
             # The old server gets the address of the client in this header (DST-R11).

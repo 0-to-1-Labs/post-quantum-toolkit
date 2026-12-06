@@ -98,15 +98,15 @@
         group: root
         mode: "0700"
 
+    - name: Install the helper for the automatic revert
+      ansible.builtin.include_role:
+        name: pqtk_revert
+
+    # The timer is on disk with a fixed time, so it survives a restart of the host.
     - name: Schedule the automatic revert
-      ansible.builtin.shell: |
-        set -eu
-        unit='pqtk-vpn-revert-openvpn-{{ pqtk_vpn_conf_name }}'
-        systemctl stop "$unit.timer" 2>/dev/null || true
-        systemctl reset-failed "$unit.service" 2>/dev/null || true
-        systemd-run --quiet --unit "$unit" \
-          --on-active='{{ pqtk_vpn_confirm_seconds | int + 30 }}' --timer-property=AccuracySec=1s \
-          /bin/sh '{{ pqtk_vpn_state_dir }}/revert-openvpn-{{ pqtk_vpn_conf_name }}.sh' timer
+      ansible.builtin.command: >-
+        /usr/local/lib/pqtk/pqtk-revert-timer.sh schedule pqtk-vpn-revert-openvpn-{{ pqtk_vpn_conf_name }} {{ pqtk_vpn_confirm_seconds | int + 30 }}
+        /bin/sh {{ pqtk_vpn_state_dir }}/revert-openvpn-{{ pqtk_vpn_conf_name }}.sh timer
       changed_when: true
 
     - name: Write the key file
@@ -155,7 +155,7 @@
       tags: [pqtk_vpn_confirm]
 
     - name: Cancel the automatic revert
-      ansible.builtin.command: systemctl stop pqtk-vpn-revert-openvpn-{{ pqtk_vpn_conf_name }}.timer
+      ansible.builtin.command: /usr/local/lib/pqtk/pqtk-revert-timer.sh cancel pqtk-vpn-revert-openvpn-{{ pqtk_vpn_conf_name }}
       changed_when: true
       tags: [pqtk_vpn_confirm]
 

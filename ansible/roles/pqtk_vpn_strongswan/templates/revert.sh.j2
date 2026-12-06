@@ -18,7 +18,7 @@ for child in {{ pqtk_vpn_conn.children | map('quote') | join(' ') }}; do
     swanctl --initiate --child "$child" --ike '{{ pqtk_vpn_connection }}' --timeout 10 >/dev/null 2>&1
 done
 logger -t pqtk-vpn "the PPK settings of {{ pqtk_vpn_connection }} from before the PQTK run are back" 2>/dev/null
-if [ "${1:-}" != timer ]; then
-    systemctl stop 'pqtk-vpn-revert-{{ pqtk_vpn_connection }}.timer' 2>/dev/null
-fi
+# The unit files of the timer go away: after a run by hand, and after the run of the
+# timer itself, so the timer cannot run a second time after a restart of the host.
+/usr/local/lib/pqtk/pqtk-revert-timer.sh cancel 'pqtk-vpn-revert-{{ pqtk_vpn_connection }}' 2>/dev/null
 exit 0

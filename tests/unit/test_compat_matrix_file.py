@@ -137,3 +137,13 @@ def test_the_middlebox_file_and_its_docs() -> None:
         "docs/client-compatibility.md is old: run `uv run python -m pqtk_harness.middlebox`"
     )
     assert middlebox.load() == sorted(entries)
+
+
+def test_the_guard_set_names_real_client_versions() -> None:
+    """CMP-R15: each entry of the guard set is a version of a client of the repository."""
+    known = {(c.directory, v.label) for c in compat.clients() for v in c.versions}
+    assert compat.GUARD <= known, compat.GUARD - known
+    libraries = {
+        row.tls_lib.split()[0] for row in compat.load() if (row.client, row.label) in compat.GUARD
+    }
+    assert len(libraries) >= 5, libraries

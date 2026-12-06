@@ -95,7 +95,7 @@ The playbook does not report "protected" from a config file. It waits for a proo
 The WireGuard proof takes up to about two minutes: WireGuard makes a new handshake when the session is two minutes old. The playbook keeps traffic on the tunnel and waits.
 
 **The rollback.** Before the first change, each end saves its state and starts a timer. If the proof does not come in time, the timer restores the state on that end, also when the controller cannot reach it any more.
-The time is `pqtk_vpn_confirm_seconds`: 240 seconds for WireGuard, and 60 for strongSwan and OpenVPN. The timer does not survive a restart of the host.
+The time is `pqtk_vpn_confirm_seconds`: 240 seconds for WireGuard, and 60 for strongSwan and OpenVPN. The timer is on the disk of the host with a fixed time. It survives a restart: after a restart in the window, the old state comes back at that time, or at once when the time passed while the host was down.
 
 To go back by hand: run the script `revert-...sh` in `/var/lib/pqtk-vpn/` on both ends, with `sudo sh`.
 

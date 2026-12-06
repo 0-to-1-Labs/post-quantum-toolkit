@@ -8,6 +8,7 @@ port 443. The tests run in the order of the file.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -16,7 +17,7 @@ from pqtk_harness import Container, Harness
 from pqtk_harness.harness import docker
 from pqtk_harness.versions import REPO_ROOT
 from tests.e2e import distro_hosts
-from tests.e2e.test_frontend_method_a import HYBRID, UNCHANGED, Fleet
+from tests.e2e.test_frontend_method_a import HYBRID, UNCHANGED, Fleet, tls_backend
 from tests.e2e.test_ssh_harden import recap
 
 BUILD_DIR = REPO_ROOT / "target" / "static-nginx"
@@ -149,6 +150,39 @@ def test_a_changed_archive_stops_the_role_before_it_unpacks(fleet: Fleet) -> Non
         assert recap(out)[name]["failed"] == 1, name
         fleet.clean(name)
         assert fleet.sh(name, "ls -d /opt/pqtk/nginx 2>/dev/null | wc -l").strip() == "0"
+
+
+def test_the_port_move_goes_back_after_a_restart_of_the_host_in_the_window(fleet: Fleet) -> None:
+    """DST-R16: the playbook stops after the port move, and the host restarts. The timer is
+    on disk, so the old server has the public port again after the restart."""
+    out = fleet.apply(
+        "--skip-tags", "pqtk_frontend_confirm", "-e", "pqtk_frontend_confirm_seconds=45"
+    )
+    assert all(row["failed"] == 0 for row in recap(out).values())
+    name = "debian12"
+    assert fleet.group(name) == HYBRID
+    docker("restart", fleet.hosts[name].name, timeout=120)
+    deadline = time.monotonic() + 180
+    while True:
+        run = fleet.harness.probe("tls", f"{name}:443", "--json")
+        if run.exit_code == 0 and run.json.get("negotiated_group") == "X25519":
+            break
+        assert time.monotonic() < deadline, "the public port did not go back after the restart"
+        time.sleep(3)
+    # The front end itself is up again after the restart, on its own port; only the port
+    # move is gone. No unit file of the timer is left.
+    assert fleet.group(name, 8443) == HYBRID
+    assert (
+        fleet.sh(name, "ls /etc/systemd/system | grep -c pqtk-frontend-revert; true").strip() == "0"
+    )
+    fleet.harness.ansible_playbook("frontend-rollback.yml", list(fleet.hosts))
+    for host in fleet.hosts:
+        fleet.clean(host)
+
+
+def test_an_old_server_with_tls_only_can_be_the_backend(fleet: Fleet) -> None:
+    """DST-R19, with the static nginx."""
+    tls_backend(fleet)
 
 
 def test_method_c_stops_with_the_reason_and_changes_nothing(fleet: Fleet) -> None:

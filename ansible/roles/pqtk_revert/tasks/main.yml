@@ -1,0 +1,22 @@
+---
+# Put the helper for the automatic revert on the host (SSH-R29). A role that changes a
+# service includes this file before its first change, and then calls the helper:
+#   /usr/local/lib/pqtk/pqtk-revert-timer.sh schedule <unit> <seconds> <command>
+#   /usr/local/lib/pqtk/pqtk-revert-timer.sh cancel <unit>
+- name: Make the directory of the helper
+  ansible.builtin.file:
+    path: /usr/local/lib/pqtk
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Install the helper for the automatic revert
+  ansible.builtin.copy:
+    src: pqtk-revert-timer.sh
+    dest: /usr/local/lib/pqtk/pqtk-revert-timer.sh
+    owner: root
+    group: root
+    mode: "0755"
+  become: true

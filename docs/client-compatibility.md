@@ -79,6 +79,7 @@ PQTK_WRITE_COMPAT_MATRIX=1 uv run pytest tests/e2e/test_compat_matrix.py   # wri
 uv run python -m pqtk_harness.compat json                          # the JSON form
 ```
 
+These commands test a guard set of eight client versions, one per TLS library. Set `PQTK_COMPAT_FULL=1` for each client version; the middlebox test needs that setting also.
 The complete run takes about 8 minutes on one machine after the images exist. A weekly job runs it with the newest upstream images and opens an issue when a result changes.
 
 The same table is in [client-matrix.html](client-matrix.html) and, for a program, in `compat-matrix.toml` at the top of the repository.

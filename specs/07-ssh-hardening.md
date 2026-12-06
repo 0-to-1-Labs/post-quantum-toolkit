@@ -85,6 +85,8 @@ The role stops on a host with no systemd service for `sshd`: no automatic revert
 The revert restores the state from before the run: it removes the drop-in file, or it sets the earlier crypto policy again, and it reloads `sshd`.
 The timer sets `AccuracySec=1s`: the default accuracy of a systemd timer is one minute (T, 2026-12-05).
 
+**The timer survives a restart of the host (user decision, 2026-12-06).** The shared role `pqtk_revert` puts a helper on the host, `/usr/local/lib/pqtk/pqtk-revert-timer.sh`. It writes a service and a timer unit file with a fixed time (`OnCalendar`, `Persistent=true`). The role removes the files after its confirmation; the revert script removes them after its own run, so the timer cannot run a second time. The SSH, VPN (spec 12), and front end (spec 03) roles use the same helper.
+
 ### Part 3: Key inventory and rotation
 
 - **Host keys:** generate a new key of the target type, publish it with `UpdateHostKeys` so clients learn it, keep the old key for a window, then remove it.
@@ -146,6 +148,7 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 - **SSH-R26** The client role sets the key exchange of the SSH client of a managed host; on the Red Hat family through a policy module of the scope `openssh-client`. A test shows that the server list of the host does not change.
 - **SSH-R27** `pqtk-config ssh-client` prints the client fragment for the `ssh` binary of its host, and stops with a reason when that binary has no hybrid algorithm.
 - **SSH-R28** The assess playbook writes the user keys with their last use, the numbers per class, and the steps for a user.
+- **SSH-R29** The automatic revert survives a restart of the host in its window. After the confirmation or the revert, no unit file of the timer is left. A test restarts a host in the window.
 
 ## Security requirements
 
@@ -172,8 +175,8 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 3. How should the tool handle FIPS-mode hosts, where some hybrid algorithms may be off? Version 1 reports and stops (SSH-R22). The question stays open for a real FIPS host.
 4. Should version 1 cover network devices through a read-only audit?
 7. Why does the Fedora 45 client not offer `ssh-mldsa44-ed25519`, also with `HostKeyAlgorithms` set? With `-F none` it does (T, 2026-12-06).
-8. Should the tool set `PubkeyAcceptedAlgorithms` on the Red Hat family, so a PQ user key can log in there?
-6. The revert timer is a transient systemd unit: it does not survive a restart of the host. Is a persistent unit worth its cleanup risk? Found 2026-12-05; not tested.
+8. Answered 2026-12-06 (user): yes, as an option that is off by default, with the same drop-in file and lockout protection as the host key. Not built yet.
+6. Answered 2026-12-06 (user), built: the revert survives a restart of the host, in the SSH, VPN, and front end roles (SSH-R29).
 
 ## Facts to verify
 

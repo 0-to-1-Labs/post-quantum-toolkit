@@ -114,15 +114,15 @@
 
     # The timer starts before the change. It runs on each end, also when the controller
     # cannot reach that end any more.
+    - name: Install the helper for the automatic revert
+      ansible.builtin.include_role:
+        name: pqtk_revert
+
+    # The timer is on disk with a fixed time, so it survives a restart of the host.
     - name: Schedule the automatic revert
-      ansible.builtin.shell: |
-        set -eu
-        unit='pqtk-vpn-revert-{{ pqtk_vpn_interface }}'
-        systemctl stop "$unit.timer" 2>/dev/null || true
-        systemctl reset-failed "$unit.service" 2>/dev/null || true
-        systemd-run --quiet --unit "$unit" \
-          --on-active='{{ pqtk_vpn_confirm_seconds | int + 30 }}' --timer-property=AccuracySec=1s \
-          /bin/sh '{{ pqtk_vpn_state_dir }}/revert-{{ pqtk_vpn_interface }}.sh' timer
+      ansible.builtin.command: >-
+        /usr/local/lib/pqtk/pqtk-revert-timer.sh schedule pqtk-vpn-revert-{{ pqtk_vpn_interface }} {{ pqtk_vpn_confirm_seconds | int + 30 }}
+        /bin/sh {{ pqtk_vpn_state_dir }}/revert-{{ pqtk_vpn_interface }}.sh timer
       changed_when: true
 
     - name: Write the key file
@@ -171,7 +171,7 @@
       tags: [pqtk_vpn_confirm]
 
     - name: Cancel the automatic revert
-      ansible.builtin.command: systemctl stop pqtk-vpn-revert-{{ pqtk_vpn_interface }}.timer
+      ansible.builtin.command: /usr/local/lib/pqtk/pqtk-revert-timer.sh cancel pqtk-vpn-revert-{{ pqtk_vpn_interface }}
       changed_when: true
       tags: [pqtk_vpn_confirm]
 

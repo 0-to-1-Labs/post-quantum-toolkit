@@ -9,11 +9,13 @@ PATH=/usr/sbin:/usr/bin:/sbin:/bin
 state='{{ pqtk_frontend_state_dir }}'
 systemctl disable --now pqtk-frontend-port.service >/dev/null 2>&1
 nft delete table inet pqtk_frontend >/dev/null 2>&1
+# The unit files of the timer go away in each case, so the timer cannot run a second
+# time after a restart of the host.
+/usr/local/lib/pqtk/pqtk-revert-timer.sh cancel pqtk-frontend-revert 2>/dev/null
 if [ "${1:-}" = port ] || [ "${1:-}" = timer ]; then
     logger -t pqtk-frontend "the public port is back at the old server" 2>/dev/null
     exit 0
 fi
-systemctl stop pqtk-frontend-revert.timer >/dev/null 2>&1
 systemctl disable --now pqtk-frontend.service >/dev/null 2>&1
 rm -f /etc/systemd/system/pqtk-frontend.service /etc/systemd/system/pqtk-frontend-port.service
 systemctl daemon-reload

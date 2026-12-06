@@ -31,6 +31,20 @@ SERVER = "pqtk-nginx"
 STAGES = {"http": SERVER, "tcp-postgres": SERVER + " (tcp mode)"}
 WRITE_ENV = "PQTK_WRITE_COMPAT_MATRIX"
 """Set to 1 and the matrix test writes its results into the matrix file."""
+FULL_ENV = "PQTK_COMPAT_FULL"
+"""Set to 1 and the tests cover each client version, and the middlebox test runs."""
+# The guard set (CMP-R15): one client version per TLS library, and one with OpenSSL 3.0
+# that must fail under pq-required. Each one has a small base image.
+GUARD = frozenset({
+    ("curl-openssl", "Debian 13"),
+    ("curl-openssl", "Debian 12"),
+    ("python", "3.14"),
+    ("node", "24"),
+    ("go", "1.27"),
+    ("java", "25"),
+    ("java-bc", "25"),
+    ("java-netty", "25"),
+})  # fmt: skip
 SCHEMA = 1
 HEADER = f"""\
 # Client compatibility (specs/05-client-compat-harness.md; CMP-R10). schema = {SCHEMA}

@@ -1,0 +1,14 @@
+# Written by the PQTK role pqtk_vpn_strongswan. It adds a post-quantum pre-shared key
+# (PPK, RFC 8784) to the connection {{ pqtk_vpn_connection }}. This file holds a secret: mode 0600.
+connections {
+  {{ pqtk_vpn_connection }} {
+    ppk_id = {{ pqtk_vpn_ppk_id }}
+    ppk_required = {{ 'yes' if pqtk_vpn_ppk_required else 'no' }}
+  }
+}
+secrets {
+  ppk-{{ pqtk_vpn_ppk_id }} {
+    secret = 0x{{ pqtk_vpn_ppk_secret }}
+    id = {{ pqtk_vpn_ppk_id }}
+  }
+}

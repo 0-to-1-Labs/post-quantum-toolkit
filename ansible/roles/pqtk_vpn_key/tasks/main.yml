@@ -1,0 +1,72 @@
+---
+# Get the pre-shared key of one tunnel: from its Ansible Vault file on the controller,
+# or a new one (specs/12, Part 2; VPN-R2, VPN-R4). The key is in the memory of the
+# controller and in the Vault file only. Each task that holds it has `no_log`.
+# The calling play sets `pqtk_vpn_name` and `pqtk_vpn_generate` (the command that makes
+# a key on the first host) and reads `pqtk_vpn_key` afterwards.
+- name: Check the settings of the key
+  ansible.builtin.assert:
+    that:
+      - pqtk_vpn_action in ['apply', 'rotate']
+      - pqtk_vpn_vault_password_file | length > 0
+    fail_msg: >-
+      Set pqtk_vpn_vault_password_file to a file with your Ansible Vault password, and
+      pqtk_vpn_action to apply or rotate.
+    quiet: true
+  run_once: true
+
+- name: Read the Vault file of the tunnel
+  ansible.builtin.set_fact:
+    pqtk_vpn_key_file: "{{ pqtk_vpn_key_dir }}/{{ pqtk_vpn_name }}.vault"
+    pqtk_vpn_vault_secret: "{{ lookup('ansible.builtin.file', pqtk_vpn_vault_password_file) }}"
+  run_once: true
+  no_log: true
+
+- name: Look for a key from an earlier run
+  ansible.builtin.stat:
+    path: "{{ pqtk_vpn_key_file }}"
+  delegate_to: localhost
+  run_once: true
+  register: pqtk_vpn_key_stat
+  check_mode: false
+
+# `slurp` reads the encrypted text as it is. The `file` lookup would look for a Vault
+# password of the command line.
+- name: Read the encrypted key
+  ansible.builtin.slurp:
+    src: "{{ pqtk_vpn_key_file }}"
+  delegate_to: localhost
+  run_once: true
+  register: pqtk_vpn_key_text
+  check_mode: false
+  when: pqtk_vpn_key_stat.stat.exists and pqtk_vpn_action == 'apply'
+
+- name: Take the key of the Vault file
+  ansible.builtin.set_fact:
+    pqtk_vpn_key: >-
+      {{ pqtk_vpn_key_text.content | b64decode
+         | ansible.builtin.unvault(pqtk_vpn_vault_secret) | trim }}
+    pqtk_vpn_key_is_new: false
+  run_once: true
+  no_log: true
+  when: pqtk_vpn_key_stat.stat.exists and pqtk_vpn_action == 'apply'
+
+# The VPN tool makes the key where it has a command for it (`wg genpsk`); else the
+# random source of the operating system does. This project has no key code of its own.
+- name: Make a new key on the first host
+  ansible.builtin.command: "{{ pqtk_vpn_generate }}"
+  become: true
+  run_once: true
+  no_log: true
+  changed_when: false
+  check_mode: false
+  register: pqtk_vpn_generated
+  when: not pqtk_vpn_key_stat.stat.exists or pqtk_vpn_action == 'rotate'
+
+- name: Take the new key
+  ansible.builtin.set_fact:
+    pqtk_vpn_key: "{{ pqtk_vpn_generated.stdout | trim }}"
+    pqtk_vpn_key_is_new: true
+  run_once: true
+  no_log: true
+  when: pqtk_vpn_generated is not skipped

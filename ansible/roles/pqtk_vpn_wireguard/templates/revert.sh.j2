@@ -1,0 +1,23 @@
+#!/bin/sh
+# Put the pre-shared key state of one WireGuard peer back to the state from before the
+# run of the PQTK role. A systemd timer runs this script on each end if the proof does
+# not come in time (VPN-R8). By hand: sh {{ pqtk_vpn_state_dir }}/revert-{{ pqtk_vpn_interface }}.sh
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+state='{{ pqtk_vpn_state_dir }}/{{ pqtk_vpn_interface }}'
+if [ -f "$state/conf.before" ]; then
+    cp -p "$state/conf.before" '/etc/wireguard/{{ pqtk_vpn_interface }}.conf'
+fi
+if [ -f "$state/psk.before" ]; then
+    cp -p "$state/psk.before" '{{ pqtk_vpn_psk_file }}'
+    wg set '{{ pqtk_vpn_interface }}' peer '{{ pqtk_vpn_peer_key }}' preshared-key '{{ pqtk_vpn_psk_file }}'
+else
+    # `/dev/null` as the key file removes the pre-shared key of the peer.
+    wg set '{{ pqtk_vpn_interface }}' peer '{{ pqtk_vpn_peer_key }}' preshared-key /dev/null
+    rm -f '{{ pqtk_vpn_psk_file }}'
+fi
+logger -t pqtk-vpn "the pre-shared key state of {{ pqtk_vpn_interface }} from before the PQTK run is back" 2>/dev/null
+if [ "${1:-}" != timer ]; then
+    systemctl stop 'pqtk-vpn-revert-{{ pqtk_vpn_interface }}.timer' 2>/dev/null
+fi
+exit 0

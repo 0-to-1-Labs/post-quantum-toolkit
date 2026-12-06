@@ -1,8 +1,8 @@
 # 12 — VPN pre-shared keys
 
-Prefix: `VPN`. Language: Python, Ansible. Phase: 2. Depends on: spec 02 (data model and CLI pattern).
+Prefix: `VPN`. Language: Ansible, Python. Phase: 2. Depends on: none.
 
-Status: draft, written 2026-12-03 from a user decision. **No fact in this spec is verified.** Every protocol statement below is "reported" until the "Facts to verify" list is done.
+Status: WireGuard and strongSwan are built (2026-12-06; `plans/vpn-psk.md`). The facts of both are verified with real tunnels; the plan has the table. OpenVPN is in version 1 by a user decision of 2026-12-06 and is not built yet.
 
 ## Problem
 
@@ -34,54 +34,71 @@ Few teams use the setting, and the key handling is easy to get wrong.
 
 ## Existing work
 
-- WireGuard has an optional `PresharedKey` per peer (reported). `wg genpsk` creates one (reported).
-- IKEv2 has post-quantum pre-shared keys (PPK) in RFC 8784 (reported). strongSwan and Libreswan implement it (reported; versions not known).
-- OpenVPN has `tls-crypt` and `tls-crypt-v2`, which use a pre-shared key for the control channel (reported). Whether this protects the data channel keys against a broken key exchange is **not known**. Verify before any claim.
-- Ansible roles for WireGuard and strongSwan exist. **First task:** check whether a maintained role already manages the PSK and its rotation. Contribute there if the gap is small.
+- WireGuard has an optional pre-shared key per peer, 32 bytes, made by `wg genpsk` (P: wireguard.com/protocol, `wg.8`; T).
+- IKEv2 has post-quantum pre-shared keys (PPK) in RFC 8784 (P). strongSwan 6.0.1 implements it (T). Libreswan has `ppk=` and calls it experimental (P: its man pages; not tested).
+- OpenVPN has `tls-crypt` and `tls-crypt-v2`. They encrypt and authenticate the control channel with a static key; the data channel keys come from the TLS session (P: the 2.6 man page). The man page says: "poor-man's post-quantum security, against attackers who will never know the pre-shared key (i.e. no forward secrecy)". It hides the key exchange; it does not mix a key into the session keys. Not tested.
+- The Ansible role `githubixx/ansible-role-wireguard` (19.2.0, GPL-3.0-or-later) has no managed pre-shared key and no rotation (P: its README). No role for a strongSwan PPK was found in a short search. So reuse is not possible; the license of the WireGuard role also differs from this project (Apache-2.0).
 
 ## Design
 
+The tool is a set of Ansible playbooks (user decision, 2026-12-06: no `pqtk-vpn` command). A tunnel has two ends, and Ansible reaches both: it can change them together and prove the result. A local command sees one end.
+
+| Playbook | What it does |
+|---|---|
+| `ansible/vpn-assess.yml` | Part 1. It reports each WireGuard peer and each strongSwan connection of each host. |
+| `ansible/vpn-psk-wireguard.yml` | Parts 2 to 4 for one WireGuard tunnel. Its two hosts are the two ends. |
+| `ansible/vpn-psk-strongswan.yml` | Parts 2 to 4 for one strongSwan IKEv2 connection. |
+
 ### Part 1: Assess
 
-`pqtk-vpn assess` reads local config and runtime state and reports, per tunnel and per peer:
-the protocol, the software version, whether a PSK is configured, the key exchange algorithms, and the cipher.
-It reads config files and runs the read-only status commands of each VPN tool. It prints no key material.
+A shell script on the host reads `wg show <interface> dump` and `swanctl --list-conns` and `--list-sas --raw`. It prints, per peer or connection: whether a key is set, whether the runtime state proves its use, the key exchange algorithm, and the cipher.
+**`wg show <interface> dump` and `wg show <interface> preshared-keys` print each key (T).** So the script reads the dump on the host with awk and prints only "yes" or "no". No key comes to the controller.
 
 ### Part 2: Generate and apply
 
-- `pqtk-vpn psk generate` creates a 256-bit key from the operating system random source, through the VPN tool's own command where one exists (`wg genpsk`). The project writes no key generation code of its own beyond a call to the OS random source.
-- An Ansible role adds the PSK to both ends of a tunnel. The secret comes from Ansible Vault or a secret-store lookup. It never appears in a playbook, a log, or a diff.
-- Order of change, to avoid an outage: the role must know, per protocol, whether a peer with a PSK can talk to a peer without one. Verify this per protocol; it decides whether a rollout needs a short window on both ends at once.
+- **The key.** WireGuard: `wg genpsk` on the first host. strongSwan has no command for a PPK: 32 bytes from `/dev/urandom` of the first host, as hex, with an id that holds the time and no part of the key. The project has no key code of its own.
+- **The store (user decision, 2026-12-06).** The key goes through the memory of the controller into a file that Ansible Vault encrypts: `pqtk-vpn-keys/<tunnel>.vault`. The playbook encrypts before it writes. `pqtk_vpn_vault_password_file` names the file with the Vault password. A later run reads the key from the Vault file, so a run can be repeated. Each task that holds the key has `no_log`.
+- **On the host.** WireGuard: a file `/etc/wireguard/pqtk-<interface>-<digest of the peer's public key>.psk` with mode 0600, and one `PostUp` line in the `wg-quick` conf file that loads it. The conf file holds no key. The role stops if the conf file has a `PresharedKey` line, and on an interface that `wg-quick` does not manage. strongSwan: a file `/etc/swanctl/conf.d/pqtk-ppk-<connection>.conf` with mode 0600; swanctl adds its settings to the connection of the same name (T).
+- **The order of the change differs by protocol (T).**
+  - WireGuard fails closed: with the key on one end only, the next handshake fails. The session from before lives on for up to about three minutes. So the role sets the key on both ends in one task, and the tunnel stays up: the next handshake has the key on both ends. Measured: a ping each second through a rotation lost no packet.
+  - strongSwan: step 1 writes the PPK on both ends as optional and starts the connection again; step 2 sets `ppk_required = yes` on both ends and starts it again. So no moment exists in which one end requires a PPK that the other end does not have.
+  - **`swanctl --rekey --reauth` does not take a new PPK (T):** its new IKE SA has the settings of the old one. The role closes the IKE SA and starts each child again. The tunnel is down for that time (measured: 12 to 15 ms between two containers); the role reports it.
+- **The end state of strongSwan is `ppk_required = yes` on both ends.** An optional PPK fails open: a peer with no PPK connects with no protection (T), and an attacker who can forge the authentication can remove the PPK (RFC 8784, section 6).
 
 ### Part 3: Prove
 
-A PSK that is configured on one end only can fail open or fail closed, depending on the protocol. The tool proves the result:
-
-1. Show from runtime state that the session uses the PSK, where the VPN tool exposes it.
-2. Negative test, on request: change the PSK on one end in a test tunnel and confirm that the tunnel does not come up.
-
-If a protocol gives no way to prove that the PSK is in use, the tool says so. It does not report "protected" from config alone.
+- **strongSwan:** `swanctl --list-sas --raw` has `ppk=yes` for the IKE SA (T). The role waits for it on both ends.
+- **WireGuard has no runtime field for "this session used the key".** The proof is indirect: this end has a key, and a handshake completed after the change. A peer with another key, or with none, cannot complete it (T). The role keeps traffic on the tunnel and waits for that handshake; it takes up to about two minutes, because WireGuard makes a new handshake when the session is two minutes old. The report says which kind of proof it has.
+- The negative test is a test of the project (`tests/e2e/test_vpn_*.py`), not a step of the playbook: a wrong key on one end stops the tunnel.
 
 ### Part 4: Rotate
 
-A playbook that replaces the PSK on both ends. It keeps the tunnel up where the protocol allows two keys at once, and it states the expected interruption where it does not.
+The same playbook with `pqtk_vpn_action=rotate`. It makes a new key, changes both ends as in Part 2, and keeps the earlier Vault file as `<file>.previous`. WireGuard: no interruption (T). strongSwan: the connection starts again two times (T).
+
+### The rollback
+
+Before the first change, the role saves the state on each end and starts a systemd timer there. The timer restores the state if the proof does not come in time, also when the controller cannot reach that end any more. A failure at a step restores both ends at once.
+The time is `pqtk_vpn_confirm_seconds`: 240 for WireGuard (a handshake with the new key can take about two minutes) and 60 for strongSwan.
 
 ### Protocols in version 1
 
-WireGuard first, then IKEv2 with strongSwan. OpenVPN only after its fact check.
+WireGuard and IKEv2 with strongSwan are built. OpenVPN is in version 1 (user decision, 2026-12-06: full support for `tls-crypt-v2`); its fact tests with real tunnels come first.
 
 ## Requirements
 
-- **VPN-R1** `assess` reports, per tunnel and peer, whether a PSK is configured, with no key material in the output.
+- **VPN-R1** The assess playbook reports, per tunnel and peer, whether a PSK is configured, with no key material in the output or in the report files.
 - **VPN-R2** The tool generates a 256-bit PSK with the VPN tool's own generator, or from the OS random source where the VPN tool has none.
 - **VPN-R3** The role applies a PSK to both ends of a WireGuard tunnel and of a strongSwan IKEv2 tunnel.
 - **VPN-R4** No PSK appears in a log, a diff, a process argument list, or a world-readable file. Key files have mode 0600.
 - **VPN-R5** The tool proves from runtime state that a session uses the PSK, or reports that it cannot prove it.
 - **VPN-R6** A mismatched PSK makes the tunnel fail. A test shows it for each protocol.
 - **VPN-R7** The rotate playbook replaces the PSK on both ends and reports the interruption, if any.
-- **VPN-R8** The role rolls back to the earlier config when the tunnel does not come up within a set time (default 60 seconds).
+- **VPN-R8** The role rolls back to the earlier config on each end when the proof does not come within a set time (default: 240 seconds for WireGuard, 60 for strongSwan; changed 2026-12-06 from one default of 60, because a WireGuard handshake with the new key can take two minutes).
 - **VPN-R9** `--check` mode reports every planned change and makes none.
 - **VPN-R10** The docs state that a PSK does not protect peer authentication, and that a leaked PSK removes the added protection.
+- **VPN-R11** The end state of a strongSwan connection is `ppk_required = yes` on both ends. The assess report names a PPK that is not required as a finding.
+- **VPN-R12** The key is on the controller only in memory and in a file that Ansible Vault encrypts. A second run reads that file and changes nothing.
+- **VPN-R13** The role reports the kind of its proof: `ppk=yes` for strongSwan, a handshake after the change for WireGuard.
 
 ## Security requirements
 
@@ -92,7 +109,7 @@ WireGuard first, then IKEv2 with strongSwan. OpenVPN only after its fact check.
 
 ## Validation
 
-- Molecule scenarios with two containers or VMs per protocol: assess, apply, prove, mismatch, rotate, rollback.
+- The pytest harness (user decision, 2026-12-05; no Molecule) with two systemd containers per protocol (`tools/vpn-host`): assess, apply, prove, mismatch, rotate, rollback. The containers share the kernel of the Docker machine: the WireGuard and IPsec code is that kernel's, not a distribution's.
 - Each scenario passes traffic through the tunnel before and after the change.
 - A capture of the handshake confirms that no key material is sent in clear. (The scenario asserts on the protocol's own status output; the capture is a manual cross-check before the first release.)
 
@@ -103,19 +120,19 @@ WireGuard first, then IKEv2 with strongSwan. OpenVPN only after its fact check.
 
 ## Open questions
 
-1. Does a maintained Ansible role already cover WireGuard PSK management and rotation?
-2. Is OpenVPN in version 1? It depends on the fact check for `tls-crypt`.
-3. Which secret stores come first: Ansible Vault only, or also HashiCorp Vault and cloud secret managers?
-4. Should `pqtk-probe` get a VPN mode? Probably not: a PSK is not visible from outside. Decide after the WireGuard fact check.
+1. Answered 2026-12-06 (P): the maintained WireGuard role has no pre-shared key management. See "Existing work".
+2. Answered 2026-12-06 (user): OpenVPN is in version 1, with full support for `tls-crypt-v2`, after its fact tests.
+3. Answered 2026-12-06 (user): Ansible Vault first. Other stores come later.
+4. Answered 2026-12-06: no VPN mode in `pqtk-probe`. A pre-shared key is not visible from outside (T: the handshake fails or completes; nothing names the key).
 5. Should the spec cover cloud VPN gateways (AWS, Google Cloud, Azure) through Terraform examples?
+6. With no IKE SA and no drop policy, traffic between two strongSwan hosts in transport mode goes in clear (T). Should the assess report check for a policy that drops such traffic?
+7. A WireGuard interface that systemd-networkd or NetworkManager manages has another place for the key (`PresharedKeyFile=`). Version 1 covers `wg-quick` only. Which one is next?
+8. The revert timer does not survive a restart of the host, as in spec 07.
 
 ## Facts to verify
 
-None of these is verified. Use the `verify-upstream-fact` skill and a real tunnel in containers.
+Items 1, 2, 3, and 5 (strongSwan) are done: `plans/vpn-psk.md`, section 2, has each fact with its level. Still open:
 
-1. WireGuard: the `PresharedKey` setting, its size, how the protocol mixes it into the session key, and what a peer does when only one end has it.
-2. WireGuard: how runtime state shows that a PSK is in use (`wg show`).
-3. IKEv2 PPK: the RFC number and status, the strongSwan and Libreswan versions that support it, the config syntax, and the behavior when one end lacks the PPK.
-4. OpenVPN: what `tls-crypt` and `tls-crypt-v2` protect, and whether either protects session keys against a broken key exchange.
-5. The PQ key exchange status of WireGuard, strongSwan, Libreswan, and OpenVPN.
-6. The claim that a 256-bit PSK is the right size. Find a primary source (NSA or NIST guidance), not a social media post.
+4. OpenVPN: `tls-crypt-v2` with a real tunnel. What a client with no key or another key gets, how the runtime state shows the key, and how a key is replaced.
+5. The PQ key exchange status of WireGuard (none in the protocol; P), Libreswan, and OpenVPN. strongSwan 6.0.0 has ML-KEM (P); not tested.
+6. A primary source of NSA or NIST for the 256-bit size. RFC 8784 gives "at least 256 bits of entropy" (P). The project does not fetch NSA pages.

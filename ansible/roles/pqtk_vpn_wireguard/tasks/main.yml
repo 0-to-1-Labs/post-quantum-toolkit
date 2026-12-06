@@ -1,0 +1,205 @@
+---
+# Add or replace the pre-shared key of one WireGuard tunnel on both ends (specs/12).
+# The play has the two ends as its hosts, so each task runs on both ends together.
+# The roles pqtk_vpn_facts and pqtk_vpn_key run first.
+- name: Find the peer of the tunnel on this end
+  ansible.builtin.set_fact:
+    pqtk_vpn_other: "{{ ansible_play_hosts_all | difference([inventory_hostname]) | first }}"
+    pqtk_vpn_own_key: >-
+      {{ pqtk_vpn_host.wireguard_peers | selectattr('interface', 'equalto', pqtk_vpn_interface)
+         | map(attribute='public_key') | first | default('') }}
+
+- name: Read the entry of the peer
+  ansible.builtin.set_fact:
+    pqtk_vpn_peer_key: "{{ hostvars[pqtk_vpn_other].pqtk_vpn_own_key }}"
+    pqtk_vpn_entry: >-
+      {{ pqtk_vpn_host.wireguard_peers | selectattr('interface', 'equalto', pqtk_vpn_interface)
+         | selectattr('peer', 'equalto', hostvars[pqtk_vpn_other].pqtk_vpn_own_key)
+         | first | default({}) }}
+
+- name: Stop when this is not one tunnel with two ends that wg-quick manages
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length == 2
+      - pqtk_vpn_entry | length > 0
+      - pqtk_vpn_entry.config_file
+    fail_msg: >-
+      The play needs the two ends of one tunnel as its hosts. Each end needs the interface
+      {{ pqtk_vpn_interface }} with the other end as a peer, and the file
+      /etc/wireguard/{{ pqtk_vpn_interface }}.conf of wg-quick.
+    quiet: true
+
+- name: Plan the files of this end
+  ansible.builtin.set_fact:
+    # The name of the key file has a part of the public key of the peer, not a secret.
+    pqtk_vpn_psk_file: >-
+      /etc/wireguard/pqtk-{{ pqtk_vpn_interface }}-{{ pqtk_vpn_peer_key | hash('sha256') | truncate(12, true, '') }}.psk
+    # The tunnel address of the other end: the first address of the allowed IPs.
+    pqtk_vpn_probe: >-
+      {{ pqtk_vpn_ping | default(pqtk_vpn_entry.allowed_ips[0] | regex_replace('/.*$', '')) }}
+
+# These tasks read only. The digest of a key is not the key. The digest is of the key
+# with no line end, so it equals the digest that the controller makes.
+- name: Read the digest of the key file of this end
+  ansible.builtin.shell: "tr -d '\\n' < '{{ pqtk_vpn_psk_file }}' 2>/dev/null | sha256sum | cut -d' ' -f1"
+  become: true
+  register: pqtk_vpn_digest
+  changed_when: false
+  check_mode: false
+
+- name: Read the conf file for a key line that the role did not write
+  ansible.builtin.command: grep -ci '^[[:space:]]*PresharedKey' /etc/wireguard/{{ pqtk_vpn_interface }}.conf
+  become: true
+  register: pqtk_vpn_inline
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Stop when the conf file holds a pre-shared key line
+  ansible.builtin.fail:
+    msg: >-
+      /etc/wireguard/{{ pqtk_vpn_interface }}.conf has a PresharedKey line. This role keeps
+      the key in its own file, with mode 0600. Remove the line from both ends first, or
+      manage the key by your own means.
+  when: pqtk_vpn_inline.stdout | int > 0
+
+- name: Decide whether the tunnel needs a change
+  ansible.builtin.set_fact:
+    pqtk_vpn_change: >-
+      {{ pqtk_vpn_digest.stdout | trim != pqtk_vpn_key | hash('sha256')
+         or not pqtk_vpn_entry.psk }}
+  no_log: true
+
+- name: Show the planned change (check mode makes none)
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'The role sets a ' ~ ('new ' if pqtk_vpn_key_is_new else '') ~ 'pre-shared key for the peer '
+         ~ pqtk_vpn_peer_key[:8] ~ ' of ' ~ pqtk_vpn_interface ~ ', in the file ' ~ pqtk_vpn_psk_file ~ '.'
+         if pqtk_vpn_change else 'This end has the pre-shared key of the Vault file already.' }}
+  changed_when: pqtk_vpn_change and ansible_check_mode
+
+- name: Stop when the tunnel passes no traffic before the change
+  ansible.builtin.command: ping -c 1 -W 3 {{ pqtk_vpn_probe }}
+  changed_when: false
+  check_mode: false
+  register: pqtk_vpn_before
+  failed_when: pqtk_vpn_before.rc != 0
+  retries: 3
+  delay: 2
+  until: pqtk_vpn_before.rc == 0
+  when: pqtk_vpn_change
+
+- name: Change the key on both ends, prove it, or go back
+  when: pqtk_vpn_change and not ansible_check_mode
+  become: true
+  block:
+    - name: Save the state from before the run
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        state='{{ pqtk_vpn_state_dir }}/{{ pqtk_vpn_interface }}'
+        rm -rf "$state"
+        mkdir -p "$state"
+        cp -p '/etc/wireguard/{{ pqtk_vpn_interface }}.conf' "$state/conf.before"
+        if [ -f '{{ pqtk_vpn_psk_file }}' ]; then cp -p '{{ pqtk_vpn_psk_file }}' "$state/psk.before"; fi
+      changed_when: true
+
+    - name: Write the revert script
+      ansible.builtin.template:
+        src: revert.sh.j2
+        dest: "{{ pqtk_vpn_state_dir }}/revert-{{ pqtk_vpn_interface }}.sh"
+        owner: root
+        group: root
+        mode: "0700"
+
+    # The timer starts before the change. It runs on each end, also when the controller
+    # cannot reach that end any more.
+    - name: Schedule the automatic revert
+      ansible.builtin.shell: |
+        set -eu
+        unit='pqtk-vpn-revert-{{ pqtk_vpn_interface }}'
+        systemctl stop "$unit.timer" 2>/dev/null || true
+        systemctl reset-failed "$unit.service" 2>/dev/null || true
+        systemd-run --quiet --unit "$unit" \
+          --on-active='{{ pqtk_vpn_confirm_seconds | int + 30 }}' --timer-property=AccuracySec=1s \
+          /bin/sh '{{ pqtk_vpn_state_dir }}/revert-{{ pqtk_vpn_interface }}.sh' timer
+      changed_when: true
+
+    - name: Write the key file
+      ansible.builtin.copy:
+        content: "{{ pqtk_vpn_key }}\n"
+        dest: "{{ pqtk_vpn_psk_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    # wg-quick reads the key from the file when it starts the interface. The conf file
+    # itself holds no key.
+    - name: Make wg-quick load the key file
+      ansible.builtin.lineinfile:
+        path: /etc/wireguard/{{ pqtk_vpn_interface }}.conf
+        regexp: "^PostUp = wg set %i peer {{ pqtk_vpn_peer_key | regex_escape }} preshared-key "
+        line: "PostUp = wg set %i peer {{ pqtk_vpn_peer_key }} preshared-key {{ pqtk_vpn_psk_file }}"
+        insertafter: '^\[Interface\]'
+
+    # Both ends take the key in the same task. The session from before stays up; the
+    # next handshake needs the key on both ends.
+    - name: Set the key of the running interface
+      ansible.builtin.shell: |
+        set -eu
+        wg set '{{ pqtk_vpn_interface }}' peer '{{ pqtk_vpn_peer_key }}' preshared-key '{{ pqtk_vpn_psk_file }}'
+        date +%s
+      register: pqtk_vpn_set
+      changed_when: true
+
+    # The proof (VPN-R5): this end has a key, and a handshake completed after the change.
+    # A peer with another key, or with none, cannot complete it. The ping keeps traffic
+    # on the tunnel, and WireGuard makes a new handshake when the session is two minutes old.
+    - name: Wait for a handshake with the new key
+      ansible.builtin.shell: |
+        if ping -c 1 -W 2 '{{ pqtk_vpn_probe }}' >/dev/null 2>&1; then echo ping-ok; else echo ping-failed; fi
+        wg show '{{ pqtk_vpn_interface }}' latest-handshakes | awk -v peer='{{ pqtk_vpn_peer_key }}' '$1 == peer { print $2 }'
+      register: pqtk_vpn_proof
+      changed_when: false
+      until: >-
+        pqtk_vpn_proof.stdout_lines | length == 2
+        and pqtk_vpn_proof.stdout_lines[0] == 'ping-ok'
+        and pqtk_vpn_proof.stdout_lines[1] | int > pqtk_vpn_set.stdout_lines[-1] | int
+      retries: "{{ (pqtk_vpn_confirm_seconds | int / 5) | int }}"
+      delay: 5
+      tags: [pqtk_vpn_confirm]
+
+    - name: Cancel the automatic revert
+      ansible.builtin.command: systemctl stop pqtk-vpn-revert-{{ pqtk_vpn_interface }}.timer
+      changed_when: true
+      tags: [pqtk_vpn_confirm]
+
+    - name: Save the key in its Vault file on the controller
+      ansible.builtin.include_role:
+        name: pqtk_vpn_key
+        tasks_from: save
+        apply:
+          tags: [pqtk_vpn_confirm]
+      tags: [pqtk_vpn_confirm]
+
+    - name: Report the result
+      ansible.builtin.debug:
+        msg: >-
+          The peer {{ pqtk_vpn_peer_key[:8] }} of {{ pqtk_vpn_interface }} uses the pre-shared key:
+          a handshake completed {{ pqtk_vpn_proof.stdout_lines[1] | int - pqtk_vpn_set.stdout_lines[-1] | int }}
+          seconds after the change, after {{ pqtk_vpn_proof.attempts }} probe(s).
+      tags: [pqtk_vpn_confirm]
+
+  rescue:
+    - name: Restore the state from before the run on this end
+      ansible.builtin.command: /bin/sh {{ pqtk_vpn_state_dir }}/revert-{{ pqtk_vpn_interface }}.sh
+      changed_when: true
+      failed_when: false
+
+    - name: Stop with the reason
+      ansible.builtin.fail:
+        msg: >-
+          The role did not change the pre-shared key of this tunnel: the step
+          "{{ (ansible_failed_task | default({'name': 'a step on the other end'})).name }}" failed. The state from before the run is back on
+          each end that Ansible reaches; the timer of an end that it does not reach does the same.

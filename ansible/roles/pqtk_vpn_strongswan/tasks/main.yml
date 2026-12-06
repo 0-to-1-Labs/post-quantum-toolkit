@@ -1,0 +1,149 @@
+---
+# Add or replace the PPK (RFC 8784) of one strongSwan IKEv2 connection on both ends
+# (specs/12). The play has the two ends as its hosts. The roles pqtk_vpn_facts and
+# pqtk_vpn_key run first; the key of this protocol is "<PPK id> <64 hex characters>".
+- name: Read the connection on this end
+  ansible.builtin.set_fact:
+    pqtk_vpn_conn: >-
+      {{ pqtk_vpn_host.ike_connections | selectattr('connection', 'equalto', pqtk_vpn_connection)
+         | first | default({}) }}
+    pqtk_vpn_sas: >-
+      {{ pqtk_vpn_host.ike_sas | selectattr('connection', 'equalto', pqtk_vpn_connection) | list }}
+    pqtk_vpn_ppk_file: /etc/swanctl/conf.d/pqtk-ppk-{{ pqtk_vpn_connection }}.conf
+    pqtk_vpn_ppk_id: "{{ pqtk_vpn_key.split()[0] }}"
+    pqtk_vpn_ppk_secret: "{{ pqtk_vpn_key.split()[1] }}"
+  no_log: true
+
+- name: Stop when this is not one connection with two ends and an IKE SA
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length == 2
+      - pqtk_vpn_connection | length > 0
+      - pqtk_vpn_connection is match('^[A-Za-z0-9_-]+$')
+      - pqtk_vpn_conn | length > 0
+      - pqtk_vpn_conn.children | default([]) | length > 0
+      - pqtk_vpn_sas | selectattr('state', 'equalto', 'ESTABLISHED') | list | length > 0
+      - pqtk_vpn_ppk_id is match('^[A-Za-z0-9_-]+$')
+      - pqtk_vpn_ppk_secret is match('^[0-9a-f]{64}$')
+    fail_msg: >-
+      The play needs the two ends of one connection as its hosts. Each end needs the
+      connection {{ pqtk_vpn_connection }} in swanctl, with an IKE SA that is up.
+    quiet: true
+  no_log: true
+
+# The end state: the PPK of the Vault file, and required. The digest of the file shows
+# whether this end has it; a digest is not the key. Both sides leave out each space
+# and line end before they make the digest.
+- name: Read the digest of the PPK file of this end
+  ansible.builtin.shell: "tr -d ' \\t\\n' < '{{ pqtk_vpn_ppk_file }}' 2>/dev/null | sha256sum | cut -d' ' -f1"
+  become: true
+  register: pqtk_vpn_digest
+  changed_when: false
+  check_mode: false
+
+- name: Decide whether the connection needs a change
+  ansible.builtin.set_fact:
+    pqtk_vpn_change: >-
+      {{ pqtk_vpn_digest.stdout | trim
+           != lookup('ansible.builtin.template', 'ppk.conf.j2').split() | join('') | hash('sha256')
+         or pqtk_vpn_conn.ppk_id != pqtk_vpn_ppk_id
+         or not pqtk_vpn_conn.ppk_required
+         or pqtk_vpn_sas | rejectattr('ppk') | list | length > 0 }}
+  vars:
+    pqtk_vpn_ppk_required: true
+  no_log: true
+
+- name: Show the planned change (check mode makes none)
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'The role sets the PPK ' ~ pqtk_vpn_ppk_id ~ ' for the connection ' ~ pqtk_vpn_connection
+         ~ ', in the file ' ~ pqtk_vpn_ppk_file ~ ': first as optional, then as required.'
+         if pqtk_vpn_change else 'This end has the PPK of the Vault file already, and requires it.' }}
+  changed_when: pqtk_vpn_change and ansible_check_mode
+
+- name: Change the PPK on both ends, prove it, or go back
+  when: pqtk_vpn_change and not ansible_check_mode
+  become: true
+  block:
+    - name: Save the state from before the run
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        state='{{ pqtk_vpn_state_dir }}/{{ pqtk_vpn_connection }}'
+        rm -rf "$state"
+        mkdir -p "$state"
+        if [ -f '{{ pqtk_vpn_ppk_file }}' ]; then cp -p '{{ pqtk_vpn_ppk_file }}' "$state/ppk.before"; fi
+      changed_when: true
+
+    - name: Write the revert script
+      ansible.builtin.template:
+        src: revert.sh.j2
+        dest: "{{ pqtk_vpn_state_dir }}/revert-{{ pqtk_vpn_connection }}.sh"
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Schedule the automatic revert
+      ansible.builtin.shell: |
+        set -eu
+        unit='pqtk-vpn-revert-{{ pqtk_vpn_connection }}'
+        systemctl stop "$unit.timer" 2>/dev/null || true
+        systemctl reset-failed "$unit.service" 2>/dev/null || true
+        systemd-run --quiet --unit "$unit" \
+          --on-active='{{ 2 * (pqtk_vpn_confirm_seconds | int) + 30 }}' --timer-property=AccuracySec=1s \
+          /bin/sh '{{ pqtk_vpn_state_dir }}/revert-{{ pqtk_vpn_connection }}.sh' timer
+      changed_when: true
+
+    # Step 1: the PPK is on both ends, and no end requires it. So no moment exists in
+    # which one end requires a PPK that the other end does not have yet.
+    - name: Add the PPK as optional
+      ansible.builtin.include_tasks: step.yml
+      vars:
+        pqtk_vpn_step: optional
+        pqtk_vpn_ppk_required: false
+
+    # Step 2: each end requires the PPK. An optional PPK is not an end state: a peer with
+    # no PPK connects with no protection, and an attacker who can forge the authentication
+    # can remove the PPK (RFC 8784, section 6).
+    - name: Require the PPK
+      ansible.builtin.include_tasks: step.yml
+      vars:
+        pqtk_vpn_step: required
+        pqtk_vpn_ppk_required: true
+
+    - name: Cancel the automatic revert
+      ansible.builtin.command: systemctl stop pqtk-vpn-revert-{{ pqtk_vpn_connection }}.timer
+      changed_when: true
+      tags: [pqtk_vpn_confirm]
+
+    - name: Save the key in its Vault file on the controller
+      ansible.builtin.include_role:
+        name: pqtk_vpn_key
+        tasks_from: save
+        apply:
+          tags: [pqtk_vpn_confirm]
+      tags: [pqtk_vpn_confirm]
+
+    - name: Report the result
+      ansible.builtin.debug:
+        msg: >-
+          Each IKE SA of the connection {{ pqtk_vpn_connection }} on this end has ppk=yes
+          ({{ pqtk_vpn_proof.stdout_lines[0].split()[1] }} of {{ pqtk_vpn_proof.stdout_lines[0].split()[0] }}),
+          and the connection requires the PPK {{ pqtk_vpn_ppk_id }}.
+          The connection started again two times; the last time took
+          {{ hostvars[ansible_play_hosts_all[0]].pqtk_vpn_restart.stdout | default('?') | trim }} ms.
+      tags: [pqtk_vpn_confirm]
+
+  rescue:
+    - name: Restore the state from before the run on this end
+      ansible.builtin.command: /bin/sh {{ pqtk_vpn_state_dir }}/revert-{{ pqtk_vpn_connection }}.sh
+      changed_when: true
+      failed_when: false
+
+    - name: Stop with the reason
+      ansible.builtin.fail:
+        msg: >-
+          The role did not change the PPK of this connection: the step
+          "{{ (ansible_failed_task | default({'name': 'a step on the other end'})).name }}" failed.
+          The state from before the run is back on each end that Ansible reaches; the timer
+          of an end that it does not reach does the same.

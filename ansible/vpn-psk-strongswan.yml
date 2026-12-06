@@ -1,0 +1,25 @@
+---
+# Add a post-quantum pre-shared key (PPK, RFC 8784) to one strongSwan IKEv2 connection,
+# or replace it (specs/12, Parts 2 to 4). The two ends are the hosts of the play; the
+# first one makes the new IKE SA.
+#
+#   ansible-playbook -i inventory ansible/vpn-psk-strongswan.yml \
+#     -e pqtk_vpn_a=host1 -e pqtk_vpn_b=host2 -e pqtk_vpn_connection=site \
+#     -e pqtk_vpn_vault_password_file=vault-password.txt
+#   ... -e pqtk_vpn_action=rotate     # a new PPK
+#
+# The key is in an Ansible Vault file on the controller: pqtk-vpn-keys/<tunnel>.vault
+- name: Set the PPK of a strongSwan connection on both ends
+  hosts: "{{ pqtk_vpn_a }},{{ pqtk_vpn_b }}"
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    pqtk_vpn_name: "strongswan-{{ pqtk_vpn_a }}-{{ pqtk_vpn_b }}-{{ pqtk_vpn_connection }}"
+    # 32 bytes from the random source of the operating system, as hex, and an id that
+    # holds the time and no part of the key. strongSwan has no command that makes a PPK.
+    pqtk_vpn_generate: >-
+      sh -c 'printf "pqtk-%s %s\n" "$(date +%Y%m%d%H%M%S)" "$(head -c 32 /dev/urandom | od -An -v -tx1 | tr -d " \n")"'
+  roles:
+    - pqtk_vpn_facts
+    - pqtk_vpn_key
+    - pqtk_vpn_strongswan

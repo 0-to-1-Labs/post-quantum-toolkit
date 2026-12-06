@@ -1,0 +1,8 @@
+---
+# `apply`: use the key of the Vault file, or make one when no file exists.
+# `rotate`: make a new key. The Vault file keeps the earlier one as `<file>.previous`.
+pqtk_vpn_action: apply
+# The directory of the Vault files on the controller. One file per tunnel.
+pqtk_vpn_key_dir: "{{ lookup('ansible.builtin.env', 'PWD') }}/pqtk-vpn-keys"
+# A file with the Vault password. The playbook encrypts and decrypts the key with it.
+pqtk_vpn_vault_password_file: ""

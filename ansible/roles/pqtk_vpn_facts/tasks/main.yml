@@ -1,0 +1,13 @@
+---
+# Read the VPN facts of the host (specs/12, Part 1). These tasks change nothing, and
+# no key comes to the controller.
+- name: Collect the VPN facts (read only)
+  ansible.builtin.script: pqtk-vpn-facts.sh
+  become: true
+  changed_when: false
+  check_mode: false
+  register: pqtk_vpn_facts_run
+
+- name: Build the report entry of the host
+  ansible.builtin.set_fact:
+    pqtk_vpn_host: "{{ pqtk_vpn_facts_run.stdout | pqtk_vpn_facts }}"

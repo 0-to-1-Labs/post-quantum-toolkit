@@ -56,9 +56,9 @@ jobs:
           docker run --rm -i
           hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
           < tools/openssh-pq/Dockerfile
-      - name: hadolint (SSH test hosts and controller)
+      - name: hadolint (SSH and VPN test hosts and controller)
         run: |
-          for file in tools/ssh-host/Dockerfile tools/ansible-controller/Dockerfile; do
+          for file in tools/ssh-host/Dockerfile tools/ansible-controller/Dockerfile tools/vpn-host/Dockerfile; do
             echo "$file"
             docker run --rm -i \
               hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d \

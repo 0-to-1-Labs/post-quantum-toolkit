@@ -1,0 +1,43 @@
+---
+# Assess the VPN tunnels of each host (specs/12, Part 1): WireGuard and strongSwan IKEv2.
+# This playbook changes nothing on a host, and it reads no key. It writes the report on
+# the controller: JSON and a text table.
+#
+#   ansible-playbook -i inventory ansible/vpn-assess.yml
+- name: Assess the VPN tunnels of each host
+  hosts: "{{ pqtk_hosts | default('all') }}"
+  gather_facts: false
+  roles:
+    - pqtk_vpn_facts
+
+- name: Write the fleet report
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    pqtk_report_dir: "{{ lookup('ansible.builtin.env', 'PWD') }}"
+    pqtk_assessed: >-
+      {{ groups['all'] | select('in', hostvars) | map('extract', hostvars)
+         | selectattr('pqtk_vpn_host', 'defined') | map(attribute='inventory_hostname') | sort }}
+    pqtk_report:
+      schema: 1
+      hosts: "{{ dict(pqtk_assessed | zip(pqtk_assessed | map('extract', hostvars, 'pqtk_vpn_host'))) }}"
+      not_reached: "{{ groups['all'] | difference(pqtk_assessed) | sort }}"
+  tasks:
+    - name: Write the report as JSON
+      ansible.builtin.copy:
+        content: "{{ pqtk_report | to_nice_json }}\n"
+        dest: "{{ pqtk_report_dir }}/pqtk-vpn-report.json"
+        mode: "0600"
+      check_mode: false
+
+    - name: Write the report as a table
+      ansible.builtin.copy:
+        content: "{{ pqtk_report | pqtk_vpn_table }}"
+        dest: "{{ pqtk_report_dir }}/pqtk-vpn-report.txt"
+        mode: "0600"
+      check_mode: false
+
+    - name: Show the table
+      ansible.builtin.debug:
+        msg: "{{ (pqtk_report | pqtk_vpn_table).splitlines() }}"

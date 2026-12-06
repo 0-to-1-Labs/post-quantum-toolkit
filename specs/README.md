@@ -11,7 +11,7 @@ Read `00-context.md` first. Every spec depends on it.
 | 06 | [Classical-fallback monitor](06-fallback-monitor.md) | MON | Rust | 01 (log format) | 1 |
 | 07 | [SSH hardening and key rotation](07-ssh-hardening.md) | SSH | Ansible, Python | 11 | 2 (first) |
 | 05 | [Client compatibility harness](05-client-compat-harness.md) | CMP | Python | 01, 11 | 2 |
-| 12 | [VPN pre-shared keys](12-vpn-psk.md) | VPN | Python, Ansible | 02 (data model) | 2 |
+| 12 | [VPN pre-shared keys](12-vpn-psk.md) | VPN | Ansible, Python | — | 2 |
 | 03 | [Distro remediation](03-distro-remediation.md) | DST | Ansible | 02, 11 | 2 |
 | 04 | [Kubernetes delivery](04-kubernetes.md) | K8S | Helm | 01, 02 | 2 |
 | 10 | [CI gate](10-ci-gate.md) | GTE | Rust | 02 (rules), 11 | 3 |

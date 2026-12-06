@@ -1,0 +1,61 @@
+---
+# One step of the change: write the file on both ends, load it, make a new IKE SA from
+# the first end, and prove that each IKE SA of the connection has `ppk=yes`.
+- name: "Write the PPK file ({{ pqtk_vpn_step }})"
+  ansible.builtin.template:
+    src: ppk.conf.j2
+    dest: "{{ pqtk_vpn_ppk_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# `--load-all` changes no IKE SA that is up. The new settings count for the next one.
+- name: "Load the settings ({{ pqtk_vpn_step }})"
+  ansible.builtin.command: swanctl --load-all
+  changed_when: true
+  register: pqtk_vpn_load
+  failed_when: pqtk_vpn_load.rc != 0
+
+# The PPK goes into the keys only when a new IKE SA authenticates with the new settings.
+# `swanctl --rekey --reauth` does not help: its new IKE SA has the settings of the old
+# one (tested 2026-12-06). So the first end closes the IKE SA and starts each child
+# again. The tunnel is down between the two commands; the role reports that time.
+- name: "Start the connection again from the first end ({{ pqtk_vpn_step }})"
+  ansible.builtin.shell: |
+    set -u
+    before=$(date +%s%N)
+    swanctl --terminate --ike '{{ pqtk_vpn_connection }}' >/dev/null 2>&1
+    result=0
+    for child in {{ pqtk_vpn_conn.children | map('quote') | join(' ') }}; do
+      swanctl --initiate --child "$child" --ike '{{ pqtk_vpn_connection }}' --timeout 20 >/dev/null 2>&1 || result=1
+    done
+    echo $(( ($(date +%s%N) - before) / 1000000 ))
+    exit "$result"
+  register: pqtk_vpn_restart
+  changed_when: true
+  when: inventory_hostname == ansible_play_hosts_all[0]
+
+# The proof (VPN-R5): the raw list of the IKE SAs has `ppk=yes` for the connection.
+- name: "Wait for the proof on this end ({{ pqtk_vpn_step }})"
+  ansible.builtin.shell: |
+    swanctl --list-sas --raw 2>/dev/null | awk '
+      /^list-sa event/ { name = $3; sub(/^\{/, "", name)
+        if (name != "{{ pqtk_vpn_connection }}") next
+        total++
+        for (i = 4; i <= NF; i++) { if ($i == "child-sas") break; if ($i == "ppk=yes") { with++; break } } }
+      END { print total + 0, with + 0 }'
+    swanctl --list-conns 2>/dev/null | awk '
+      /^{{ pqtk_vpn_connection }}: / { mine = 1; next } /^[^ ]/ { mine = 0 }
+      mine && /^  ppk: / { print $2, $3 }'
+  register: pqtk_vpn_proof
+  changed_when: false
+  until: >-
+    pqtk_vpn_proof.stdout_lines | length == 2
+    and pqtk_vpn_proof.stdout_lines[0].split()[0] | int > 0
+    and pqtk_vpn_proof.stdout_lines[0].split()[0] == pqtk_vpn_proof.stdout_lines[0].split()[1]
+    and pqtk_vpn_proof.stdout_lines[1] ==
+        pqtk_vpn_ppk_id ~ ', ' ~ ('required' if pqtk_vpn_ppk_required else 'not')
+  retries: "{{ (pqtk_vpn_confirm_seconds | int / 3) | int }}"
+  delay: 3
+  tags: [pqtk_vpn_confirm]

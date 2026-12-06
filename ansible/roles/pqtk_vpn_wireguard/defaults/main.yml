@@ -1,0 +1,7 @@
+---
+pqtk_vpn_interface: wg0
+# The time for the proof. A session from before the change lives on for up to about
+# three minutes, so a new handshake can take that long. The revert on each host runs
+# a little later, if nothing cancels it.
+pqtk_vpn_confirm_seconds: 240
+pqtk_vpn_state_dir: /var/lib/pqtk-vpn

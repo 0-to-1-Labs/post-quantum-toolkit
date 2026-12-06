@@ -1,0 +1,24 @@
+---
+# Add a pre-shared key to one WireGuard tunnel, or replace it (specs/12, Parts 2 to 4).
+# The two ends of the tunnel are the hosts of the play.
+#
+#   ansible-playbook -i inventory ansible/vpn-psk-wireguard.yml \
+#     -e pqtk_vpn_a=host1 -e pqtk_vpn_b=host2 -e pqtk_vpn_interface=wg0 \
+#     -e pqtk_vpn_vault_password_file=vault-password.txt
+#   ... -e pqtk_vpn_action=rotate     # a new key
+#
+# The key is in an Ansible Vault file on the controller: pqtk-vpn-keys/<tunnel>.vault
+- name: Set the pre-shared key of a WireGuard tunnel on both ends
+  hosts: "{{ pqtk_vpn_a }},{{ pqtk_vpn_b }}"
+  gather_facts: false
+  # Each end must pass each step. One end with a new key and one end without it is a
+  # tunnel that fails at its next handshake.
+  any_errors_fatal: true
+  vars:
+    pqtk_vpn_interface: wg0
+    pqtk_vpn_name: "wireguard-{{ pqtk_vpn_a }}-{{ pqtk_vpn_b }}-{{ pqtk_vpn_interface }}"
+    pqtk_vpn_generate: wg genpsk
+  roles:
+    - pqtk_vpn_facts
+    - pqtk_vpn_key
+    - pqtk_vpn_wireguard

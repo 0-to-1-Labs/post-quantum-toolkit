@@ -1,0 +1,146 @@
+"""Filters for the VPN playbooks (specs/12).
+
+The facts script on the host prints lines; these filters turn them into the report.
+No key is in the facts: the script prints only whether a pre-shared key is set.
+The filters run on the controller only.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# WireGuard has one fixed set of algorithms (wireguard.com/protocol): no setting changes it.
+WIREGUARD_KEX = "Curve25519"
+WIREGUARD_CIPHER = "ChaCha20-Poly1305"
+
+
+def parse_facts(text: str) -> dict[str, Any]:
+    """Turn the output of `pqtk-vpn-facts.sh` into the report entry of one host."""
+    host: dict[str, Any] = {
+        "wireguard": None,
+        "strongswan": None,
+        "wireguard_peers": [],
+        "ike_connections": [],
+        "ike_sas": [],
+        "errors": [],
+        "findings": [],
+    }
+    complete = False
+    for raw in text.splitlines():
+        fields = raw.rstrip("\r").split("\t")
+        kind, rest = fields[0], fields[1:]
+        if kind in ("wireguard", "strongswan") and rest:
+            host[kind] = rest[0] or "unknown"
+        elif kind == "wg-peer" and len(rest) == 8:
+            host["wireguard_peers"].append({
+                "interface": rest[0],
+                "public_key": rest[1],
+                "peer": rest[2],
+                "psk": rest[3] == "yes",
+                "endpoint": rest[4],
+                "allowed_ips": rest[5].split(","),
+                "latest_handshake": int(rest[6]) if rest[6].isdigit() else 0,
+                "config_file": rest[7] == "yes",
+                "key_exchange": WIREGUARD_KEX,
+                "cipher": WIREGUARD_CIPHER,
+            })  # fmt: skip
+        elif kind == "ike-conn" and len(rest) == 4:
+            host["ike_connections"].append({
+                "connection": rest[0],
+                "ppk_id": None if rest[1] == "-" else rest[1],
+                "ppk_required": rest[2] == "yes",
+                "children": [name for name in rest[3].split(",") if name],
+            })  # fmt: skip
+        elif kind == "ike-sa" and len(rest) == 5:
+            host["ike_sas"].append({
+                "connection": rest[0],
+                "state": rest[1],
+                "ppk": rest[2] == "yes",
+                "key_exchange": rest[3],
+                "cipher": rest[4],
+            })  # fmt: skip
+        elif kind == "end":
+            complete = True
+    if not complete:
+        host["errors"].append("the facts script did not finish")
+
+    findings: list[str] = host["findings"]
+    for peer in host["wireguard_peers"]:
+        where = f"WireGuard {peer['interface']}, peer {peer['peer'][:8]}"
+        if not peer["psk"]:
+            findings.append(
+                f"{where}: no pre-shared key. A recorded session has no protection against "
+                "an attack on its classical key exchange."
+            )
+    for conn in host["ike_connections"]:
+        where = f"IKEv2 connection {conn['connection']}"
+        sas = [sa for sa in host["ike_sas"] if sa["connection"] == conn["connection"]]
+        if not conn["ppk_id"]:
+            findings.append(f"{where}: no PPK. The same is true as for a tunnel with no key.")
+        elif not conn["ppk_required"]:
+            findings.append(
+                f"{where}: the PPK is not required. A peer with no PPK connects with no "
+                "protection, and an attacker who can forge the authentication can remove the PPK."
+            )
+        for sa in sas:
+            if conn["ppk_id"] and not sa["ppk"]:
+                findings.append(f"{where}: an IKE SA is up with no PPK (ppk=yes is absent).")
+    return host
+
+
+def _protected(text: bool) -> str:
+    return "yes" if text else "NO"
+
+
+def report_table(report: dict[str, Any]) -> str:
+    """The fleet report as plain text: one row per tunnel end, then the findings."""
+    header = ("host", "protocol", "tunnel", "key set", "in use (proof)", "key exchange", "cipher")
+    rows = [header]
+    for name, host in sorted(report["hosts"].items()):
+        for peer in host["wireguard_peers"]:
+            # WireGuard has no field for "this session used the key". A handshake that
+            # completed with a key set on this end is the proof: a peer with another key,
+            # or with none, cannot complete it.
+            proof = "no key"
+            if peer["psk"]:
+                proof = "yes (handshake)" if peer["latest_handshake"] else "not known: no handshake"
+            rows.append((
+                name, f"WireGuard {host['wireguard']}", f"{peer['interface']} {peer['peer'][:8]}",
+                _protected(peer["psk"]), proof, peer["key_exchange"], peer["cipher"],
+            ))  # fmt: skip
+        for conn in host["ike_connections"]:
+            sas = [sa for sa in host["ike_sas"] if sa["connection"] == conn["connection"]]
+            if not conn["ppk_id"]:
+                proof = "no key"
+            elif not sas:
+                proof = "not known: no IKE SA"
+            elif all(sa["ppk"] for sa in sas):
+                proof = "yes (ppk=yes)"
+            else:
+                proof = "NO"
+            key = "NO" if not conn["ppk_id"] else "required" if conn["ppk_required"] else "optional"
+            rows.append((
+                name, f"strongSwan {host['strongswan']}", conn["connection"], key, proof,
+                sas[0]["key_exchange"] if sas else "-", sas[0]["cipher"] if sas else "-",
+            ))  # fmt: skip
+    widths = [max(len(row[index]) for row in rows) for index in range(len(header))]
+    lines = ["  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
+             for row in rows]  # fmt: skip
+    lines.insert(1, "  ".join("-" * width for width in widths))
+    lines.append("")
+    for name, host in sorted(report["hosts"].items()):
+        for finding in [*host["findings"], *(f"error: {text}" for text in host["errors"])]:
+            lines.append(f"{name}: {finding}")
+    lines += [
+        "",
+        "A pre-shared key protects the secrecy of a recorded session. It does not protect the",
+        "authentication of a peer, and it gives no protection after the key itself leaks.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+class FilterModule:
+    """The Ansible entry point."""
+
+    def filters(self) -> dict[str, Any]:
+        return {"pqtk_vpn_facts": parse_facts, "pqtk_vpn_table": report_table}

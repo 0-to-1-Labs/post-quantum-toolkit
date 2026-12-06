@@ -1,0 +1,31 @@
+---
+# Write the key into its Vault file on the controller, after both ends use it.
+# The file is encrypted before it reaches the disk.
+- name: Make the directory of the Vault files
+  ansible.builtin.file:
+    path: "{{ pqtk_vpn_key_dir }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  run_once: true
+
+- name: Keep the earlier Vault file
+  ansible.builtin.copy:
+    src: "{{ pqtk_vpn_key_file }}"
+    dest: "{{ pqtk_vpn_key_file }}.previous"
+    mode: "0600"
+    decrypt: false
+  delegate_to: localhost
+  run_once: true
+  when: pqtk_vpn_key_stat.stat.exists
+
+- name: Write the Vault file of the tunnel
+  ansible.builtin.copy:
+    content: "{{ pqtk_vpn_key | ansible.builtin.vault(pqtk_vpn_vault_secret) }}\n"
+    dest: "{{ pqtk_vpn_key_file }}"
+    mode: "0600"
+    # The content is the encrypted text. Without this line, the module decrypts it again.
+    decrypt: false
+  delegate_to: localhost
+  run_once: true
+  no_log: true

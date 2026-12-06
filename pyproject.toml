@@ -11,6 +11,7 @@ dev = ["pytest>=8", "pytest-socket>=0.7", "ruff>=0.8", "mypy>=1.13", "types-json
 
 [project.scripts]
 pqtk-config = "pqtk_config.cli:main"
+pqtk-compat = "pqtk_harness.compat_run:main"
 
 [build-system]
 requires = ["hatchling"]

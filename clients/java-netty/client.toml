@@ -1,0 +1,13 @@
+name = "Java Netty (netty-tcnative, BoringSSL)"
+base = "TEMURIN_IMAGE"
+family = "Java"
+
+# Netty with `SslProvider.OPENSSL`: the TLS library is the BoringSSL of netty-tcnative.
+# Netty with `SslProvider.JDK` uses the provider of the JDK; the client `java` shows that one.
+
+[[versions]]
+label = "21"
+base = "TEMURIN_21_IMAGE"
+[[versions]]
+label = "25"
+base = "TEMURIN_IMAGE"

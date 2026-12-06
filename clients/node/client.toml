@@ -1,5 +1,6 @@
 name = "Node.js https"
 base = "NODE_IMAGE"
+family = "Node.js"
 
 [expect]
 classical = "pass"
@@ -10,3 +11,20 @@ slhdsa-root = "pass"
 # ML-DSA-87 root). The client trusts both roots. Tested 2026-12-05.
 [expect_reference_ca]
 cross-signed = "pass"
+
+# The pinned versions of the compatibility matrix (specs/05, CMP-R2).
+[[versions]]
+label = "18"
+base = "NODE_18_IMAGE"
+[[versions]]
+label = "20"
+base = "NODE_20_IMAGE"
+[[versions]]
+label = "22"
+base = "NODE_22_IMAGE"
+[[versions]]
+label = "24"
+base = "NODE_IMAGE"
+
+[pq]
+setting = "The option `ecdhCurve: \"X25519MLKEM768:SecP384r1MLKEM1024\"`. It needs OpenSSL 3.5 in Node.js."

@@ -1,0 +1,6 @@
+name = "Chromium (Playwright)"
+base = "PLAYWRIGHT_IMAGE"
+family = "Browsers"
+
+# Chromium, not Chrome or Edge: the branded builds have no Linux arm64 package.
+# They share the network code of Chromium.

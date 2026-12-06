@@ -1,0 +1,12 @@
+name = "Python requests"
+base = "PYTHON_IMAGE"
+family = "Python"
+
+# The library uses the `ssl` module of Python, so its groups are those of the OpenSSL
+# of the base image. See the client `python` for the same Python on an older base.
+[[versions]]
+label = "3.14"
+base = "PYTHON_IMAGE"
+[[versions]]
+label = "3.12 on Debian 12"
+base = "PYTHON_312_DEBIAN_12_IMAGE"

@@ -1,0 +1,10 @@
+name = "GNU Wget"
+base = "CLIENT_DEBIAN_13_IMAGE"
+family = "CLI"
+
+[[versions]]
+label = "Debian 12"
+base = "CLIENT_DEBIAN_12_IMAGE"
+[[versions]]
+label = "Debian 13"
+base = "CLIENT_DEBIAN_13_IMAGE"

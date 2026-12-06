@@ -1,0 +1,6 @@
+name = "Rust reqwest (rustls)"
+base = "RUST_IMAGE"
+family = "Rust"
+
+# reqwest 0.12 with `rustls-tls` uses the ring provider of rustls, and ring has no ML-KEM.
+# The client `rust-reqwest-013-rustls` is reqwest 0.13, which has aws-lc-rs by default.

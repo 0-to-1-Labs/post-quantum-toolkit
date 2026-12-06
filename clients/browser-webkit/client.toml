@@ -1,0 +1,6 @@
+name = "WebKit on Linux (Playwright)"
+base = "PLAYWRIGHT_IMAGE"
+family = "Browsers"
+
+# This is not Safari. WebKit on Linux uses the TLS library of the Linux build, and
+# Safari uses the one of macOS or iOS. A Safari result needs an Apple device.

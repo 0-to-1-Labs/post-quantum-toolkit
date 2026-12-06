@@ -1,5 +1,6 @@
 name = "Java HttpClient (Bouncy Castle JSSE, signature schemes set)"
 base = "TEMURIN_IMAGE"
+family = "Java"
 
 # Tested 2026-12-05 with Bouncy Castle 1.87 and the system property
 # jdk.tls.client.SignatureSchemes with the ML-DSA schemes. The same property has no

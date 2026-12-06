@@ -1,0 +1,12 @@
+name = ".NET HttpClient"
+base = "DOTNET_10_IMAGE"
+family = ".NET"
+
+# .NET 6 is not here: it is out of support since 2024-11, and it uses the same OpenSSL
+# of the base image as .NET 8.
+[[versions]]
+label = "8"
+base = "DOTNET_8_IMAGE"
+[[versions]]
+label = "10"
+base = "DOTNET_10_IMAGE"

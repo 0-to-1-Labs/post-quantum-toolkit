@@ -1,0 +1,3 @@
+name = "Rust reqwest 0.13 (rustls)"
+base = "RUST_IMAGE"
+family = "Rust"

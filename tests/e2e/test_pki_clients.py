@@ -29,7 +29,13 @@ from pqtk_harness.versions import REPO_ROOT, pinned
 
 PORT = 8443
 CLIENTS_DIR = REPO_ROOT / "clients"
-CLIENTS = sorted(path.parent.name for path in CLIENTS_DIR.glob("*/client.toml"))
+# The clients of the certificate tests: each one with an `[expect]` table. The other
+# directories are clients of the key exchange matrix only (tests/e2e/test_compat_matrix.py).
+CLIENTS = sorted(
+    path.parent.name
+    for path in CLIENTS_DIR.glob("*/client.toml")
+    if "expect" in tomllib.loads(path.read_text())
+)
 CELLS = [(client, chain) for client in CLIENTS for chain in PKI_CHAINS]
 LINE = re.compile(r"^client: (?P<client>.+?); tls: (?P<tls>.+)$", re.MULTILINE)
 ERROR = re.compile(r"^(?:error: |curl: \(\d+\) )(?P<text>.+)$", re.MULTILINE)

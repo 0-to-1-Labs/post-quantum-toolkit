@@ -1,5 +1,6 @@
 name = "Go net/http"
 base = "GOLANG_IMAGE"
+family = "Go"
 
 # Tested 2026-12-05 with Go 1.27.4 and default settings, against pqtk-nginx (OpenSSL 3.5.9).
 # mldsa: fail. Go 1.27.4 leaves ML-DSA out of signature_algorithms_cert on purpose
@@ -15,3 +16,23 @@ slhdsa-root = "fail"
 # ML-DSA-87 root). The client trusts both roots. Tested 2026-12-05.
 [expect_reference_ca]
 cross-signed = "fail"
+
+# The pinned versions of the compatibility matrix (specs/05, CMP-R2).
+[[versions]]
+label = "1.22"
+base = "GOLANG_122_IMAGE"
+[[versions]]
+label = "1.23"
+base = "GOLANG_123_IMAGE"
+[[versions]]
+label = "1.24"
+base = "GOLANG_124_IMAGE"
+[[versions]]
+label = "1.25"
+base = "GOLANG_125_IMAGE"
+[[versions]]
+label = "1.26"
+base = "GOLANG_126_IMAGE"
+[[versions]]
+label = "1.27"
+base = "GOLANG_IMAGE"

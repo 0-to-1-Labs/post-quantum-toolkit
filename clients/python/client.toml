@@ -1,5 +1,6 @@
 name = "Python ssl"
 base = "PYTHON_IMAGE"
+family = "Python"
 
 [expect]
 classical = "pass"
@@ -10,3 +11,34 @@ slhdsa-root = "pass"
 # ML-DSA-87 root). The client trusts both roots. Tested 2026-12-05.
 [expect_reference_ca]
 cross-signed = "pass"
+
+# The pinned versions of the compatibility matrix (specs/05, CMP-R2).
+[[versions]]
+label = "3.9"
+base = "PYTHON_39_IMAGE"
+[[versions]]
+label = "3.10"
+base = "PYTHON_310_IMAGE"
+[[versions]]
+label = "3.11"
+base = "PYTHON_311_IMAGE"
+[[versions]]
+label = "3.12"
+base = "PYTHON_312_IMAGE"
+[[versions]]
+label = "3.12 on Debian 12"
+base = "PYTHON_312_DEBIAN_12_IMAGE"
+[[versions]]
+label = "3.13 on Debian 12"
+base = "PYTHON_313_DEBIAN_12_IMAGE"
+[[versions]]
+label = "3.13"
+base = "PYTHON_313_IMAGE"
+[[versions]]
+label = "3.14"
+base = "PYTHON_IMAGE"
+
+
+# Python has no setting for the group list: `set_ecdh_curve("X25519MLKEM768")` gives
+# "unknown elliptic curve name" on Python 3.9 to 3.14 (tested 2026-12-06). The groups
+# are the defaults of the OpenSSL that the base image has.

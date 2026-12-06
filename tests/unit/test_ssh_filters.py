@@ -271,7 +271,7 @@ def test_the_generator_refuses_a_client_with_no_hybrid_algorithm() -> None:
 def test_the_command_asks_the_ssh_binary_and_prints_the_fragment(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """GEN-R21, SSH-R27: stdout is the fragment alone; a host with no ssh gets the refusal exit code."""
+    """GEN-R21, SSH-R27: stdout is the fragment alone; a host with no ssh is refused."""
     from pqtk_config import cli, ssh_client
 
     answers = {

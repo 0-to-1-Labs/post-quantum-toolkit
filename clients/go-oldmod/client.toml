@@ -1,0 +1,15 @@
+name = "Go net/http, old go.mod"
+base = "GOLANG_IMAGE"
+family = "Go"
+
+# The same program as `clients/go`, but go.mod says `go 1.22`. The `go` line sets the
+# defaults of crypto/tls: the hybrid group is on only with `go 1.24` or later.
+[[versions]]
+label = "1.24"
+base = "GOLANG_124_IMAGE"
+[[versions]]
+label = "1.27"
+base = "GOLANG_IMAGE"
+
+[pq]
+setting = "Set `go 1.24` or later in go.mod. Or set `CurvePreferences` with `tls.X25519MLKEM768` first (tested), or `GODEBUG=tlsmlkem=1` (not tested)."

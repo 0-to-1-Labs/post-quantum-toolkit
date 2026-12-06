@@ -1,5 +1,6 @@
 name = "Java HttpClient (Bouncy Castle JSSE)"
 base = "TEMURIN_IMAGE"
+family = "Java"
 
 # Tested 2026-12-05 with Bouncy Castle 1.87 and default settings. The client offers no
 # ML-DSA signature algorithm, so the server refuses each PQ chain. Not tested: a client
@@ -13,3 +14,17 @@ slhdsa-root = "fail"
 # ML-DSA-87 root). The client trusts both roots. Tested 2026-12-05.
 [expect_reference_ca]
 cross-signed = "fail"
+
+# The pinned versions of the compatibility matrix (specs/05, CMP-R2).
+[[versions]]
+label = "11"
+base = "TEMURIN_11_IMAGE"
+[[versions]]
+label = "17"
+base = "TEMURIN_17_IMAGE"
+[[versions]]
+label = "21"
+base = "TEMURIN_21_IMAGE"
+[[versions]]
+label = "25"
+base = "TEMURIN_IMAGE"

@@ -1,0 +1,3935 @@
+# Client compatibility (specs/05-client-compat-harness.md; CMP-R10). schema = 1
+# A test writes this file: PQTK_WRITE_COMPAT_MATRIX=1 uv run pytest tests/e2e/test_compat_matrix.py
+# One row is one real HTTPS request of one client version against pqtk-nginx under one
+# profile. Do not edit a row by hand. `server` of a row names the server stage.
+# group, tls_version: from the access log of the server. Empty when the handshake failed.
+# pq = true: the request had the PQ setting of the client turned on (`PQTK_PQ=on`).
+# error: the text of the client, when the request failed.
+schema = 1
+
+[[row]]
+client = "browser-chromium"
+label = ""
+profile = "cnsa"
+pq = false
+name = "Chromium (Playwright)"
+family = "Browsers"
+version = "Playwright chromium 159.0.8154.6"
+tls_lib = "the library of the browser"
+result = "fail"
+group = ""
+tls_version = ""
+error = "Page.goto: net::ERR_SSL_VERSION_OR_CIPHER_MISMATCH at https://HOST:8443/m-browser-chromium-7868c1aa6b"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "browser-chromium"
+label = ""
+profile = "compat"
+pq = false
+name = "Chromium (Playwright)"
+family = "Browsers"
+version = "Playwright chromium 159.0.8154.6"
+tls_lib = "the library of the browser"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "browser-chromium"
+label = ""
+profile = "pq-required"
+pq = false
+name = "Chromium (Playwright)"
+family = "Browsers"
+version = "Playwright chromium 159.0.8154.6"
+tls_lib = "the library of the browser"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "browser-firefox"
+label = ""
+profile = "cnsa"
+pq = false
+name = "Firefox (Playwright)"
+family = "Browsers"
+version = "Playwright firefox 159.0"
+tls_lib = "the library of the browser"
+result = "fail"
+group = ""
+tls_version = ""
+error = "Page.goto: SSL_ERROR_UNKNOWN"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "browser-firefox"
+label = ""
+profile = "compat"
+pq = false
+name = "Firefox (Playwright)"
+family = "Browsers"
+version = "Playwright firefox 159.0"
+tls_lib = "the library of the browser"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "browser-firefox"
+label = ""
+profile = "pq-required"
+pq = false
+name = "Firefox (Playwright)"
+family = "Browsers"
+version = "Playwright firefox 159.0"
+tls_lib = "the library of the browser"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "browser-webkit"
+label = ""
+profile = "cnsa"
+pq = false
+name = "WebKit on Linux (Playwright)"
+family = "Browsers"
+version = "Playwright webkit 27.2"
+tls_lib = "the library of the browser"
+result = "fail"
+group = ""
+tls_version = ""
+error = "Page.goto: Peer sent fatal TLS alert: Handshake failed"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "browser-webkit"
+label = ""
+profile = "compat"
+pq = false
+name = "WebKit on Linux (Playwright)"
+family = "Browsers"
+version = "Playwright webkit 27.2"
+tls_lib = "the library of the browser"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "browser-webkit"
+label = ""
+profile = "pq-required"
+pq = false
+name = "WebKit on Linux (Playwright)"
+family = "Browsers"
+version = "Playwright webkit 27.2"
+tls_lib = "the library of the browser"
+result = "fail"
+group = ""
+tls_version = ""
+error = "Page.goto: Peer sent fatal TLS alert: Handshake failed"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 12"
+profile = "cnsa"
+pq = false
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.88.1"
+tls_lib = "OpenSSL/3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "OpenSSL/3.0.22: error:0A000410:SSL routines::sslv3 alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 12"
+profile = "cnsa"
+pq = true
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.88.1"
+tls_lib = "OpenSSL/3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "failed setting curves list: 'X25519MLKEM768:SecP384r1MLKEM1024'"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 12"
+profile = "compat"
+pq = false
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.88.1"
+tls_lib = "OpenSSL/3.0.22"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 12"
+profile = "compat"
+pq = true
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.88.1"
+tls_lib = "OpenSSL/3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "failed setting curves list: 'X25519MLKEM768:SecP384r1MLKEM1024'"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 12"
+profile = "pq-required"
+pq = false
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.88.1"
+tls_lib = "OpenSSL/3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "OpenSSL/3.0.22: error:0A000410:SSL routines::sslv3 alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 12"
+profile = "pq-required"
+pq = true
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.88.1"
+tls_lib = "OpenSSL/3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "failed setting curves list: 'X25519MLKEM768:SecP384r1MLKEM1024'"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 13"
+profile = "cnsa"
+pq = false
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+result = "fail"
+group = ""
+tls_version = ""
+error = "TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 13"
+profile = "cnsa"
+pq = true
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 13"
+profile = "compat"
+pq = false
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 13"
+profile = "compat"
+pq = true
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 13"
+profile = "pq-required"
+pq = false
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Debian 13"
+profile = "pq-required"
+pq = true
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Ubuntu 22.04"
+profile = "cnsa"
+pq = false
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.81.0"
+tls_lib = "OpenSSL/3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A000410:SSL routines::sslv3 alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Ubuntu 22.04"
+profile = "cnsa"
+pq = true
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.81.0"
+tls_lib = "OpenSSL/3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "failed setting curves list: 'X25519MLKEM768:SecP384r1MLKEM1024'"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Ubuntu 22.04"
+profile = "compat"
+pq = false
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.81.0"
+tls_lib = "OpenSSL/3.0.2"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Ubuntu 22.04"
+profile = "compat"
+pq = true
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.81.0"
+tls_lib = "OpenSSL/3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "failed setting curves list: 'X25519MLKEM768:SecP384r1MLKEM1024'"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Ubuntu 22.04"
+profile = "pq-required"
+pq = false
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.81.0"
+tls_lib = "OpenSSL/3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A000410:SSL routines::sslv3 alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "curl-openssl"
+label = "Ubuntu 22.04"
+profile = "pq-required"
+pq = true
+name = "curl (OpenSSL)"
+family = "CLI"
+version = "curl 7.81.0"
+tls_lib = "OpenSSL/3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "failed setting curves list: 'X25519MLKEM768:SecP384r1MLKEM1024'"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "dotnet"
+label = "10"
+profile = "cnsa"
+pq = false
+name = ".NET HttpClient"
+family = ".NET"
+version = ".NET HttpClient 10.0.15"
+tls_lib = "OpenSSL 3.0.13 30 Jan 2024"
+result = "fail"
+group = ""
+tls_version = ""
+error = "HttpRequestException: error:0A000410:SSL routines::sslv3 alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "dotnet"
+label = "10"
+profile = "compat"
+pq = false
+name = ".NET HttpClient"
+family = ".NET"
+version = ".NET HttpClient 10.0.15"
+tls_lib = "OpenSSL 3.0.13 30 Jan 2024"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "dotnet"
+label = "10"
+profile = "pq-required"
+pq = false
+name = ".NET HttpClient"
+family = ".NET"
+version = ".NET HttpClient 10.0.15"
+tls_lib = "OpenSSL 3.0.13 30 Jan 2024"
+result = "fail"
+group = ""
+tls_version = ""
+error = "HttpRequestException: error:0A000410:SSL routines::sslv3 alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "dotnet"
+label = "8"
+profile = "cnsa"
+pq = false
+name = ".NET HttpClient"
+family = ".NET"
+version = ".NET HttpClient 8.0.34"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "HttpRequestException: error:0A000410:SSL routines::sslv3 alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "dotnet"
+label = "8"
+profile = "compat"
+pq = false
+name = ".NET HttpClient"
+family = ".NET"
+version = ".NET HttpClient 8.0.34"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "dotnet"
+label = "8"
+profile = "pq-required"
+pq = false
+name = ".NET HttpClient"
+family = ".NET"
+version = ".NET HttpClient 8.0.34"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "HttpRequestException: error:0A000410:SSL routines::sslv3 alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.22"
+profile = "cnsa"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.22.12"
+tls_lib = "crypto/tls go1.22.12"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.22"
+profile = "compat"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.22.12"
+tls_lib = "crypto/tls go1.22.12"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.22"
+profile = "pq-required"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.22.12"
+tls_lib = "crypto/tls go1.22.12"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.23"
+profile = "cnsa"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.23.12"
+tls_lib = "crypto/tls go1.23.12"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.23"
+profile = "compat"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.23.12"
+tls_lib = "crypto/tls go1.23.12"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.23"
+profile = "pq-required"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.23.12"
+tls_lib = "crypto/tls go1.23.12"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.24"
+profile = "cnsa"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.24.13"
+tls_lib = "crypto/tls go1.24.13"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.24"
+profile = "compat"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.24.13"
+tls_lib = "crypto/tls go1.24.13"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.24"
+profile = "pq-required"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.24.13"
+tls_lib = "crypto/tls go1.24.13"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.25"
+profile = "cnsa"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.25.14"
+tls_lib = "crypto/tls go1.25.14"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.25"
+profile = "compat"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.25.14"
+tls_lib = "crypto/tls go1.25.14"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.25"
+profile = "pq-required"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.25.14"
+tls_lib = "crypto/tls go1.25.14"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.26"
+profile = "cnsa"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.26.11"
+tls_lib = "crypto/tls go1.26.11"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.26"
+profile = "compat"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.26.11"
+tls_lib = "crypto/tls go1.26.11"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.26"
+profile = "pq-required"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.26.11"
+tls_lib = "crypto/tls go1.26.11"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.27"
+profile = "cnsa"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.27.4"
+tls_lib = "crypto/tls go1.27.4"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.27"
+profile = "compat"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.27.4"
+tls_lib = "crypto/tls go1.27.4"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go"
+label = "1.27"
+profile = "pq-required"
+pq = false
+name = "Go net/http"
+family = "Go"
+version = "Go net/http go1.27.4"
+tls_lib = "crypto/tls go1.27.4"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.24"
+profile = "cnsa"
+pq = false
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.24.13, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.24.13"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.24"
+profile = "cnsa"
+pq = true
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.24.13, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.24.13"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.24"
+profile = "compat"
+pq = false
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.24.13, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.24.13"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.24"
+profile = "compat"
+pq = true
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.24.13, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.24.13"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.24"
+profile = "pq-required"
+pq = false
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.24.13, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.24.13"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.24"
+profile = "pq-required"
+pq = true
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.24.13, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.24.13"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.27"
+profile = "cnsa"
+pq = false
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.27.4, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.27.4"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.27"
+profile = "cnsa"
+pq = true
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.27.4, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.27.4"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.27"
+profile = "compat"
+pq = false
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.27.4, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.27.4"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.27"
+profile = "compat"
+pq = true
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.27.4, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.27.4"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.27"
+profile = "pq-required"
+pq = false
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.27.4, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.27.4"
+result = "fail"
+group = ""
+tls_version = ""
+error = "remote error: tls: handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "go-oldmod"
+label = "1.27"
+profile = "pq-required"
+pq = true
+name = "Go net/http, old go.mod"
+family = "Go"
+version = "Go net/http go1.27.4, go.mod says go 1.22"
+tls_lib = "crypto/tls go1.27.4"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "11"
+profile = "cnsa"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 11.0.33.1+1"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "java.io.IOException: Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "11"
+profile = "cnsa"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 11.0.33.1+1"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "java.io.IOException"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "11"
+profile = "compat"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 11.0.33.1+1"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "11"
+profile = "compat"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 11.0.33.1+1"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "java.io.IOException"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "11"
+profile = "pq-required"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 11.0.33.1+1"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "java.io.IOException: Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "11"
+profile = "pq-required"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 11.0.33.1+1"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "java.io.IOException"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "17"
+profile = "cnsa"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 17.0.21.1+2"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "17"
+profile = "cnsa"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 17.0.21.1+2"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: Remote host closed the channel"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "17"
+profile = "compat"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 17.0.21.1+2"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "17"
+profile = "compat"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 17.0.21.1+2"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: Remote host closed the channel"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "17"
+profile = "pq-required"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 17.0.21.1+2"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "17"
+profile = "pq-required"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 17.0.21.1+2"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: Remote host closed the channel"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "21"
+profile = "cnsa"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "21"
+profile = "cnsa"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "java.lang.ExceptionInInitializerError"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "21"
+profile = "compat"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "21"
+profile = "compat"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "java.lang.ExceptionInInitializerError"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "21"
+profile = "pq-required"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "21"
+profile = "pq-required"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "java.lang.ExceptionInInitializerError"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "25"
+profile = "cnsa"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "25"
+profile = "cnsa"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "25"
+profile = "compat"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "25"
+profile = "compat"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "25"
+profile = "pq-required"
+pq = false
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java"
+label = "25"
+profile = "pq-required"
+pq = true
+name = "Java HttpClient (JDK provider)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "11"
+profile = "cnsa"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 11.0.33.1+1"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "11"
+profile = "compat"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 11.0.33.1+1"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "11"
+profile = "pq-required"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 11.0.33.1+1"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "17"
+profile = "cnsa"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 17.0.21.1+2"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "17"
+profile = "compat"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 17.0.21.1+2"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "17"
+profile = "pq-required"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 17.0.21.1+2"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "21"
+profile = "cnsa"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "21"
+profile = "compat"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "21"
+profile = "pq-required"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "25"
+profile = "cnsa"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "25"
+profile = "compat"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc"
+label = "25"
+profile = "pq-required"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc-schemes"
+label = ""
+profile = "cnsa"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE, signature schemes set)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87, signature schemes set"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc-schemes"
+label = ""
+profile = "compat"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE, signature schemes set)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87, signature schemes set"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-bc-schemes"
+label = ""
+profile = "pq-required"
+pq = false
+name = "Java HttpClient (Bouncy Castle JSSE, signature schemes set)"
+family = "Java"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87, signature schemes set"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-netty"
+label = "21"
+profile = "cnsa"
+pq = false
+name = "Java Netty (netty-tcnative, BoringSSL)"
+family = "Java"
+version = "Java Netty 4.2.21.Final on JDK 21.0.13.1+2-LTS"
+tls_lib = "BoringSSL"
+result = "fail"
+group = ""
+tls_version = ""
+error = "io.netty.handler.ssl.ReferenceCountedOpenSslEngine$OpenSslHandshakeException: error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-netty"
+label = "21"
+profile = "compat"
+pq = false
+name = "Java Netty (netty-tcnative, BoringSSL)"
+family = "Java"
+version = "Java Netty 4.2.21.Final on JDK 21.0.13.1+2-LTS"
+tls_lib = "BoringSSL"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-netty"
+label = "21"
+profile = "pq-required"
+pq = false
+name = "Java Netty (netty-tcnative, BoringSSL)"
+family = "Java"
+version = "Java Netty 4.2.21.Final on JDK 21.0.13.1+2-LTS"
+tls_lib = "BoringSSL"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-netty"
+label = "25"
+profile = "cnsa"
+pq = false
+name = "Java Netty (netty-tcnative, BoringSSL)"
+family = "Java"
+version = "Java Netty 4.2.21.Final on JDK 25.0.5.1+2-LTS"
+tls_lib = "BoringSSL"
+result = "fail"
+group = ""
+tls_version = ""
+error = "io.netty.handler.ssl.ReferenceCountedOpenSslEngine$OpenSslHandshakeException: error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-netty"
+label = "25"
+profile = "compat"
+pq = false
+name = "Java Netty (netty-tcnative, BoringSSL)"
+family = "Java"
+version = "Java Netty 4.2.21.Final on JDK 25.0.5.1+2-LTS"
+tls_lib = "BoringSSL"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-netty"
+label = "25"
+profile = "pq-required"
+pq = false
+name = "Java Netty (netty-tcnative, BoringSSL)"
+family = "Java"
+version = "Java Netty 4.2.21.Final on JDK 25.0.5.1+2-LTS"
+tls_lib = "BoringSSL"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-okhttp"
+label = "21"
+profile = "cnsa"
+pq = false
+name = "Java OkHttp"
+family = "Java"
+version = "Java OkHttp 5.5.1 on JDK 21.0.13.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-okhttp"
+label = "21"
+profile = "compat"
+pq = false
+name = "Java OkHttp"
+family = "Java"
+version = "Java OkHttp 5.5.1 on JDK 21.0.13.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-okhttp"
+label = "21"
+profile = "pq-required"
+pq = false
+name = "Java OkHttp"
+family = "Java"
+version = "Java OkHttp 5.5.1 on JDK 21.0.13.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-okhttp"
+label = "25"
+profile = "cnsa"
+pq = false
+name = "Java OkHttp"
+family = "Java"
+version = "Java OkHttp 5.5.1 on JDK 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "javax.net.ssl.SSLHandshakeException: (handshake_failure) Received fatal alert: handshake_failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-okhttp"
+label = "25"
+profile = "compat"
+pq = false
+name = "Java OkHttp"
+family = "Java"
+version = "Java OkHttp 5.5.1 on JDK 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "java-okhttp"
+label = "25"
+profile = "pq-required"
+pq = false
+name = "Java OkHttp"
+family = "Java"
+version = "Java OkHttp 5.5.1 on JDK 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "18"
+profile = "cnsa"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v18.20.8"
+tls_lib = "OpenSSL 3.0.16"
+result = "fail"
+group = ""
+tls_version = ""
+error = "EPROTO write EPROTO error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:1605:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "18"
+profile = "cnsa"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v18.20.8"
+tls_lib = "OpenSSL 3.0.16"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ERR_CRYPTO_OPERATION_FAILED Failed to set ECDH curve"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "18"
+profile = "compat"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v18.20.8"
+tls_lib = "OpenSSL 3.0.16"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "18"
+profile = "compat"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v18.20.8"
+tls_lib = "OpenSSL 3.0.16"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ERR_CRYPTO_OPERATION_FAILED Failed to set ECDH curve"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "18"
+profile = "pq-required"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v18.20.8"
+tls_lib = "OpenSSL 3.0.16"
+result = "fail"
+group = ""
+tls_version = ""
+error = "EPROTO write EPROTO error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:1605:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "18"
+profile = "pq-required"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v18.20.8"
+tls_lib = "OpenSSL 3.0.16"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ERR_CRYPTO_OPERATION_FAILED Failed to set ECDH curve"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "20"
+profile = "cnsa"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v20.20.2"
+tls_lib = "OpenSSL 3.0.19"
+result = "fail"
+group = ""
+tls_version = ""
+error = "EPROTO write EPROTO error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:1601:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "20"
+profile = "cnsa"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v20.20.2"
+tls_lib = "OpenSSL 3.0.19"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ERR_CRYPTO_OPERATION_FAILED Failed to set ECDH curve"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "20"
+profile = "compat"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v20.20.2"
+tls_lib = "OpenSSL 3.0.19"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "20"
+profile = "compat"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v20.20.2"
+tls_lib = "OpenSSL 3.0.19"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ERR_CRYPTO_OPERATION_FAILED Failed to set ECDH curve"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "20"
+profile = "pq-required"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v20.20.2"
+tls_lib = "OpenSSL 3.0.19"
+result = "fail"
+group = ""
+tls_version = ""
+error = "EPROTO write EPROTO error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:1601:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "20"
+profile = "pq-required"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v20.20.2"
+tls_lib = "OpenSSL 3.0.19"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ERR_CRYPTO_OPERATION_FAILED Failed to set ECDH curve"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "22"
+profile = "cnsa"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v22.23.5"
+tls_lib = "OpenSSL 3.5.9"
+result = "fail"
+group = ""
+tls_version = ""
+error = "EPROTO write EPROTO error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "22"
+profile = "cnsa"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v22.23.5"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "22"
+profile = "compat"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v22.23.5"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "22"
+profile = "compat"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v22.23.5"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "22"
+profile = "pq-required"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v22.23.5"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "22"
+profile = "pq-required"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v22.23.5"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "24"
+profile = "cnsa"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
+result = "fail"
+group = ""
+tls_version = ""
+error = "EPROTO write EPROTO error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "24"
+profile = "cnsa"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "24"
+profile = "compat"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "24"
+profile = "compat"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "24"
+profile = "pq-required"
+pq = false
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "node"
+label = "24"
+profile = "pq-required"
+pq = true
+name = "Node.js https"
+family = "Node.js"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 12"
+profile = "cnsa"
+pq = false
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.22"
+tls_lib = "OpenSSL 3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure:../ssl/record/rec_layer_s3.c:1602:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 12"
+profile = "cnsa"
+pq = true
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.22"
+tls_lib = "OpenSSL 3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A080106:SSL routines:gid_cb:passed invalid argument:../ssl/t1_lib.c:748:group 'X25519MLKEM768' cannot be set"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 12"
+profile = "compat"
+pq = false
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.22"
+tls_lib = "OpenSSL 3.0.22"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 12"
+profile = "compat"
+pq = true
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.22"
+tls_lib = "OpenSSL 3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A080106:SSL routines:gid_cb:passed invalid argument:../ssl/t1_lib.c:748:group 'X25519MLKEM768' cannot be set"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 12"
+profile = "pq-required"
+pq = false
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.22"
+tls_lib = "OpenSSL 3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure:../ssl/record/rec_layer_s3.c:1602:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 12"
+profile = "pq-required"
+pq = true
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.22"
+tls_lib = "OpenSSL 3.0.22"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A080106:SSL routines:gid_cb:passed invalid argument:../ssl/t1_lib.c:748:group 'X25519MLKEM768' cannot be set"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 13"
+profile = "cnsa"
+pq = false
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.5.10"
+tls_lib = "OpenSSL 3.5.10"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure:../ssl/record/rec_layer_s3.c:918:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 13"
+profile = "cnsa"
+pq = true
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.5.10"
+tls_lib = "OpenSSL 3.5.10"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 13"
+profile = "compat"
+pq = false
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.5.10"
+tls_lib = "OpenSSL 3.5.10"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 13"
+profile = "compat"
+pq = true
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.5.10"
+tls_lib = "OpenSSL 3.5.10"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 13"
+profile = "pq-required"
+pq = false
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.5.10"
+tls_lib = "OpenSSL 3.5.10"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Debian 13"
+profile = "pq-required"
+pq = true
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.5.10"
+tls_lib = "OpenSSL 3.5.10"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Ubuntu 22.04"
+profile = "cnsa"
+pq = false
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.2"
+tls_lib = "OpenSSL 3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure:../ssl/record/rec_layer_s3.c:1593:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Ubuntu 22.04"
+profile = "cnsa"
+pq = true
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.2"
+tls_lib = "OpenSSL 3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "Call to SSL_CONF_cmd(-groups, X25519MLKEM768:SecP384r1MLKEM1024) failed"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Ubuntu 22.04"
+profile = "compat"
+pq = false
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.2"
+tls_lib = "OpenSSL 3.0.2"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Ubuntu 22.04"
+profile = "compat"
+pq = true
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.2"
+tls_lib = "OpenSSL 3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "Call to SSL_CONF_cmd(-groups, X25519MLKEM768:SecP384r1MLKEM1024) failed"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Ubuntu 22.04"
+profile = "pq-required"
+pq = false
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.2"
+tls_lib = "OpenSSL 3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure:../ssl/record/rec_layer_s3.c:1593:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "openssl-s_client"
+label = "Ubuntu 22.04"
+profile = "pq-required"
+pq = true
+name = "openssl s_client"
+family = "CLI"
+version = "openssl s_client 3.0.2"
+tls_lib = "OpenSSL 3.0.2"
+result = "fail"
+group = ""
+tls_version = ""
+error = "Call to SSL_CONF_cmd(-groups, X25519MLKEM768:SecP384r1MLKEM1024) failed"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.2"
+profile = "cnsa"
+pq = false
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.2.36 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "fail"
+group = ""
+tls_version = ""
+error = "TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.2"
+profile = "cnsa"
+pq = true
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.2.36 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.2"
+profile = "compat"
+pq = false
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.2.36 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.2"
+profile = "compat"
+pq = true
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.2.36 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.2"
+profile = "pq-required"
+pq = false
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.2.36 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.2"
+profile = "pq-required"
+pq = true
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.2.36 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.4"
+profile = "cnsa"
+pq = false
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.4.28 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "fail"
+group = ""
+tls_version = ""
+error = "TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.4"
+profile = "cnsa"
+pq = true
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.4.28 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "SecP384r1MLKEM1024"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.4"
+profile = "compat"
+pq = false
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.4.28 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.4"
+profile = "compat"
+pq = true
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.4.28 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.4"
+profile = "pq-required"
+pq = false
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.4.28 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "php-curl"
+label = "8.4"
+profile = "pq-required"
+pq = true
+name = "PHP curl"
+family = "Others"
+version = "PHP curl 8.4.28 (libcurl 8.14.1)"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.10"
+profile = "cnsa"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.10.22"
+tls_lib = "OpenSSL 3.5.7 9 Jun 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1017)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.10"
+profile = "compat"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.10.22"
+tls_lib = "OpenSSL 3.5.7 9 Jun 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.10"
+profile = "pq-required"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.10.22"
+tls_lib = "OpenSSL 3.5.7 9 Jun 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.11"
+profile = "cnsa"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.11.18"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1018)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.11"
+profile = "compat"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.11.18"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.11"
+profile = "pq-required"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.11.18"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.12"
+profile = "cnsa"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.12.16"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1011)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.12"
+profile = "compat"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.12.16"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.12"
+profile = "pq-required"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.12.16"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.12 on Debian 12"
+profile = "cnsa"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.12.16"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1011)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.12 on Debian 12"
+profile = "compat"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.12.16"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.12 on Debian 12"
+profile = "pq-required"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.12.16"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1011)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.13"
+profile = "cnsa"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.13.18"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1035)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.13"
+profile = "compat"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.13.18"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.13"
+profile = "pq-required"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.13.18"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.13 on Debian 12"
+profile = "cnsa"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.13.18"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1035)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.13 on Debian 12"
+profile = "compat"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.13.18"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.13 on Debian 12"
+profile = "pq-required"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.13.18"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1035)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.14"
+profile = "cnsa"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.14.10"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1085)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.14"
+profile = "compat"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.14.10"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.14"
+profile = "pq-required"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.14.10"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.9"
+profile = "cnsa"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.9.25"
+tls_lib = "OpenSSL 3.5.1 1 Jul 2025"
+result = "fail"
+group = ""
+tls_version = ""
+error = "URLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1147)'))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.9"
+profile = "compat"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.9.25"
+tls_lib = "OpenSSL 3.5.1 1 Jul 2025"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python"
+label = "3.9"
+profile = "pq-required"
+pq = false
+name = "Python ssl"
+family = "Python"
+version = "Python urllib 3.9.25"
+tls_lib = "OpenSSL 3.5.1 1 Jul 2025"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-aiohttp"
+label = "3.12 on Debian 12"
+profile = "cnsa"
+pq = false
+name = "Python aiohttp"
+family = "Python"
+version = "Python aiohttp 3.14.5"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ClientConnectorSSLError(ConnectionKey(host='HOST', port=8443, is_ssl=True, ssl=<ssl.SSLContext object at 0xe596659233d0>, proxy=None, proxy_auth=None, proxy_headers_hash=None, server_hostname=None), SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1011)'"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-aiohttp"
+label = "3.12 on Debian 12"
+profile = "compat"
+pq = false
+name = "Python aiohttp"
+family = "Python"
+version = "Python aiohttp 3.14.5"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-aiohttp"
+label = "3.12 on Debian 12"
+profile = "pq-required"
+pq = false
+name = "Python aiohttp"
+family = "Python"
+version = "Python aiohttp 3.14.5"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ClientConnectorSSLError(ConnectionKey(host='HOST', port=8443, is_ssl=True, ssl=<ssl.SSLContext object at 0xe44b158133d0>, proxy=None, proxy_auth=None, proxy_headers_hash=None, server_hostname=None), SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-aiohttp"
+label = "3.14"
+profile = "cnsa"
+pq = false
+name = "Python aiohttp"
+family = "Python"
+version = "Python aiohttp 3.14.5"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ClientConnectorSSLError(ConnectionKey(host='HOST', port=8443, is_ssl=True, ssl=<ssl.SSLContext object at 0xef21767b6dd0>, proxy=None, proxy_auth=None, proxy_headers_hash=None, server_hostname=None), SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1085"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-aiohttp"
+label = "3.14"
+profile = "compat"
+pq = false
+name = "Python aiohttp"
+family = "Python"
+version = "Python aiohttp 3.14.5"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-aiohttp"
+label = "3.14"
+profile = "pq-required"
+pq = false
+name = "Python aiohttp"
+family = "Python"
+version = "Python aiohttp 3.14.5"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-httpx"
+label = "3.12 on Debian 12"
+profile = "cnsa"
+pq = false
+name = "Python httpx"
+family = "Python"
+version = "Python httpx 0.29.0"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ConnectError('[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1011)')"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-httpx"
+label = "3.12 on Debian 12"
+profile = "compat"
+pq = false
+name = "Python httpx"
+family = "Python"
+version = "Python httpx 0.29.0"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-httpx"
+label = "3.12 on Debian 12"
+profile = "pq-required"
+pq = false
+name = "Python httpx"
+family = "Python"
+version = "Python httpx 0.29.0"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ConnectError('[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1011)')"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-httpx"
+label = "3.14"
+profile = "cnsa"
+pq = false
+name = "Python httpx"
+family = "Python"
+version = "Python httpx 0.29.0"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "ConnectError('[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1085)')"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-httpx"
+label = "3.14"
+profile = "compat"
+pq = false
+name = "Python httpx"
+family = "Python"
+version = "Python httpx 0.29.0"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-httpx"
+label = "3.14"
+profile = "pq-required"
+pq = false
+name = "Python httpx"
+family = "Python"
+version = "Python httpx 0.29.0"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-requests"
+label = "3.12 on Debian 12"
+profile = "cnsa"
+pq = false
+name = "Python requests"
+family = "Python"
+version = "Python requests 2.34.2"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "SSLError(MaxRetryError(\"HTTPSConnectionPool(host='HOST', port=8443): Max retries exceeded with url: /m-python-requests-f7a6cb4896 (Caused by SSLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1011)')))\"))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-requests"
+label = "3.12 on Debian 12"
+profile = "compat"
+pq = false
+name = "Python requests"
+family = "Python"
+version = "Python requests 2.34.2"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-requests"
+label = "3.12 on Debian 12"
+profile = "pq-required"
+pq = false
+name = "Python requests"
+family = "Python"
+version = "Python requests 2.34.2"
+tls_lib = "OpenSSL 3.0.22 25 Aug 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "SSLError(MaxRetryError(\"HTTPSConnectionPool(host='HOST', port=8443): Max retries exceeded with url: /m-python-requests-feaacbb01f (Caused by SSLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1011)')))\"))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-requests"
+label = "3.14"
+profile = "cnsa"
+pq = false
+name = "Python requests"
+family = "Python"
+version = "Python requests 2.34.2"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "SSLError(MaxRetryError(\"HTTPSConnectionPool(host='HOST', port=8443): Max retries exceeded with url: /m-python-requests-ea2fc42f5a (Caused by SSLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1085)')))\"))"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-requests"
+label = "3.14"
+profile = "compat"
+pq = false
+name = "Python requests"
+family = "Python"
+version = "Python requests 2.34.2"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "python-requests"
+label = "3.14"
+profile = "pq-required"
+pq = false
+name = "Python requests"
+family = "Python"
+version = "Python requests 2.34.2"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "ruby-net-http"
+label = "3.2"
+profile = "cnsa"
+pq = false
+name = "Ruby net/http"
+family = "Others"
+version = "Ruby net/http 3.2.11"
+tls_lib = "OpenSSL 3.5.5 27 Jan 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "OpenSSL::SSL::SSLError: SSL_connect returned=1 errno=0 peeraddr=172.19.0.5:8443 state=error: ssl/tls alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "ruby-net-http"
+label = "3.2"
+profile = "compat"
+pq = false
+name = "Ruby net/http"
+family = "Others"
+version = "Ruby net/http 3.2.11"
+tls_lib = "OpenSSL 3.5.5 27 Jan 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "ruby-net-http"
+label = "3.2"
+profile = "pq-required"
+pq = false
+name = "Ruby net/http"
+family = "Others"
+version = "Ruby net/http 3.2.11"
+tls_lib = "OpenSSL 3.5.5 27 Jan 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "ruby-net-http"
+label = "3.4"
+profile = "cnsa"
+pq = false
+name = "Ruby net/http"
+family = "Others"
+version = "Ruby net/http 3.4.13"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "fail"
+group = ""
+tls_version = ""
+error = "OpenSSL::SSL::SSLError: SSL_connect returned=1 errno=0 peeraddr=172.19.0.5:8443 state=error: ssl/tls alert handshake failure (SSL alert number 40)"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "ruby-net-http"
+label = "3.4"
+profile = "compat"
+pq = false
+name = "Ruby net/http"
+family = "Others"
+version = "Ruby net/http 3.4.13"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "ruby-net-http"
+label = "3.4"
+profile = "pq-required"
+pq = false
+name = "Ruby net/http"
+family = "Others"
+version = "Ruby net/http 3.4.13"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "rust-reqwest-013-rustls"
+label = ""
+profile = "cnsa"
+pq = false
+name = "Rust reqwest 0.13 (rustls)"
+family = "Rust"
+version = "Rust reqwest 0.13.5"
+tls_lib = "rustls (the default provider of reqwest 0.13)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "received fatal alert: HandshakeFailure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "rust-reqwest-013-rustls"
+label = ""
+profile = "compat"
+pq = false
+name = "Rust reqwest 0.13 (rustls)"
+family = "Rust"
+version = "Rust reqwest 0.13.5"
+tls_lib = "rustls (the default provider of reqwest 0.13)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "rust-reqwest-013-rustls"
+label = ""
+profile = "pq-required"
+pq = false
+name = "Rust reqwest 0.13 (rustls)"
+family = "Rust"
+version = "Rust reqwest 0.13.5"
+tls_lib = "rustls (the default provider of reqwest 0.13)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "rust-reqwest-native-tls"
+label = ""
+profile = "cnsa"
+pq = false
+name = "Rust reqwest (native-tls)"
+family = "Rust"
+version = "Rust reqwest 0.12.28"
+tls_lib = "native-tls (the OpenSSL of the base image)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure:ssl/record/rec_layer_s3.c:918:SSL alert number 40"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "rust-reqwest-native-tls"
+label = ""
+profile = "compat"
+pq = false
+name = "Rust reqwest (native-tls)"
+family = "Rust"
+version = "Rust reqwest 0.12.28"
+tls_lib = "native-tls (the OpenSSL of the base image)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "rust-reqwest-native-tls"
+label = ""
+profile = "pq-required"
+pq = false
+name = "Rust reqwest (native-tls)"
+family = "Rust"
+version = "Rust reqwest 0.12.28"
+tls_lib = "native-tls (the OpenSSL of the base image)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "rust-reqwest-rustls"
+label = ""
+profile = "cnsa"
+pq = false
+name = "Rust reqwest (rustls)"
+family = "Rust"
+version = "Rust reqwest 0.12.28"
+tls_lib = "rustls (the default provider of reqwest)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "received fatal alert: HandshakeFailure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "rust-reqwest-rustls"
+label = ""
+profile = "compat"
+pq = false
+name = "Rust reqwest (rustls)"
+family = "Rust"
+version = "Rust reqwest 0.12.28"
+tls_lib = "rustls (the default provider of reqwest)"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "rust-reqwest-rustls"
+label = ""
+profile = "pq-required"
+pq = false
+name = "Rust reqwest (rustls)"
+family = "Rust"
+version = "Rust reqwest 0.12.28"
+tls_lib = "rustls (the default provider of reqwest)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "received fatal alert: HandshakeFailure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "wget"
+label = "Debian 12"
+profile = "cnsa"
+pq = false
+name = "GNU Wget"
+family = "CLI"
+version = "Wget 1.21.3"
+tls_lib = "ssl/gnutls"
+result = "fail"
+group = ""
+tls_version = ""
+error = "GnuTLS: A TLS fatal alert has been received."
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "wget"
+label = "Debian 12"
+profile = "compat"
+pq = false
+name = "GNU Wget"
+family = "CLI"
+version = "Wget 1.21.3"
+tls_lib = "ssl/gnutls"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "wget"
+label = "Debian 12"
+profile = "pq-required"
+pq = false
+name = "GNU Wget"
+family = "CLI"
+version = "Wget 1.21.3"
+tls_lib = "ssl/gnutls"
+result = "fail"
+group = ""
+tls_version = ""
+error = "GnuTLS: A TLS fatal alert has been received."
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "wget"
+label = "Debian 13"
+profile = "cnsa"
+pq = false
+name = "GNU Wget"
+family = "CLI"
+version = "Wget 1.25.0"
+tls_lib = "ssl/gnutls"
+result = "fail"
+group = ""
+tls_version = ""
+error = "GnuTLS: A TLS fatal alert has been received."
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "wget"
+label = "Debian 13"
+profile = "compat"
+pq = false
+name = "GNU Wget"
+family = "CLI"
+version = "Wget 1.25.0"
+tls_lib = "ssl/gnutls"
+result = "pass"
+group = "secp384r1"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "wget"
+label = "Debian 13"
+profile = "pq-required"
+pq = false
+name = "GNU Wget"
+family = "CLI"
+version = "Wget 1.25.0"
+tls_lib = "ssl/gnutls"
+result = "fail"
+group = ""
+tls_version = ""
+error = "GnuTLS: A TLS fatal alert has been received."
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"

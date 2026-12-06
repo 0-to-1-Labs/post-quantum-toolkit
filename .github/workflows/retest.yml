@@ -3,7 +3,9 @@ name: retest
 # The scheduled re-test of the support matrix (GEN-R11, plan M6.5).
 # Each week it pulls the current upstream image of each tag, with no digest
 # pin, and runs the generator tests and the image profile matrix on real
-# servers. A failure opens an issue, or adds a comment to the open one.
+# servers. It runs the client compatibility matrix also (CMP-R6): a client that
+# gives another result than compat-matrix.toml fails the run, and the log has the
+# difference. A failure opens an issue, or adds a comment to the open one.
 # Test the issue step: gh workflow run retest.yml -f force_failure=true
 
 on:
@@ -49,7 +51,8 @@ jobs:
             echo "FAILED forced failure: a test of the issue step" | tee test.log
             exit 1
           fi
-          uv run pytest tests/e2e/test_config_real.py tests/e2e/test_image_matrix.py 2>&1 | tee test.log
+          uv run pytest tests/e2e/test_config_real.py tests/e2e/test_image_matrix.py \
+            tests/e2e/test_compat_matrix.py 2>&1 | tee test.log
       - name: summary
         if: always()
         run: |

@@ -1,0 +1,10 @@
+name = "Ruby net/http"
+base = "RUBY_34_IMAGE"
+family = "Others"
+
+[[versions]]
+label = "3.2"
+base = "RUBY_32_IMAGE"
+[[versions]]
+label = "3.4"
+base = "RUBY_34_IMAGE"

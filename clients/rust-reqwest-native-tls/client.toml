@@ -1,0 +1,3 @@
+name = "Rust reqwest (native-tls)"
+base = "RUST_IMAGE"
+family = "Rust"

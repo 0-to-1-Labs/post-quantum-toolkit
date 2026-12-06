@@ -1,0 +1,13 @@
+name = "PHP curl"
+base = "PHP_84_IMAGE"
+family = "Others"
+
+[[versions]]
+label = "8.2"
+base = "PHP_82_IMAGE"
+[[versions]]
+label = "8.4"
+base = "PHP_84_IMAGE"
+
+[pq]
+setting = "`CURLOPT_SSL_EC_CURVES` with `X25519MLKEM768:SecP384r1MLKEM1024`. It needs OpenSSL 3.5."

@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0-to-1-Labs/post-quantum-toolkit/schemas/compat-matrix-v1.schema.json",
+  "title": "Client compatibility matrix",
+  "description": "The JSON form of compat-matrix.toml (specs/05-client-compat-harness.md, CMP-R10). One row is one real request of one client version against a reference server under one profile. Make it with: python -m pqtk_harness.compat json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "rows"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "client",
+          "label",
+          "profile",
+          "pq",
+          "name",
+          "family",
+          "version",
+          "tls_lib",
+          "result",
+          "group",
+          "tls_version",
+          "error",
+          "tested",
+          "tool",
+          "server"
+        ],
+        "properties": {
+          "client": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The directory of the client under clients/."
+          },
+          "label": {
+            "type": "string",
+            "description": "The label of the pinned version in client.toml."
+          },
+          "profile": {
+            "enum": [
+              "compat",
+              "pq-required",
+              "cnsa"
+            ]
+          },
+          "pq": {
+            "type": "boolean",
+            "description": "True: the request had the PQ setting of the client turned on."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "family": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The version that the client reported."
+          },
+          "tls_lib": {
+            "type": "string",
+            "minLength": 1
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "group": {
+            "type": "string",
+            "description": "The negotiated group from the server log, in the spelling of the server. Empty for a failure."
+          },
+          "tls_version": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "description": "The error text of the client, for a failure."
+          },
+          "tested": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1
+          },
+          "server": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

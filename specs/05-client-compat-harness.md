@@ -29,7 +29,7 @@ No public, current, reproducible table answers "does client X at version Y negot
 
 - Cloudflare publishes a PQ support page and aggregate adoption statistics.
 - Vendor posts describe single clients.
-- No neutral, runnable matrix was found. Verify before the build starts.
+- No neutral, runnable matrix was found. Not verified again on 2026-12-06: the build started on the user's decision, with no new search.
 
 ## Design
 
@@ -63,6 +63,17 @@ Each client is a small directory: a Dockerfile, a one-request script, and a `cli
 The one-request script gets three values in the environment: `PQTK_URL`, `PQTK_CA_FILE`, and `PQTK_REQUEST_ID`. It makes one HTTPS request to `$PQTK_URL/$PQTK_REQUEST_ID`, trusts only the certificates in `$PQTK_CA_FILE`, prints the client's own error text, and exits 0 only when the request succeeded.
 The rest of this spec (the profile matrix per client, the middlebox test, the weekly run) builds on that form later.
 
+**The matrix build (2026-12-06; `plans/compat-harness.md`).** The user decided: the complete client list, the middlebox test after the matrix, and a scheduled run that fails on a change.
+
+- `client.toml` can hold a list `[[versions]]`: each entry has a `label` and the name of a pinned base image in `images/_shared/versions.env`. The one Dockerfile builds each version; `base` names its build argument.
+- A fourth value in the environment is optional: `PQTK_PQ=on`. The program then turns on the PQ setting of the client. `client.toml` describes that setting in `[pq] setting`. A client with no setting has no `[pq]` table and gets no such request.
+- `client.toml` can name a server stage, `stage`. `http` is the default. `tcp-postgres` is `pqtk-nginx` in the tcp mode in front of a PostgreSQL server; its log line has no request path, so the harness takes the next new line.
+- `client.toml` can say `blocked = "<reason>"`. The harness then makes no row for the client, and the docs give the reason.
+- The matrix file is `compat-matrix.toml` at the top of the repository. `tests/e2e/test_compat_matrix.py` writes it with `PQTK_WRITE_COMPAT_MATRIX=1`. With no such variable, the test fails when a result or a group differs from the file.
+- The control: each client must pass under `compat`, which has a classical group. A client that fails there has another problem than the key exchange. (A defect in the first .NET test program showed the need: its certificate check failed, and the rows looked like a key exchange failure.)
+- The server certificate is a classical chain. The question of this matrix is the key exchange; spec 08 has the matrix of the certificate chains.
+- The command `pqtk-compat` has two forms: `client-image IMAGE` (CMP-R12) and `endpoint URL --ca-file FILE` (CMP-R11). For an endpoint, the harness cannot read the server log: the result is the report of the client, and each request has its own path.
+
 ### Results
 
 A JSON file per run, and a rendered matrix (Markdown and a static HTML page in `docs/`).
@@ -76,18 +87,20 @@ The test records whether the handshake completes.
 
 ## Requirements
 
-- **CMP-R1** The harness runs every client against every profile and records the negotiated group from the server log.
+- **CMP-R1** The harness runs every client against every profile and records the negotiated group from the server log. The reference server is `pqtk-nginx`.
 - **CMP-R2** Each client definition pins its version by image digest.
 - **CMP-R3** A new client needs only a new directory with three files.
 - **CMP-R4** The harness records the exact error text when a handshake fails.
 - **CMP-R5** The matrix shows the test date and tool version per row.
-- **CMP-R6** A scheduled run refreshes the matrix weekly and opens a pull request on a change.
+- **CMP-R6** A scheduled run tests the matrix weekly with the newest upstream images. A change of a result fails the run and opens an issue with the difference (changed 2026-12-06, user decision: no pull request step yet; it needs a repository setting).
 - **CMP-R7** The harness runs on one machine with Docker in under 30 minutes for the full matrix.
 - **CMP-R8** The matrix states the configuration needed to turn PQ on for each client that needs it.
 - **CMP-R9** The middlebox test covers the three failure modes above.
 - **CMP-R10** Results export as JSON with a published schema, so spec 02 and spec 09 can read them.
 - **CMP-R11** The harness can target a user's own endpoint in place of the spec 01 image.
 - **CMP-R12** The harness can test a user's own client container against the reference servers.
+- **CMP-R13** Each client passes under `compat` before its other rows count. A client that fails there stops the test with the error text.
+- **CMP-R14** A client that the harness cannot test has `blocked` with the reason in its `client.toml`, and the docs list it. No row exists for it.
 
 ## Security requirements
 
@@ -106,7 +119,9 @@ The test records whether the handshake completes.
 
 ## Open questions
 
-1. How should Safari and mobile clients (iOS, Android) be tested without paid device farms?
+1. How should Safari and mobile clients (iOS, Android) be tested without paid device farms? Also Chrome and Edge: the branded builds have no Linux arm64 package; the matrix has Chromium.
+5. gRPC clients and `libpq` need an ALPN protocol from the server (`h2`, `postgresql`). The images set none (spec 01, open question 6). Until then they have no row (T, 2026-12-06).
+6. The matrix runs in each CI run now. It adds about 8 minutes and several large images (Playwright, two .NET SDKs). Should it run in the weekly job only?
 2. Should the matrix include TLS-terminating SDKs inside cloud services?
 3. Where should the rendered matrix live? Hosting is the user's decision.
 4. Is a weekly refresh enough during a fast-moving period?

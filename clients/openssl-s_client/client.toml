@@ -1,0 +1,16 @@
+name = "openssl s_client"
+base = "CLIENT_DEBIAN_13_IMAGE"
+family = "CLI"
+
+[[versions]]
+label = "Ubuntu 22.04"
+base = "CLIENT_UBUNTU_2204_IMAGE"
+[[versions]]
+label = "Debian 12"
+base = "CLIENT_DEBIAN_12_IMAGE"
+[[versions]]
+label = "Debian 13"
+base = "CLIENT_DEBIAN_13_IMAGE"
+
+[pq]
+setting = "`-groups X25519MLKEM768:SecP384r1MLKEM1024`. It needs OpenSSL 3.5."

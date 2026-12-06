@@ -1,0 +1,14 @@
+name = "PostgreSQL libpq (psql)"
+base = "POSTGRES_18_IMAGE"
+family = "Others"
+# libpq does not speak HTTP. The server is pqtk-nginx in the tcp mode, in front of a
+# PostgreSQL server. Only libpq 17 or later can start with TLS (`sslnegotiation=direct`).
+stage = "tcp-postgres"
+# Tested 2026-12-06 with psql 18.7: the TLS handshake ends with a group in the server log,
+# and then libpq closes the connection: "direct SSL connection was established without
+# ALPN protocol negotiation extension". The tcp mode of the images sets no ALPN protocol.
+blocked = "libpq needs the ALPN protocol `postgresql` from the server, and the tcp mode of the images sets no ALPN protocol (specs/01, open question)"
+
+[[versions]]
+label = "18"
+base = "POSTGRES_18_IMAGE"

@@ -1,3 +1,3 @@
 module pqtk.test/client
 
-go 1.27
+go 1.22

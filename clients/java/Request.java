@@ -15,6 +15,11 @@ public class Request {
     public static void main(String[] args) {
         System.out.println("client: Java HttpClient " + Runtime.version() + "; tls: JSSE (the JDK provider)");
         try {
+            if ("on".equals(System.getenv("PQTK_PQ"))) {
+                // The PQ setting of the JDK provider: an explicit group list.
+                System.setProperty("jdk.tls.namedGroups",
+                        "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024");
+            }
             KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
             store.load(null, null);
             int index = 0;

@@ -1,6 +1,6 @@
 # Plan: spec 05 — the rest of the client compatibility harness
 
-Date: 2026-12-06. Status: the matrix is built (C1 to C8). The middlebox test is next. The user decided the three questions of section 4 on 2026-12-06.
+Date: 2026-12-06. Status: built, with the middlebox test. The user decided the three questions of section 4 on 2026-12-06.
 Order: fourth in `specs/README.md`, "Order of the remaining work".
 Method: spec first, test first, and a fact from the server log of a real handshake only.
 
@@ -62,6 +62,7 @@ Each row comes from a real request of a real client at a pinned version, and the
 | C6 | Done. `pqtk-compat client-image` and `pqtk-compat endpoint`. |
 | C7 | Done for 13 new directories. Not possible yet: gRPC and `libpq` (no ALPN setting in the images), Chrome, Edge, Safari. |
 | C8 | Done. The weekly job `retest.yml` runs the matrix. |
+| Middlebox | Done. `tools/middlebox/relay.py`, `tests/e2e/test_middlebox.py` (15 tests), `middlebox-matrix.toml`. |
 
 Facts found in the build (T, 2026-12-06):
 - The `go` line of `go.mod` decides whether Go offers a hybrid group, not only the compiler.

@@ -151,7 +151,43 @@ The same table is in [client-matrix.html](client-matrix.html) and, for a program
 
 ## The middlebox test
 
-This test is not built yet. The matrix above has no middlebox result.
+A hybrid ClientHello is larger than one network packet. The key share of `X25519MLKEM768` alone has 1,216 bytes.
+Tested: each client with a hybrid group sends a ClientHello of 1,449 to 1,882 bytes, and one TCP segment on an Ethernet path holds 1,448. A classical ClientHello has 277 to 517 bytes.
+
+The harness puts a relay between the client and `pqtk-nginx` (profile `compat`). The relay acts like three kinds of network device:
+
+| Mode | What the relay does | Result |
+|---|---|---|
+| Split | It sends the ClientHello to the server in pieces of 100 bytes. | Each client connects, with the same group as with no relay. |
+| Small segments | Each side has a segment size of 536 bytes, as on a path with a small MTU. | The same. |
+| Reads the first packet only | It resets the connection when the ClientHello is larger than one segment. Some old firewalls and load balancers act this way. | Each client with a large ClientHello fails. A client with a small one connects. |
+
+So a server and a client handle a large ClientHello correctly. The risk is a device on the path that expects the ClientHello in one packet.
+Such a device breaks a client that offers a hybrid group **before** the server can answer, so the `compat` profile does not help: the client never reaches the fallback.
+Go 1.23 shows it: it negotiates the classical `secp384r1` in the end, but its first message has an older draft key share and 1,466 bytes, so the device resets it.
+
+If clients fail only on one network path, test that path: `pqtk-compat endpoint` from a host behind it, or one client with its hybrid group off.
+
+<!-- middlebox-matrix:start (made from middlebox-matrix.toml; do not edit) -->
+
+| Client | TLS library | ClientHello, bytes | Split | Small segments | Reads the first packet only |
+|---|---|---|---|---|---|
+| Playwright chromium 159.0.8154.6 | the library of the browser | 1786 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| Playwright firefox 159.0 | the library of the browser | 1882 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| curl 7.88.1 | OpenSSL/3.0.22 | 517 | `secp384r1` | `secp384r1` | `secp384r1` |
+| curl 8.14.1 | OpenSSL/3.5.9 | 1564 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| .NET HttpClient 10.0.15 | OpenSSL 3.0.13 30 Jan 2024 | 277 | `secp384r1` | `secp384r1` | `secp384r1` |
+| Go net/http go1.23.12 | crypto/tls go1.23.12 | 1466 | `secp384r1` | `secp384r1` | **fails** |
+| Go net/http go1.27.4 | crypto/tls go1.27.4 | 1502 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| Java HttpClient 25.0.5.1+2-LTS | JSSE (the JDK provider) | 1606 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| Java HttpClient 21.0.13.1+2-LTS | Bouncy Castle JSSE 1.87 | 1577 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| Java Netty 4.2.21.Final on JDK 25.0.5.1+2-LTS | BoringSSL | 1449 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| Node.js https v24.23.0 | OpenSSL 3.5.9 | 1581 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| Python urllib 3.14.10 | OpenSSL 3.5.9 29 Sep 2026 | 1520 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| Rust reqwest 0.13.5 | rustls (the default provider of reqwest 0.13) | 1476 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |
+| Wget 1.25.0 | ssl/gnutls | 517 | `secp384r1` | `secp384r1` | `secp384r1` |
+
+<!-- middlebox-matrix:end -->
 
 A hybrid handshake has a larger first message. It can exceed one packet, and some old network devices drop it.
 The harness puts a network stage between the client and the server that simulates three failure modes:

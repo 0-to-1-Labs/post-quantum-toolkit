@@ -104,18 +104,24 @@ class ClientOutputError(AssertionError):
 
 def request(
     harness: Harness, server: Container, image: str, client: Client, version: Version,
-    profile: str, pq: bool,
+    profile: str, pq: bool, address: str = "",
 ) -> tuple[Row, str]:  # fmt: skip
-    """One request of one client version. Return the row and the client output."""
+    """One request of one client version. Return the row and the client output.
+
+    `address` is another `host:port` for the client than the server itself, for example
+    a relay in front of the server. The certificate of the server must have that host name.
+    """
     host = server.alias
+    target = address or f"{host}:{PORT}"
+    trust = target.rpartition(":")[0]
     before = len(server.access_log())
     request_id = f"m-{uuid.uuid4().hex[:12]}"
     env = ["-e", "PQTK_PQ=on"] if pq else []
     command = [
         "docker", "run", "--rm", "--network", harness.network,
         "-v", f"{harness.cert_volume}:{CERT_DIR}:ro",
-        "-e", f"PQTK_URL=https://{host}:{PORT}",
-        "-e", f"PQTK_CA_FILE={CERT_DIR}/{host}-root.crt",
+        "-e", f"PQTK_URL=https://{target}",
+        "-e", f"PQTK_CA_FILE={CERT_DIR}/{trust}-root.crt",
         "-e", f"PQTK_REQUEST_ID={request_id}", *env,
         image,
     ]  # fmt: skip
@@ -137,7 +143,7 @@ def request(
             f"the exit code {run.returncode} of the client does not agree with the server log "
             f"({'a' if line else 'no'} line for the request):\n{output}"
         )
-    error = "" if line else error_text(output, host)
+    error = "" if line else error_text(output, trust)
     if line is None and not error:
         raise ClientOutputError(f"the client failed and printed no `error: ` line:\n{output}")
     row = Row(

@@ -115,3 +115,25 @@ def test_the_docs_equal_the_matrix_file() -> None:
         "docs/client-matrix.html is old: run `uv run python -m pqtk_harness.compat`"
     )
     assert "<script" not in compat.HTML_FILE.read_text()
+
+
+def test_the_middlebox_file_and_its_docs() -> None:
+    """CMP-R9: each selected client has the three modes, and the docs equal the file."""
+    from pqtk_harness import middlebox
+
+    entries = middlebox.load()
+    assert entries
+    by_client: dict[tuple[str, str], set[str]] = {}
+    for entry in entries:
+        by_client.setdefault((entry.client, entry.label), set()).add(entry.mode)
+        assert entry.hello_bytes > 0 and entry.segment_bytes > 0, entry.key
+        # The two modes that only cut the bytes in another way change no result.
+        if entry.mode != "first-packet":
+            assert entry.result == "pass", entry.key
+        else:
+            assert (entry.result == "fail") == (entry.hello_bytes > entry.segment_bytes), entry.key
+    assert all(modes == set(middlebox.MODES) for modes in by_client.values())
+    assert middlebox.doc_block(entries) in middlebox.DOC_FILE.read_text(), (
+        "docs/client-compatibility.md is old: run `uv run python -m pqtk_harness.middlebox`"
+    )
+    assert middlebox.load() == sorted(entries)

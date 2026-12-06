@@ -85,6 +85,11 @@ A network stage between client and server that simulates known failure modes:
 a ClientHello split across TCP segments, a small MTU, and a proxy that reads only the first packet.
 The test records whether the handshake completes.
 
+**Built 2026-12-06.** `tools/middlebox/relay.py` is a TCP relay with one port per mode; it does no cryptography. The server certificate has the name of the relay, so each client checks the certificate as usual. `tests/e2e/test_middlebox.py` runs 14 client versions (one per TLS library, and controls with no hybrid group) through each mode and writes `middlebox-matrix.toml`.
+- "A small MTU" is a maximum segment size of 536 bytes on both sides of the relay (`TCP_MAXSEG`). It is not a change of the interface MTU, and it does not test path MTU discovery or a dropped ICMP message.
+- "A proxy that reads only the first packet" is a rule on sizes: the relay resets a connection whose ClientHello record is larger than the segment size of that connection. The rule does not depend on timing.
+- Results (T): the modes split and small segments change no result. In the third mode, each client with a ClientHello over 1,448 bytes fails, also under `compat`, because the device acts before the server can answer.
+
 ## Requirements
 
 - **CMP-R1** The harness runs every client against every profile and records the negotiated group from the server log. The reference server is `pqtk-nginx`.
@@ -95,7 +100,7 @@ The test records whether the handshake completes.
 - **CMP-R6** A scheduled run tests the matrix weekly with the newest upstream images. A change of a result fails the run and opens an issue with the difference (changed 2026-12-06, user decision: no pull request step yet; it needs a repository setting).
 - **CMP-R7** The harness runs on one machine with Docker in under 30 minutes for the full matrix.
 - **CMP-R8** The matrix states the configuration needed to turn PQ on for each client that needs it.
-- **CMP-R9** The middlebox test covers the three failure modes above.
+- **CMP-R9** The middlebox test covers the three failure modes above. Each entry has the size of the ClientHello and the segment size, from the relay.
 - **CMP-R10** Results export as JSON with a published schema, so spec 02 and spec 09 can read them.
 - **CMP-R11** The harness can target a user's own endpoint in place of the spec 01 image.
 - **CMP-R12** The harness can test a user's own client container against the reference servers.

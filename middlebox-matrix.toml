@@ -1,0 +1,553 @@
+# The middlebox test (specs/05-client-compat-harness.md; CMP-R9).
+# A test writes this file: PQTK_WRITE_MIDDLEBOX_MATRIX=1 uv run pytest tests/e2e/test_middlebox.py
+# One entry is one real HTTPS request of a client through the relay tools/middlebox/relay.py
+# to pqtk-nginx under the profile compat. Do not edit an entry by hand.
+# hello_bytes: the size of the ClientHello record, as the relay read it.
+# segment_bytes: the maximum segment size of the connection from the client to the relay.
+# group: from the access log of the server. Empty when the request failed.
+
+[[entry]]
+client = "browser-chromium"
+label = ""
+mode = "first-packet"
+version = "Playwright chromium 159.0.8154.6"
+tls_lib = "the library of the browser"
+result = "fail"
+group = ""
+hello_bytes = 1786
+segment_bytes = 1448
+error = "Page.goto: net::ERR_CONNECTION_RESET at https://HOST:8445/m-901fe716b9d1"
+tested = 2026-12-06
+
+[[entry]]
+client = "browser-chromium"
+label = ""
+mode = "small-mss"
+version = "Playwright chromium 159.0.8154.6"
+tls_lib = "the library of the browser"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1786
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "browser-chromium"
+label = ""
+mode = "split"
+version = "Playwright chromium 159.0.8154.6"
+tls_lib = "the library of the browser"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1786
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "browser-firefox"
+label = ""
+mode = "first-packet"
+version = "Playwright firefox 159.0"
+tls_lib = "the library of the browser"
+result = "fail"
+group = ""
+hello_bytes = 1882
+segment_bytes = 1448
+error = "Page.goto: NS_ERROR_NET_RESET"
+tested = 2026-12-06
+
+[[entry]]
+client = "browser-firefox"
+label = ""
+mode = "small-mss"
+version = "Playwright firefox 159.0"
+tls_lib = "the library of the browser"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1882
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "browser-firefox"
+label = ""
+mode = "split"
+version = "Playwright firefox 159.0"
+tls_lib = "the library of the browser"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1882
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "curl-openssl"
+label = "Debian 12"
+mode = "first-packet"
+version = "curl 7.88.1"
+tls_lib = "OpenSSL/3.0.22"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 517
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "curl-openssl"
+label = "Debian 12"
+mode = "small-mss"
+version = "curl 7.88.1"
+tls_lib = "OpenSSL/3.0.22"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 517
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "curl-openssl"
+label = "Debian 12"
+mode = "split"
+version = "curl 7.88.1"
+tls_lib = "OpenSSL/3.0.22"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 517
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "curl-openssl"
+label = "Debian 13"
+mode = "first-packet"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+result = "fail"
+group = ""
+hello_bytes = 1564
+segment_bytes = 1448
+error = "Recv failure: Connection reset by peer"
+tested = 2026-12-06
+
+[[entry]]
+client = "curl-openssl"
+label = "Debian 13"
+mode = "small-mss"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1564
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "curl-openssl"
+label = "Debian 13"
+mode = "split"
+version = "curl 8.14.1"
+tls_lib = "OpenSSL/3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1564
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "dotnet"
+label = "10"
+mode = "first-packet"
+version = ".NET HttpClient 10.0.15"
+tls_lib = "OpenSSL 3.0.13 30 Jan 2024"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 277
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "dotnet"
+label = "10"
+mode = "small-mss"
+version = ".NET HttpClient 10.0.15"
+tls_lib = "OpenSSL 3.0.13 30 Jan 2024"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 277
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "dotnet"
+label = "10"
+mode = "split"
+version = ".NET HttpClient 10.0.15"
+tls_lib = "OpenSSL 3.0.13 30 Jan 2024"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 277
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "go"
+label = "1.23"
+mode = "first-packet"
+version = "Go net/http go1.23.12"
+tls_lib = "crypto/tls go1.23.12"
+result = "fail"
+group = ""
+hello_bytes = 1466
+segment_bytes = 1448
+error = "read tcp 172.19.0.5:45950->172.19.0.4:8445: read: connection reset by peer"
+tested = 2026-12-06
+
+[[entry]]
+client = "go"
+label = "1.23"
+mode = "small-mss"
+version = "Go net/http go1.23.12"
+tls_lib = "crypto/tls go1.23.12"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 1466
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "go"
+label = "1.23"
+mode = "split"
+version = "Go net/http go1.23.12"
+tls_lib = "crypto/tls go1.23.12"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 1466
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "go"
+label = "1.27"
+mode = "first-packet"
+version = "Go net/http go1.27.4"
+tls_lib = "crypto/tls go1.27.4"
+result = "fail"
+group = ""
+hello_bytes = 1502
+segment_bytes = 1448
+error = "read tcp 172.19.0.5:45940->172.19.0.4:8445: read: connection reset by peer"
+tested = 2026-12-06
+
+[[entry]]
+client = "go"
+label = "1.27"
+mode = "small-mss"
+version = "Go net/http go1.27.4"
+tls_lib = "crypto/tls go1.27.4"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1502
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "go"
+label = "1.27"
+mode = "split"
+version = "Go net/http go1.27.4"
+tls_lib = "crypto/tls go1.27.4"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1502
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "java"
+label = "25"
+mode = "first-packet"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "fail"
+group = ""
+hello_bytes = 1606
+segment_bytes = 1448
+error = "javax.net.ssl.SSLHandshakeException: Remote host terminated the handshake"
+tested = 2026-12-06
+
+[[entry]]
+client = "java"
+label = "25"
+mode = "small-mss"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1606
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "java"
+label = "25"
+mode = "split"
+version = "Java HttpClient 25.0.5.1+2-LTS"
+tls_lib = "JSSE (the JDK provider)"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1606
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "java-bc"
+label = "21"
+mode = "first-packet"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "fail"
+group = ""
+hello_bytes = 1577
+segment_bytes = 1448
+error = "javax.net.ssl.SSLHandshakeException: Remote host terminated the handshake"
+tested = 2026-12-06
+
+[[entry]]
+client = "java-bc"
+label = "21"
+mode = "small-mss"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1577
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "java-bc"
+label = "21"
+mode = "split"
+version = "Java HttpClient 21.0.13.1+2-LTS"
+tls_lib = "Bouncy Castle JSSE 1.87"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1577
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "java-netty"
+label = "25"
+mode = "first-packet"
+version = "Java Netty 4.2.21.Final on JDK 25.0.5.1+2-LTS"
+tls_lib = "BoringSSL"
+result = "fail"
+group = ""
+hello_bytes = 1449
+segment_bytes = 1448
+error = "java.net.SocketException: Connection reset"
+tested = 2026-12-06
+
+[[entry]]
+client = "java-netty"
+label = "25"
+mode = "small-mss"
+version = "Java Netty 4.2.21.Final on JDK 25.0.5.1+2-LTS"
+tls_lib = "BoringSSL"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1449
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "java-netty"
+label = "25"
+mode = "split"
+version = "Java Netty 4.2.21.Final on JDK 25.0.5.1+2-LTS"
+tls_lib = "BoringSSL"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1449
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "node"
+label = "24"
+mode = "first-packet"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
+result = "fail"
+group = ""
+hello_bytes = 1581
+segment_bytes = 1448
+error = "ECONNRESET read ECONNRESET"
+tested = 2026-12-06
+
+[[entry]]
+client = "node"
+label = "24"
+mode = "small-mss"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1581
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "node"
+label = "24"
+mode = "split"
+version = "Node.js https v24.23.0"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1581
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "python"
+label = "3.14"
+mode = "first-packet"
+version = "Python urllib 3.14.10"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "fail"
+group = ""
+hello_bytes = 1520
+segment_bytes = 1448
+error = "URLError(ConnectionResetError(104, 'Connection reset by peer'))"
+tested = 2026-12-06
+
+[[entry]]
+client = "python"
+label = "3.14"
+mode = "small-mss"
+version = "Python urllib 3.14.10"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1520
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "python"
+label = "3.14"
+mode = "split"
+version = "Python urllib 3.14.10"
+tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1520
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "rust-reqwest-013-rustls"
+label = ""
+mode = "first-packet"
+version = "Rust reqwest 0.13.5"
+tls_lib = "rustls (the default provider of reqwest 0.13)"
+result = "fail"
+group = ""
+hello_bytes = 1476
+segment_bytes = 1448
+error = "Connection reset by peer (os error 104)"
+tested = 2026-12-06
+
+[[entry]]
+client = "rust-reqwest-013-rustls"
+label = ""
+mode = "small-mss"
+version = "Rust reqwest 0.13.5"
+tls_lib = "rustls (the default provider of reqwest 0.13)"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1476
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "rust-reqwest-013-rustls"
+label = ""
+mode = "split"
+version = "Rust reqwest 0.13.5"
+tls_lib = "rustls (the default provider of reqwest 0.13)"
+result = "pass"
+group = "X25519MLKEM768"
+hello_bytes = 1476
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "wget"
+label = "Debian 13"
+mode = "first-packet"
+version = "Wget 1.25.0"
+tls_lib = "ssl/gnutls"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 517
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "wget"
+label = "Debian 13"
+mode = "small-mss"
+version = "Wget 1.25.0"
+tls_lib = "ssl/gnutls"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 517
+segment_bytes = 524
+error = ""
+tested = 2026-12-06
+
+[[entry]]
+client = "wget"
+label = "Debian 13"
+mode = "split"
+version = "Wget 1.25.0"
+tls_lib = "ssl/gnutls"
+result = "pass"
+group = "secp384r1"
+hello_bytes = 517
+segment_bytes = 1448
+error = ""
+tested = 2026-12-06

@@ -54,7 +54,7 @@ Each client is a directory under `clients/`: a `Dockerfile`, a one-request progr
 | Rust | reqwest 0.12 with rustls and with native-tls; reqwest 0.13 with rustls |
 | Node.js | 18, 20, 22, 24 |
 | .NET | 8 and 10 on Linux |
-| Others | PHP curl, Ruby `net/http` |
+| Others | PHP curl, Ruby `net/http`, gRPC for Python (`grpcio`), PostgreSQL `libpq` 18 (through `pqtk-nginx` in the tcp mode) |
 
 Not in the matrix, and why:
 
@@ -62,8 +62,7 @@ Not in the matrix, and why:
 |---|---|
 | Chrome and Edge | The branded builds have no Linux arm64 package. They share the network code of Chromium. |
 | Safari, iOS, Android | They need a device or a macOS runner. Not tested. |
-| PostgreSQL `libpq` | Tested: the TLS handshake with `pqtk-nginx` in the tcp mode completes, and then `libpq` closes the connection, because the server names no ALPN protocol. The images have no ALPN setting. |
-| gRPC clients | gRPC needs HTTP/2 over TLS. The http mode of `pqtk-nginx`, `pqtk-haproxy`, and `pqtk-envoy` offers HTTP/1.1 only, and `pqtk-caddy` logs no group. The TLS libraries of gRPC are in the matrix through other rows: Go `crypto/tls`, and Netty with BoringSSL. The BoringSSL inside `grpcio` is not. |
+| gRPC for Go and Java | Their TLS libraries are in the matrix through other rows: Go `crypto/tls`, and Netty with BoringSSL. gRPC for Python (`grpcio`) has its own row. |
 | .NET 6, Debian 11 | Out of support. Debian 11 can install no package in a build now. |
 
 ## The matrix
@@ -128,8 +127,10 @@ The same table is in [client-matrix.html](client-matrix.html) and, for a program
 | Node.js | Node.js https v24.23.0 | OpenSSL 3.5.9 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** | `X25519MLKEM768` | The option `ecdhCurve: "X25519MLKEM768:SecP384r1MLKEM1024"`. It needs OpenSSL 3.5 in Node.js. |  | 2026-12-06 |
 | Others | PHP curl 8.2.36 (libcurl 8.14.1) | OpenSSL/3.5.9 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** | `X25519MLKEM768` | `CURLOPT_SSL_EC_CURVES` with `X25519MLKEM768:SecP384r1MLKEM1024`. It needs OpenSSL 3.5. |  | 2026-12-06 |
 | Others | PHP curl 8.4.28 (libcurl 8.14.1) | OpenSSL/3.5.9 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** | `X25519MLKEM768` | `CURLOPT_SSL_EC_CURVES` with `X25519MLKEM768:SecP384r1MLKEM1024`. It needs OpenSSL 3.5. |  | 2026-12-06 |
+| Others | psql (libpq) 18.7 | OpenSSL 3.5.9 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |  |  |  | 2026-12-06 |
 | Others | Ruby net/http 3.2.11 | OpenSSL 3.5.5 27 Jan 2026 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |  |  |  | 2026-12-06 |
 | Others | Ruby net/http 3.4.13 | OpenSSL 3.5.9 29 Sep 2026 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |  |  |  | 2026-12-06 |
+| Others | Python grpcio 1.86.0 | BoringSSL (inside grpcio) | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |  |  |  | 2026-12-06 |
 | Python | Python aiohttp 3.14.5 | OpenSSL 3.0.22 25 Aug 2026 | `secp384r1` | **fails** | **fails** |  |  | ClientConnectorSSLError(ConnectionKey(host='HOST', port=8443, is_ssl=True, ssl=<ssl.SSLContext object at 0xe44b158133d0>, proxy=None, proxy_auth=None, proxy_headers_hash=None, server_hostname=None), SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c | 2026-12-06 |
 | Python | Python aiohttp 3.14.5 | OpenSSL 3.5.9 29 Sep 2026 | `X25519MLKEM768` | `X25519MLKEM768` | **fails** |  |  |  | 2026-12-06 |
 | Python | Python httpx 0.29.0 | OpenSSL 3.0.22 25 Aug 2026 | `secp384r1` | **fails** | **fails** |  |  | ConnectError('[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] sslv3 alert handshake failure (_ssl.c:1011)') | 2026-12-06 |

@@ -40,7 +40,7 @@ def make_wireguard(a: Container, b: Container, interface: str = "wg0") -> None:
             f"umask 077; cat > /etc/wireguard/{interface}.conf <<'END'\n{conf}END\n"
             f"systemctl enable --now wg-quick@{interface}",
         )
-    wait_ping(a, f"{WG_NET}.2")
+    wait_ping(a, f"{WG_NET}.2", interface=interface)
 
 
 def make_strongswan(a: Container, b: Container, name: str = "site") -> None:
@@ -85,13 +85,17 @@ secrets {{
     assert "ESTABLISHED" in sh(a, "swanctl --list-sas"), sh(a, "swanctl --list-sas")
 
 
-def ping(host: Container, target: str) -> bool:
-    return host.exec("ping", "-c", "1", "-W", "2", target, check=False).returncode == 0
+def ping(host: Container, target: str, interface: str = "") -> bool:
+    """One ping. For a tunnel address, give the tunnel interface: with no tunnel, a plain
+    ping to such an address goes to the default gateway of the test network, and that one
+    answers (seen 2026-12-06)."""
+    bound = ["-I", interface] if interface else []
+    return host.exec("ping", "-c", "1", "-W", "2", *bound, target, check=False).returncode == 0
 
 
-def wait_ping(host: Container, target: str, timeout: float = 30) -> None:
+def wait_ping(host: Container, target: str, timeout: float = 30, interface: str = "") -> None:
     deadline = time.monotonic() + timeout
-    while not ping(host, target):
+    while not ping(host, target, interface):
         assert time.monotonic() < deadline, f"no answer from {target} through the tunnel"
         time.sleep(1)
 
@@ -138,3 +142,40 @@ def make_openvpn(server: Container, client: Container) -> None:
                "mkdir -p /dev/net; [ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200;"
                "systemctl enable --now openvpn-client@site")  # fmt: skip
     wait_ping(client, f"{OVPN_NET}.1", timeout=60)
+
+
+NETWORKD = "/etc/systemd/network"
+
+
+def make_wireguard_networkd(a: Container, b: Container, interface: str = "wg0") -> None:
+    """A WireGuard tunnel that systemd-networkd manages (a .netdev and a .network file),
+    and no pre-shared key. The key files belong to root and the group `systemd-network`."""
+    public = {}
+    for host in (a, b):
+        sh(
+            host,
+            f"umask 027; wg genkey > {NETWORKD}/{interface}.key;"
+            f" chown root:systemd-network {NETWORKD}/{interface}.key",
+        )
+        public[host.alias] = sh(host, f"wg pubkey < {NETWORKD}/{interface}.key").strip()
+    for index, (host, peer) in enumerate(((a, b), (b, a)), start=1):
+        netdev = (
+            f"[NetDev]\nName={interface}\nKind=wireguard\n\n"
+            f"[WireGuard]\nListenPort=51820\nPrivateKeyFile={NETWORKD}/{interface}.key\n\n"
+            "[WireGuardPeer]\n"
+            f"PublicKey={public[peer.alias]}\n"
+            f"AllowedIPs={WG_NET}.{3 - index}/32\n"
+            f"Endpoint={address(peer)}:51820\n"
+        )
+        network = f"[Match]\nName={interface}\n\n[Network]\nAddress={WG_NET}.{index}/24\n"
+        sh(
+            host,
+            f"umask 027; cat > {NETWORKD}/{interface}.netdev <<'END'\n{netdev}END\n"
+            f"cat > {NETWORKD}/{interface}.network <<'END'\n{network}END\n"
+            f"chown root:systemd-network {NETWORKD}/{interface}.netdev;"
+            # systemd-networkd must read the .network file; it holds no secret.
+            f" chmod 644 {NETWORKD}/{interface}.network;"
+            # The files are there before the first start of systemd-networkd, so it reads them.
+            " systemctl enable --now systemd-networkd >/dev/null 2>&1",
+        )
+    wait_ping(a, f"{WG_NET}.2", timeout=60, interface=interface)

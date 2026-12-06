@@ -159,6 +159,44 @@ def test_the_step_add_serves_the_pq_key_and_keeps_the_old_keys(fleet: Fleet) -> 
         assert again[name]["changed"] == 0 and again[name]["failed"] == 0, name
 
 
+def test_the_option_lets_a_pq_user_key_log_in_where_the_policy_refuses_it(fleet: Fleet) -> None:
+    """SSH-R30: Fedora 45 refuses a PQ user key by its crypto policy; Debian forky accepts
+    it. With the option, the same drop-in file adds the type on both."""
+    fleet.client.exec("sh", "-c", "ssh-keygen -q -t mldsa44-ed25519 -N '' -f /root/.ssh/id_pq")
+    public = fleet.client.exec("cat", "/root/.ssh/id_pq.pub").stdout.strip()
+    for name in NEW:
+        fleet.hosts[name].exec("sh", "-c", f"echo '{public}' >> /home/admin/.ssh/authorized_keys")
+    login = "-i /root/.ssh/id_pq -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+    assert "exit=0" in fleet.client_ssh("forky", login)
+    refused = fleet.client_ssh("fedora45", login)
+    assert "exit=255" in refused and "Permission denied" in refused, refused
+    # The assess report names the host that refuses.
+    fleet.harness.ansible_playbook("ssh-assess.yml", list(INVENTORY.values()))
+    report = json.loads(fleet.harness.ansible_shell("cat pqtk-ssh-report.json").stdout)
+    assert report["hosts"]["fedora45"]["pq_user_keys_accepted"] is False
+    assert report["hosts"]["forky"]["pq_user_keys_accepted"] is True
+    assert any(
+        "refuses a login with a PQ user key" in text
+        for text in report["hosts"]["fedora45"]["findings"]
+    )
+    rows = recap(fleet.play("-e", "pqtk_ssh_accept_pq_user_keys=true"))
+    for name in NEW:
+        assert rows[name]["failed"] == 0, name
+        accepted = (
+            fleet.hosts[name]
+            .exec("sh", "-c", "sshd -T 2>/dev/null | grep -i '^pubkeyacceptedalgorithms '")
+            .stdout.split()[1]
+        )
+        assert accepted.startswith(f"{PQ},"), name
+        used = fleet.client_ssh(name, login)
+        assert "exit=0" in used and "MLDSA44-ED25519" in used, used
+        # The key of the first test still logs in.
+        assert "exit=0" in fleet.client_ssh(name, "-o StrictHostKeyChecking=yes")
+        no_leftover(fleet.hosts[name])
+    again = recap(fleet.play("-e", "pqtk_ssh_accept_pq_user_keys=true"))
+    assert all(row["changed"] == 0 for row in again.values())
+
+
 def test_the_assess_report_gives_the_pq_key_the_class_hybrid(fleet: Fleet) -> None:
     """SSH-R15."""
     fleet.harness.ansible_playbook("ssh-assess.yml", list(INVENTORY.values()))

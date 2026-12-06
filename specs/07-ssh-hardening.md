@@ -148,6 +148,7 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 - **SSH-R26** The client role sets the key exchange of the SSH client of a managed host; on the Red Hat family through a policy module of the scope `openssh-client`. A test shows that the server list of the host does not change.
 - **SSH-R27** `pqtk-config ssh-client` prints the client fragment for the `ssh` binary of its host, and stops with a reason when that binary has no hybrid algorithm.
 - **SSH-R28** The assess playbook writes the user keys with their last use, the numbers per class, and the steps for a user.
+- **SSH-R30** With `pqtk_ssh_accept_pq_user_keys=true`, the host key role puts the PQ key type first in `PubkeyAcceptedAlgorithms`, in the same drop-in file. The option is off by default. The assess report names a host that knows the type and refuses it for a user login. A test logs in with a PQ user key on Fedora 45.
 - **SSH-R29** The automatic revert survives a restart of the host in its window. After the confirmation or the revert, no unit file of the timer is left. A test restarts a host in the window.
 
 ## Security requirements
@@ -175,7 +176,7 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 3. How should the tool handle FIPS-mode hosts, where some hybrid algorithms may be off? Version 1 reports and stops (SSH-R22). The question stays open for a real FIPS host.
 4. Should version 1 cover network devices through a read-only audit?
 7. Why does the Fedora 45 client not offer `ssh-mldsa44-ed25519`, also with `HostKeyAlgorithms` set? With `-F none` it does (T, 2026-12-06).
-8. Answered 2026-12-06 (user): yes, as an option that is off by default, with the same drop-in file and lockout protection as the host key. Not built yet.
+8. Answered 2026-12-06 (user), built: the option `pqtk_ssh_accept_pq_user_keys` of the host key role (SSH-R30).
 6. Answered 2026-12-06 (user), built: the revert survives a restart of the host, in the SSH, VPN, and front end roles (SSH-R29).
 
 ## Facts to verify

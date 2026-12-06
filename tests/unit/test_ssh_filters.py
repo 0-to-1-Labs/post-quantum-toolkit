@@ -202,6 +202,34 @@ def test_the_host_key_plan_adds_first_and_removes_later() -> None:
     assert "not the planned ones" in module.hostkey_check(effective, add)
 
 
+def test_the_option_for_pq_user_keys_adds_the_type_to_the_accepted_list() -> None:
+    """SSH-R30."""
+    module = plugin()
+    policy = (*FORKY, ("server", "pubkeyacceptedalgorithms", "ssh-ed25519,rsa-sha2-512"))
+    host = parse(facts(*policy))
+    assert host["pq_user_keys_accepted"] is False
+    assert any("refuses a login with a PQ user key" in text for text in host["findings"])
+    off = module.hostkey_plan(host, SSH_DATA, "pq-required", "add", PATHS)
+    assert off["pubkeyacceptedalgorithms"] == [] and "PubkeyAccepted" not in off["dropin"]
+    on = module.hostkey_plan(host, SSH_DATA, "pq-required", "add", PATHS, True)
+    assert on["pubkeyacceptedalgorithms"] == ["ssh-mldsa44-ed25519", "ssh-ed25519", "rsa-sha2-512"]
+    assert on["dropin"].splitlines()[-1] == (
+        "PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519,ssh-ed25519,rsa-sha2-512"
+    )
+    effective = on["dropin"].replace("# Written", "port 22\n# Written")
+    assert module.hostkey_check(effective, on) == ""
+    assert "PubkeyAcceptedAlgorithms" in module.hostkey_check(
+        effective.replace(
+            "PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519,", "PubkeyAcceptedAlgorithms "
+        ),
+        on,
+    )
+    # A host that accepts the type already has no finding.
+    fine = parse(facts(*FORKY, ("server", "pubkeyacceptedalgorithms", "ssh-mldsa44-ed25519")))
+    assert fine["pq_user_keys_accepted"] is True
+    assert not any("refuses a login" in text for text in fine["findings"])
+
+
 def test_the_host_key_plan_fails_closed_with_incomplete_facts() -> None:
     module = plugin()
     host = parse(facts(*FORKY))

@@ -16,6 +16,8 @@ static_resources:
             typed_config:
               "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
               common_tls_context:
+                # HTTP/2 and HTTP/1.1, by ALPN (IMG-R43).
+                alpn_protocols: ["h2", "http/1.1"]
                 tls_params:
                   # TLS 1.0 and 1.1 are off in every profile.
 @tls12                   tls_minimum_protocol_version: TLSv1_2

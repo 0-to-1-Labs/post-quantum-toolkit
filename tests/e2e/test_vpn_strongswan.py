@@ -145,6 +145,43 @@ def test_assess_shows_the_proof_and_never_prints_the_key(tunnel: Tunnel) -> None
     assert "yes (ppk=yes)" in files and "required" in files
 
 
+def test_assess_names_a_child_whose_traffic_goes_in_clear_with_no_tunnel(tunnel: Tunnel) -> None:
+    """VPN-R17: one end loses its trap policy. The report names that end, and the fact is
+    real: with no tunnel, a ping passes there with no ESP state."""
+    keep = "cp -p /etc/swanctl/conf.d/site.conf /root/site.conf.keep"
+    vpn.sh(tunnel.b, f"{keep}; sed -i '/start_action/d' /etc/swanctl/conf.d/site.conf;"
+           " swanctl --load-all >/dev/null 2>&1")  # fmt: skip
+    try:
+        tunnel.harness.ansible_playbook("vpn-assess.yml", ["sa", "sb"])
+        report = json.loads(tunnel.harness.ansible_shell("cat pqtk-vpn-report.json").stdout)
+        assert report["hosts"]["sa"]["ike_policies"] == [
+            {"connection": "site", "child": "net", "mode": "TRANSPORT"}
+        ]
+        assert not any("goes in clear" in text for text in report["hosts"]["sa"]["findings"])
+        assert report["hosts"]["sb"]["ike_policies"] == []
+        assert any(
+            "child net: no policy holds its traffic" in text
+            for text in report["hosts"]["sb"]["findings"]
+        )
+        # The fact behind the finding, on the end with no policy.
+        vpn.sh(tunnel.b, "swanctl --terminate --ike site >/dev/null 2>&1; true")
+        vpn.sh(
+            tunnel.a,
+            "sed -i '/start_action/d' /etc/swanctl/conf.d/site.conf;"
+            " swanctl --load-all >/dev/null 2>&1;"
+            " swanctl --terminate --ike site >/dev/null 2>&1; true",
+        )
+        assert vpn.ping(tunnel.b, vpn.address(tunnel.a))
+        assert vpn.sh(tunnel.b, "ip xfrm state | grep -c 'proto esp'; true").strip() == "0"
+    finally:
+        for host in (tunnel.a, tunnel.b):
+            vpn.sh(host, "[ -f /root/site.conf.keep ] && cp -p /root/site.conf.keep"
+                   " /etc/swanctl/conf.d/site.conf; rm -f /root/site.conf.keep;"
+                   " swanctl --load-all >/dev/null 2>&1; true")  # fmt: skip
+    vpn.sh(tunnel.a, "swanctl --initiate --child net >/dev/null 2>&1; true")
+    tunnel.wait_ppk()
+
+
 def test_a_second_run_reads_the_vault_file_and_changes_nothing(tunnel: Tunnel) -> None:
     secret = tunnel.secret(tunnel.a)
     rows = recap(tunnel.play())

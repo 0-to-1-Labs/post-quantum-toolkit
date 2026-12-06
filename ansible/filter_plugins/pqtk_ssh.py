@@ -186,6 +186,15 @@ def parse_facts(text: str, ssh_data: dict[str, Any], min_version: str) -> dict[s
     host["hostkey_role_supported"] = key_reason is None
     if key_reason:
         findings.append(f"{key_reason} The host key role changes nothing on this host.")
+    # A host that knows the PQ key type and does not accept it for a user login: a
+    # crypto policy keeps it out of the list (tested 2026-12-06, Fedora 45).
+    accepted = host["server"].get("pubkeyacceptedalgorithms", [])
+    host["pq_user_keys_accepted"] = any(name in accepted for name in ssh_data["hybrid_host_keys"])
+    if host["pq_host_key_supported"] and accepted and not host["pq_user_keys_accepted"]:
+        findings.append(
+            "The server refuses a login with a PQ user key: PubkeyAcceptedAlgorithms has no PQ "
+            "type. The host key role can add it (pqtk_ssh_accept_pq_user_keys=true)."
+        )
 
     classes = host["server"]["kex_classes"]
     if "hybrid" not in classes:
@@ -304,12 +313,19 @@ def kex_check(effective: str, ssh_data: dict[str, Any], profile: str) -> str:
 
 
 def hostkey_plan(
-    host: dict[str, Any], ssh_data: dict[str, Any], profile: str, step: str, paths: dict[str, str]
+    host: dict[str, Any],
+    ssh_data: dict[str, Any],
+    profile: str,
+    step: str,
+    paths: dict[str, str],
+    accept_pq_user_keys: bool = False,
 ) -> dict[str, Any]:
     """The host keys and the `HostKeyAlgorithms` list that the host key role sets (SSH-R7).
 
     Step `add`: the PQ key and the new RSA key come first, and each old key stays.
     Step `remove`: only the two new keys stay. `paths` has the two key files.
+    `accept_pq_user_keys` adds the PQ type to `PubkeyAcceptedAlgorithms` also, in front
+    of the list that the server has now (SSH-R30).
     """
     if profile not in {"pq-required", "compat"}:
         raise ValueError(f"the SSH role has no profile {profile!r}: use pq-required or compat")
@@ -330,13 +346,22 @@ def hostkey_plan(
         old = []
     algorithms = pq_names + classical if profile == "pq-required" else classical + pq_names
     keys = new_keys + old
+    accepted: list[str] = []
+    if accept_pq_user_keys:
+        now_accepted = host["server"].get("pubkeyacceptedalgorithms", [])
+        if not now_accepted:
+            raise ValueError("the facts of the host have no PubkeyAcceptedAlgorithms list")
+        rest = [name for name in now_accepted if name not in ssh_data["hybrid_host_keys"]]
+        accepted = pq_names + rest
     lines = [
         f"# Written by the PQTK role pqtk_ssh_hostkeys. Profile: {profile}. Step: {step}.",
         "HostKeyAlgorithms " + ",".join(algorithms),
         *(f"HostKey {file}" for file in keys),
+        *(["PubkeyAcceptedAlgorithms " + ",".join(accepted)] if accepted else []),
     ]
     return {
         "step": step,
+        "pubkeyacceptedalgorithms": accepted,
         "hostkeyalgorithms": algorithms,
         "hostkeys": keys,
         "old": [file for file in current if file not in new_keys],
@@ -348,12 +373,17 @@ def hostkey_check(effective: str, plan: dict[str, Any]) -> str:
     """Check the `sshd -T` output against the host key plan. Return '' or the reason."""
     keys: list[str] = []
     algorithms: list[str] = []
+    accepted: list[str] = []
     for raw in effective.splitlines():
         option, _, value = raw.strip().partition(" ")
         if option.lower() == "hostkey":
             keys.append(value)
         elif option.lower() == "hostkeyalgorithms":
             algorithms = value.split(",")
+        elif option.lower() == "pubkeyacceptedalgorithms":
+            accepted = value.split(",")
+    if plan.get("pubkeyacceptedalgorithms") and accepted != plan["pubkeyacceptedalgorithms"]:
+        return "the effective PubkeyAcceptedAlgorithms list is not the planned one"
     if keys != plan["hostkeys"]:
         return "the effective host keys are not the planned ones: " + ",".join(keys)
     if algorithms != plan["hostkeyalgorithms"]:

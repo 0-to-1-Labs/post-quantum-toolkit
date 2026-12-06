@@ -16,7 +16,8 @@
     pqtk_hostkeys: >-
       {{ pqtk_ssh_host | pqtk_ssh_hostkey_plan(pqtk_ssh_data, pqtk_profile, pqtk_hostkey_step,
                                                {'pq': pqtk_hostkey_pq_file,
-                                                'rsa': pqtk_hostkey_rsa_file}) }}
+                                                'rsa': pqtk_hostkey_rsa_file},
+                                               pqtk_ssh_accept_pq_user_keys | bool) }}
     pqtk_hostkey_stamp: "{{ pqtk_ssh_state_dir | default('/var/lib/pqtk-ssh') }}/hostkeys-added"
 
 # These tasks read only.

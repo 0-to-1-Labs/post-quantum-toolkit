@@ -71,6 +71,8 @@ def tcp_servers(
                 env = {
                     "PQTK_BACKEND": "pgbackend:5432",
                     "PQTK_MODE": "tcp",
+                    # libpq with `sslnegotiation=direct` needs this ALPN protocol (IMG-R44).
+                    "PQTK_ALPN": "postgresql",
                     "PQTK_SERVICE": host,
                     "PQTK_PROFILE": profile,
                     "PQTK_CERT": f"/certs/{host}.crt",

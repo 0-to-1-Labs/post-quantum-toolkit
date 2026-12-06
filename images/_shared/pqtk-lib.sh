@@ -89,6 +89,7 @@ pqtk_settings() {
     PQTK_BACKEND_CA=${PQTK_BACKEND_CA:-/etc/ssl/certs/ca-certificates.crt}
     PQTK_METRICS=${PQTK_METRICS:-off}
     PQTK_MODE=${PQTK_MODE:-http}
+    PQTK_ALPN=${PQTK_ALPN:-}
     PQTK_CONFIG=${PQTK_CONFIG:-}
     PQTK_SERVICE=${PQTK_SERVICE:-$(cat /proc/sys/kernel/hostname 2>/dev/null || echo unknown)}
 
@@ -115,6 +116,23 @@ pqtk_settings() {
     case " $MODES " in
         *" $PQTK_MODE "*) ;;
         *) fail "PQTK_MODE=$PQTK_MODE is not available in $NAME. It supports: $MODES." ;;
+    esac
+    # ALPN (IMG-R43, IMG-R44). The http mode offers h2 and http/1.1 itself. The tcp mode
+    # offers the protocols of PQTK_ALPN, for a client that needs one (for example libpq).
+    if [ -n "$PQTK_ALPN" ]; then
+        [ "$PQTK_MODE" = tcp ] ||
+            fail "PQTK_ALPN is for PQTK_MODE=tcp only. In the http mode the image offers h2 and http/1.1."
+        case $PQTK_ALPN in
+            *[!A-Za-z0-9._/,-]* | ,* | *, | *,,*)
+                fail "PQTK_ALPN must be a list of protocol names with commas, for example 'postgresql'. It is '$PQTK_ALPN'."
+                ;;
+        esac
+    fi
+    PQTK_ALPN_SPACE=$(printf '%s' "$PQTK_ALPN" | tr ',' ' ')
+    # The `alpn` words of an HAProxy `bind` line, with a space in front, or nothing.
+    case $PQTK_MODE in
+        http) PQTK_BIND_ALPN=' alpn h2,http/1.1' ;;
+        *) PQTK_BIND_ALPN=${PQTK_ALPN:+ alpn $PQTK_ALPN} ;;
     esac
 
     case $PQTK_LISTEN in
@@ -345,6 +363,7 @@ tag_on() {
         acmeroot) [ -n "${PQTK_ACME_CA_ROOT-}" ] ;;
         bunix) [ -n "${PQTK_BACKEND_UNIX-}" ] ;;
         bhost) [ -z "${PQTK_BACKEND_UNIX-}" ] ;;
+        alpn) [ -n "$PQTK_ALPN" ] ;;
         tls12) [ "$PQTK_MIN_TLS" = 1.2 ] ;;
         tls13only) [ "$PQTK_MIN_TLS" = 1.3 ] ;;
     esac
@@ -359,7 +378,7 @@ pqtk_render() { # TEMPLATE OUTPUT
     [ -r "$template" ] || fail "cannot read the template $template"
     set --
     for tag in http tcp metrics logfile certsig dual single acme noacme acmeroot btls bverify bnoverify bplain bunix bhost \
-        tls12 tls13only; do
+        alpn tls12 tls13only; do
         if tag_on "$tag"; then
             set -- "$@" -e "/^@begin $tag\$/d" -e "/^@end $tag\$/d" -e "s|^@$tag ||"
         else
@@ -374,6 +393,7 @@ pqtk_render() { # TEMPLATE OUTPUT
         PQTK_BACKEND_GROUPS PQTK_BACKEND_GROUPS_SPACE PQTK_BACKEND_GROUPS_COMMA \
         PQTK_BACKEND_SIGALGS PQTK_BACKEND_SIGALGS_COMMA \
         PQTK_CIPHERSUITES PQTK_CIPHERS PQTK_CIPHERS_SPACE PQTK_CIPHERS_COMMA \
+        PQTK_ALPN PQTK_ALPN_SPACE PQTK_BIND_ALPN \
         PQTK_ACCESS_LOG_FILE PQTK_CERT_SIG PQTK_DOMAIN PQTK_ACME_EMAIL PQTK_ACME_SERVER PQTK_ACME_CA_ROOT PQTK_ACME_DIR PQTK_ACME_HTTP_PORT; do
         eval "value=\${$var-}"
         # shellcheck disable=SC1003  # a literal backslash
@@ -603,7 +623,7 @@ pqtk_main() {
 
     if [ -n "$PQTK_CONFIG" ]; then
         CONF=$PQTK_CONFIG
-        log "PQTK_CONFIG is set: $NAME uses your config file $CONF. It ignores PQTK_BACKEND, PQTK_BACKEND_TLS, PQTK_MODE, PQTK_METRICS, and PQTK_FALLBACK_GROUPS."
+        log "PQTK_CONFIG is set: $NAME uses your config file $CONF. It ignores PQTK_BACKEND, PQTK_BACKEND_TLS, PQTK_MODE, PQTK_ALPN, PQTK_METRICS, and PQTK_FALLBACK_GROUPS."
     else
         CONF=$RUN_DIR/$CONF_NAME
         read_cert_sig

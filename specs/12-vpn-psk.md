@@ -59,7 +59,7 @@ A shell script on the host reads `wg show <interface> dump` and `swanctl --list-
 
 - **The key.** WireGuard: `wg genpsk` on the first host. strongSwan has no command for a PPK: 32 bytes from `/dev/urandom` of the first host, as hex, with an id that holds the time and no part of the key. The project has no key code of its own.
 - **The store (user decision, 2026-12-06).** The key goes through the memory of the controller into a file that Ansible Vault encrypts: `pqtk-vpn-keys/<tunnel>.vault`. The playbook encrypts before it writes. `pqtk_vpn_vault_password_file` names the file with the Vault password. A later run reads the key from the Vault file, so a run can be repeated. Each task that holds the key has `no_log`.
-- **On the host.** WireGuard: a file `/etc/wireguard/pqtk-<interface>-<digest of the peer's public key>.psk` with mode 0600, and one `PostUp` line in the `wg-quick` conf file that loads it. The conf file holds no key. The role stops if the conf file has a `PresharedKey` line, and on an interface that `wg-quick` does not manage. strongSwan: a file `/etc/swanctl/conf.d/pqtk-ppk-<connection>.conf` with mode 0600; swanctl adds its settings to the connection of the same name (T).
+- **On the host.** WireGuard with `wg-quick`: a file `/etc/wireguard/pqtk-<interface>-<digest of the peer's public key>.psk` with mode 0600, and one `PostUp` line in the conf file that loads it. WireGuard with systemd-networkd: the file is in `/etc/systemd/network/` with mode 0640 and the group `systemd-network`, and the `.netdev` file names it with `PresharedKeyFile=` in the section of the peer. The config file holds no key. The role stops if the config has a `PresharedKey` line, and on an interface that neither of the two manages. strongSwan: a file `/etc/swanctl/conf.d/pqtk-ppk-<connection>.conf` with mode 0600; swanctl adds its settings to the connection of the same name (T).
 - **The order of the change differs by protocol (T).**
   - WireGuard fails closed: with the key on one end only, the next handshake fails. The session from before lives on for up to about three minutes. So the role sets the key on both ends in one task, and the tunnel stays up: the next handshake has the key on both ends. Measured: a ping each second through a rotation lost no packet.
   - strongSwan: step 1 writes the PPK on both ends as optional and starts the connection again; step 2 sets `ppk_required = yes` on both ends and starts it again. So no moment exists in which one end requires a PPK that the other end does not have.
@@ -119,6 +119,8 @@ Design:
 - **VPN-R13** The role reports the kind of its proof: `ppk=yes` for strongSwan, a handshake after the change for WireGuard, a completed connection after the restart for OpenVPN.
 - **VPN-R14** The OpenVPN role sets `tls-crypt-v2` keys on one server and one client. A rotation makes a new server key, so the earlier client key does not connect. A test shows it.
 - **VPN-R15** The docs and the assess report say that `tls-crypt-v2` hides the key exchange and does not go into the session keys.
+- **VPN-R18** The WireGuard role covers an interface of systemd-networkd: the key file is beside the `.netdev` file with mode 0640 and the group `systemd-network`, and one `PresharedKeyFile=` line is in the `[WireGuardPeer]` section of the peer. The role sets the key of the running interface on both ends, as for `wg-quick`. A test restarts both hosts and finds the key. The role stops on an interface that neither `wg-quick` nor systemd-networkd manages.
+- **VPN-R17** The assess report names each child of a strongSwan connection that has no trap or drop policy: its traffic goes in clear while the tunnel is down. A test shows the finding and the fact.
 - **VPN-R16** The automatic revert of each end survives a restart of that host in its window (the helper of spec 07, SSH-R29). A test restarts one end in the window.
 
 ## Security requirements
@@ -130,6 +132,7 @@ Design:
 
 ## Validation
 
+- **Each ping of a test and of the role is bound to the tunnel interface (`ping -I`).** In the test rig, a plain ping to a tunnel address gets an answer from the gateway of the Docker network when no tunnel is up (T, 2026-12-06; found two times).
 - The pytest harness (user decision, 2026-12-05; no Molecule) with two systemd containers per protocol (`tools/vpn-host`): assess, apply, prove, mismatch, rotate, rollback. The containers share the kernel of the Docker machine: the WireGuard and IPsec code is that kernel's, not a distribution's.
 - Each scenario passes traffic through the tunnel before and after the change.
 - A capture of the handshake confirms that no key material is sent in clear. (The scenario asserts on the protocol's own status output; the capture is a manual cross-check before the first release.)
@@ -146,8 +149,8 @@ Design:
 3. Answered 2026-12-06 (user): Ansible Vault first. Other stores come later.
 4. Answered 2026-12-06: no VPN mode in `pqtk-probe`. A pre-shared key is not visible from outside (T: the handshake fails or completes; nothing names the key).
 5. Should the spec cover cloud VPN gateways (AWS, Google Cloud, Azure) through Terraform examples?
-6. Answered 2026-12-06 (user): the assess report gets a finding for it. Not built yet; first verify how swanctl shows such a policy.
-7. Answered 2026-12-06 (user): systemd-networkd is next. Not built yet.
+6. Answered 2026-12-06 (user), built (VPN-R17). Facts (T): with `start_action = trap`, `swanctl --list-pols` lists the child, and a packet with no tunnel is held and starts a new one; with no such policy the list is empty, and a ping passes with no ESP state.
+7. Answered 2026-12-06 (user), built: interfaces of systemd-networkd (VPN-R18). Facts (T, systemd 257): `networkctl reload` gives no new key to an interface that is up; systemd-networkd reads `PresharedKeyFile=` when it makes the interface at the start of the host. NetworkManager is not covered.
 8. Answered 2026-12-06 (user), built: the revert survives a restart of the host (VPN-R16).
 10. After the revert timers of a strongSwan connection, both ends start the connection at the same moment, and two IKE SAs can stay (T, 2026-12-06, seen in one of two runs). Each one has the PPK and traffic passes. Should only one end start it?
 9. An OpenVPN server with many clients: how does a fleet move to `tls-crypt-v2` with no outage for each client? The server can hold `tls-crypt` and `tls-crypt-v2` together (T), so a fleet with a shared key has a path; a fleet with no key has none on one port.

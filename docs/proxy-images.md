@@ -62,7 +62,8 @@ The variables are the same in every image, with the same meaning.
 | `PQTK_FALLBACK_GROUPS` | `secp384r1` | `compat` only. Replaces the classical fallback list. Groups separated by `:`. An empty value removes the fallback. |
 | `PQTK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. See [The backend hop](#the-backend-hop). |
 | `PQTK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | A PEM file with the trust roots for `PQTK_BACKEND_TLS=verify`. |
-| `PQTK_MODE` | `http` | `http` or `tcp`. `tcp` ends TLS and passes the byte stream to the backend. `pqtk-nginx` and `pqtk-haproxy` only. |
+| `PQTK_MODE` | `http` | `http` or `tcp`. `tcp` ends TLS and passes the byte stream to the backend. `pqtk-nginx` and `pqtk-haproxy` only. In the http mode each image offers HTTP/2 and HTTP/1.1 to the client; the backend gets HTTP/1.1. |
+| `PQTK_ALPN` | not set | For `PQTK_MODE=tcp` only: a list of ALPN protocol names with commas, for example `postgresql`. Set it for a client that needs a protocol name from the server, such as `libpq` with `sslnegotiation=direct`. |
 | `PQTK_METRICS` | `off` | `on` opens port 9145 with Prometheus metrics. |
 | `PQTK_SERVICE` | the container host name | The value of `service` in each access log line. |
 | `PQTK_CONFIG` | not set | The path of your own native config file. See [Your own config file](#your-own-config-file). |
@@ -77,6 +78,7 @@ An image that cannot apply a setting stops **before it listens**, with a non-zer
 - `PQTK_PROFILE=cnsa` on `pqtk-caddy` or `pqtk-envoy`.
 - `PQTK_MODE=tcp` on `pqtk-caddy` or `pqtk-envoy`.
 - `PQTK_ACME=on` on every image other than `pqtk-caddy`.
+- `PQTK_ALPN` in the http mode, or with a value that is not a list of protocol names.
 - `PQTK_BACKEND_TLS` other than `off` with a Unix socket backend.
 - A `PQTK_FALLBACK_GROUPS` value with a group that is not a known classical group, or that the proxy does not support.
 

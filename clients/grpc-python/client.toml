@@ -1,0 +1,7 @@
+name = "gRPC Python (grpcio)"
+base = "PYTHON_IMAGE"
+family = "Others"
+
+# gRPC needs HTTP/2 over TLS: the http mode of the images offers it (IMG-R43).
+# The TLS library is the BoringSSL inside grpcio. grpc-go uses Go crypto/tls and
+# grpc-java uses Netty with BoringSSL; the clients `go` and `java-netty` show those.

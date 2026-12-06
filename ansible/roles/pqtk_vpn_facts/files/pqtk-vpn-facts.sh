@@ -10,15 +10,31 @@ tab=$(printf '\t')
 if command -v wg >/dev/null 2>&1; then
     printf 'wireguard\t%s\n' "$(wg --version 2>/dev/null | cut -d' ' -f2)"
     for interface in $(wg show interfaces 2>/dev/null); do
-        conf=no
-        [ -f "/etc/wireguard/$interface.conf" ] && conf=yes
+        # What manages the interface: the conf file of wg-quick, or a .netdev file of
+        # systemd-networkd with the name of the interface and the kind wireguard.
+        manager=none
+        conf=-
+        if [ -f "/etc/wireguard/$interface.conf" ]; then
+            manager=wg-quick
+            conf=/etc/wireguard/$interface.conf
+        else
+            for netdev in /etc/systemd/network/*.netdev; do
+                [ -f "$netdev" ] || continue
+                if grep -Eq "^[[:space:]]*Name[[:space:]]*=[[:space:]]*${interface}[[:space:]]*\$" "$netdev" &&
+                    grep -Eiq '^[[:space:]]*Kind[[:space:]]*=[[:space:]]*wireguard[[:space:]]*$' "$netdev"; then
+                    manager=networkd
+                    conf=$netdev
+                    break
+                fi
+            done
+        fi
         # Line 1 of the dump: the interface (private key, public key, port, mark).
         # Each next line: a peer (public key, pre-shared key, endpoint, allowed IPs,
         # latest handshake, received, sent, keepalive).
         wg show "$interface" dump 2>/dev/null | awk -F "$tab" -v OFS="$tab" \
-            -v interface="$interface" -v conf="$conf" '
+            -v interface="$interface" -v manager="$manager" -v conf="$conf" '
             NR == 1 { own = $2; next }
-            { print "wg-peer", interface, own, $1, ($2 == "(none)" ? "no" : "yes"), $3, $4, $5, conf }'
+            { print "wg-peer", interface, own, $1, ($2 == "(none)" ? "no" : "yes"), $3, $4, $5, manager, conf }'
     done
 fi
 
@@ -33,6 +49,19 @@ if command -v swanctl >/dev/null 2>&1; then
         /^  [^ ]+: (TUNNEL|TRANSPORT|BEET)/ { child = $1; sub(/:$/, "", child)
                           children = (children == "") ? child : children "," child }
         END { if (name != "") print "ike-conn", name, id, required, children }'
+    # A policy that holds or drops traffic while no tunnel is up, in the raw form:
+    # "list-policy event {<ike>/<child> {child=<child> ike=<ike> mode=TRANSPORT ...".
+    swanctl --list-pols --raw 2>/dev/null | awk -v OFS="$tab" '
+        /^list-policy event/ {
+            child = "-"; ike = "-"; mode = "-"
+            for (i = 3; i <= NF; i++) {
+                # The first field of the block has a brace in front: "{child=net".
+                sub(/^\{/, "", $i); sub(/\}+$/, "", $i)
+                if ($i ~ /^child=/) { child = substr($i, 7) }
+                if ($i ~ /^ike=/) { ike = substr($i, 5) }
+                if ($i ~ /^mode=/) { mode = substr($i, 6) }
+            }
+            print "ike-pol", ike, child, mode }'
     # An IKE SA, in the raw form: "list-sa event {<name> {uniqueid=1 ... ppk=yes ...".
     swanctl --list-sas --raw 2>/dev/null | awk -v OFS="$tab" '
         /^list-sa event/ {

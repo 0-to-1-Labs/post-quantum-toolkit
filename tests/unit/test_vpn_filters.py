@@ -25,14 +25,17 @@ def facts(*lines: tuple[str, ...]) -> dict[str, Any]:
 
 
 WG = ("wg-peer", "wg0", "OWNKEY=", "PEERKEY1=", "no", "10.0.0.2:51820", "10.9.0.2/32", "1796535121",
-      "yes")  # fmt: skip
+      "wg-quick", "/etc/wireguard/wg0.conf")  # fmt: skip
 
 
 def test_a_wireguard_peer_with_no_key_is_a_finding() -> None:
     host = facts(("wireguard", "v1.0"), WG)
     (peer,) = host["wireguard_peers"]
     assert peer["psk"] is False and peer["allowed_ips"] == ["10.9.0.2/32"]
-    assert peer["key_exchange"] == "Curve25519" and peer["config_file"] is True
+    assert peer["key_exchange"] == "Curve25519"
+    assert (peer["manager"], peer["config_path"]) == ("wg-quick", "/etc/wireguard/wg0.conf")
+    other = facts((*WG[:8], "none", "-"))["wireguard_peers"][0]
+    assert (other["manager"], other["config_path"]) == ("none", None)
     assert "no pre-shared key" in host["findings"][0]
     with_key = facts(("wireguard", "v1.0"), (*WG[:4], "yes", *WG[5:]))
     assert with_key["wireguard_peers"][0]["psk"] is True and with_key["findings"] == []
@@ -54,9 +57,25 @@ def test_an_optional_ppk_and_an_sa_with_no_ppk_are_findings() -> None:
     assert any("ppk=yes is absent" in text for text in optional["findings"])
     good = facts(
         ("ike-conn", "site", "pq1", "yes", "net"),
+        ("ike-pol", "site", "net", "TRANSPORT"),
         ("ike-sa", "site", "ESTABLISHED", "yes", "CURVE_25519", "AES_GCM_16"),
     )
     assert good["findings"] == []
+
+
+def test_a_child_with_no_policy_for_a_tunnel_that_is_down_is_a_finding() -> None:
+    """VPN-R17: with no trap or drop policy, the traffic of the child goes in clear."""
+    conn = ("ike-conn", "site", "pq1", "yes", "net,dmz")
+    sa = ("ike-sa", "site", "ESTABLISHED", "yes", "CURVE_25519", "AES_GCM_16")
+    one = facts(conn, ("ike-pol", "site", "net", "TUNNEL"), sa)
+    assert [text for text in one["findings"] if "goes in clear" in text] == [
+        "IKEv2 connection site, child dmz: no policy holds its traffic while the tunnel is down. "
+        "That traffic then goes in clear. Set start_action = trap for the child."
+    ]
+    # A PASS policy lets the traffic through: it is not a hold. A policy of another
+    # connection does not count.
+    weak = facts(conn, ("ike-pol", "site", "net", "PASS"), ("ike-pol", "other", "dmz", "DROP"), sa)
+    assert len([text for text in weak["findings"] if "goes in clear" in text]) == 2
 
 
 def test_output_that_stops_early_is_an_error() -> None:
@@ -69,10 +88,11 @@ def test_the_table_names_the_kind_of_proof_and_the_limit() -> None:
     report = {
         "hosts": {
             "w": facts(("wireguard", "v1.0"), (*WG[:4], "yes", *WG[5:])),
-            "x": facts(("wireguard", "v1.0"), (*WG[:4], "yes", *WG[5:7], "0", "yes")),
+            "x": facts(("wireguard", "v1.0"), (*WG[:4], "yes", *WG[5:7], "0", *WG[8:])),
             "s": facts(
                 ("strongswan", "6.0.1"),
                 ("ike-conn", "site", "pq1", "yes", "net"),
+                ("ike-pol", "site", "net", "TRANSPORT"),
                 ("ike-sa", "site", "ESTABLISHED", "yes", "CURVE_25519", "AES_GCM_16"),
             ),
             "t": facts(("strongswan", "6.0.1"), ("ike-conn", "site", "pq1", "no", "net")),

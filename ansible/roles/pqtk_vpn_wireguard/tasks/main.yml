@@ -17,23 +17,29 @@
          | selectattr('peer', 'equalto', hostvars[pqtk_vpn_other].pqtk_vpn_own_key)
          | first | default({}) }}
 
-- name: Stop when this is not one tunnel with two ends that wg-quick manages
+- name: Stop when this is not one tunnel with two ends that the role can manage
   ansible.builtin.assert:
     that:
       - ansible_play_hosts_all | length == 2
       - pqtk_vpn_entry | length > 0
-      - pqtk_vpn_entry.config_file
+      - pqtk_vpn_entry.manager in ['wg-quick', 'networkd']
     fail_msg: >-
       The play needs the two ends of one tunnel as its hosts. Each end needs the interface
-      {{ pqtk_vpn_interface }} with the other end as a peer, and the file
-      /etc/wireguard/{{ pqtk_vpn_interface }}.conf of wg-quick.
+      {{ pqtk_vpn_interface }} with the other end as a peer, and a config that the role
+      knows: /etc/wireguard/{{ pqtk_vpn_interface }}.conf of wg-quick, or a .netdev file
+      of systemd-networkd. An interface of NetworkManager is not covered.
     quiet: true
 
 - name: Plan the files of this end
   ansible.builtin.set_fact:
     # The name of the key file has a part of the public key of the peer, not a secret.
+    # wg-quick: beside its conf file, for root only. systemd-networkd: beside its .netdev
+    # file, and its user `systemd-network` must read it.
     pqtk_vpn_psk_file: >-
-      /etc/wireguard/pqtk-{{ pqtk_vpn_interface }}-{{ pqtk_vpn_peer_key | hash('sha256') | truncate(12, true, '') }}.psk
+      {{ '/etc/wireguard' if pqtk_vpn_entry.manager == 'wg-quick' else '/etc/systemd/network'
+      }}/pqtk-{{ pqtk_vpn_interface }}-{{ pqtk_vpn_peer_key | hash('sha256') | truncate(12, true, '') }}.psk
+    pqtk_vpn_conf_path: "{{ pqtk_vpn_entry.config_path }}"
+    pqtk_vpn_manager: "{{ pqtk_vpn_entry.manager }}"
     # The tunnel address of the other end: the first address of the allowed IPs.
     pqtk_vpn_probe: >-
       {{ pqtk_vpn_ping | default(pqtk_vpn_entry.allowed_ips[0] | regex_replace('/.*$', '')) }}
@@ -48,7 +54,7 @@
   check_mode: false
 
 - name: Read the conf file for a key line that the role did not write
-  ansible.builtin.command: grep -ci '^[[:space:]]*PresharedKey' /etc/wireguard/{{ pqtk_vpn_interface }}.conf
+  ansible.builtin.command: grep -Eci '^[[:space:]]*PresharedKey[[:space:]]*=' {{ pqtk_vpn_conf_path }}
   become: true
   register: pqtk_vpn_inline
   changed_when: false
@@ -58,7 +64,7 @@
 - name: Stop when the conf file holds a pre-shared key line
   ansible.builtin.fail:
     msg: >-
-      /etc/wireguard/{{ pqtk_vpn_interface }}.conf has a PresharedKey line. This role keeps
+      {{ pqtk_vpn_conf_path }} has a PresharedKey line. This role keeps
       the key in its own file, with mode 0600. Remove the line from both ends first, or
       manage the key by your own means.
   when: pqtk_vpn_inline.stdout | int > 0
@@ -79,7 +85,8 @@
   changed_when: pqtk_vpn_change and ansible_check_mode
 
 - name: Stop when the tunnel passes no traffic before the change
-  ansible.builtin.command: ping -c 1 -W 3 {{ pqtk_vpn_probe }}
+  # `-I`: the ping must go through the tunnel interface, not through another route.
+  ansible.builtin.command: ping -c 1 -W 3 -I {{ pqtk_vpn_interface }} {{ pqtk_vpn_probe }}
   changed_when: false
   check_mode: false
   register: pqtk_vpn_before
@@ -100,7 +107,7 @@
         state='{{ pqtk_vpn_state_dir }}/{{ pqtk_vpn_interface }}'
         rm -rf "$state"
         mkdir -p "$state"
-        cp -p '/etc/wireguard/{{ pqtk_vpn_interface }}.conf' "$state/conf.before"
+        cp -p '{{ pqtk_vpn_conf_path }}' "$state/conf.before"
         if [ -f '{{ pqtk_vpn_psk_file }}' ]; then cp -p '{{ pqtk_vpn_psk_file }}' "$state/psk.before"; fi
       changed_when: true
 
@@ -130,18 +137,45 @@
         content: "{{ pqtk_vpn_key }}\n"
         dest: "{{ pqtk_vpn_psk_file }}"
         owner: root
-        group: root
-        mode: "0600"
+        group: "{{ 'root' if pqtk_vpn_manager == 'wg-quick' else 'systemd-network' }}"
+        mode: "{{ '0600' if pqtk_vpn_manager == 'wg-quick' else '0640' }}"
       no_log: true
 
     # wg-quick reads the key from the file when it starts the interface. The conf file
     # itself holds no key.
     - name: Make wg-quick load the key file
       ansible.builtin.lineinfile:
-        path: /etc/wireguard/{{ pqtk_vpn_interface }}.conf
+        path: "{{ pqtk_vpn_conf_path }}"
         regexp: "^PostUp = wg set %i peer {{ pqtk_vpn_peer_key | regex_escape }} preshared-key "
         line: "PostUp = wg set %i peer {{ pqtk_vpn_peer_key }} preshared-key {{ pqtk_vpn_psk_file }}"
         insertafter: '^\[Interface\]'
+      when: pqtk_vpn_manager == 'wg-quick'
+
+    # systemd-networkd reads the key file when it makes the interface: at the next start
+    # of the host. `networkctl reload` does not give a new key to an interface that is up
+    # (tested 2026-12-06, systemd 257), so the next task sets the key of the running one.
+    # awk puts the line into the [WireGuardPeer] section of this peer, after its PublicKey line.
+    - name: Make systemd-networkd load the key file
+      ansible.builtin.shell: |
+        set -eu
+        file='{{ pqtk_vpn_conf_path }}'
+        awk -v peer='{{ pqtk_vpn_peer_key }}' -v line='PresharedKeyFile={{ pqtk_vpn_psk_file }}' '
+          /^[[:space:]]*\[/ { section = $0; mine = 0 }
+          section ~ /^[[:space:]]*\[WireGuardPeer\]/ && /^[[:space:]]*PresharedKeyFile[[:space:]]*=/ && mine { next }
+          { print }
+          section ~ /^[[:space:]]*\[WireGuardPeer\]/ && /^[[:space:]]*PublicKey[[:space:]]*=/ {
+            value = $0; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]+$/, "", value)
+            if (value == peer) { mine = 1; print line; done = 1 }
+          }
+          END { if (!done) exit 3 }' "$file" > "$file.pqtk-new"
+        if cmp -s "$file" "$file.pqtk-new"; then rm -f "$file.pqtk-new"; echo same; exit 0; fi
+        chown --reference="$file" "$file.pqtk-new"
+        chmod --reference="$file" "$file.pqtk-new"
+        mv "$file.pqtk-new" "$file"
+        echo changed
+      register: pqtk_vpn_netdev
+      changed_when: pqtk_vpn_netdev.stdout | trim == 'changed'
+      when: pqtk_vpn_manager == 'networkd'
 
     # Both ends take the key in the same task. The session from before stays up; the
     # next handshake needs the key on both ends.
@@ -158,7 +192,7 @@
     # on the tunnel, and WireGuard makes a new handshake when the session is two minutes old.
     - name: Wait for a handshake with the new key
       ansible.builtin.shell: |
-        if ping -c 1 -W 2 '{{ pqtk_vpn_probe }}' >/dev/null 2>&1; then echo ping-ok; else echo ping-failed; fi
+        if ping -c 1 -W 2 -I '{{ pqtk_vpn_interface }}' '{{ pqtk_vpn_probe }}' >/dev/null 2>&1; then echo ping-ok; else echo ping-failed; fi
         wg show '{{ pqtk_vpn_interface }}' latest-handshakes | awk -v peer='{{ pqtk_vpn_peer_key }}' '$1 == peer { print $2 }'
       register: pqtk_vpn_proof
       changed_when: false

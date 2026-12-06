@@ -184,7 +184,8 @@ The last use is the time of the last login with that key in the journal of the h
 
 The playbook writes `pqtk-ssh-user-keys.txt`. It has each key, the numbers per class, and the steps for a user. Only the user can replace a user key, so the tool does not. Run the playbook again to see the progress.
 
-A PQ user key logs in to a default OpenSSH 10.6 server (tested with Debian forky). Fedora 45 refuses it, because its crypto policy does not permit the type. The tool does not change that.
+A PQ user key logs in to a default OpenSSH 10.6 server (tested with Debian forky). Fedora 45 refuses it, because its crypto policy does not permit the type; the assess report names such a host.
+To permit it there, run the host key playbook with `-e pqtk_ssh_accept_pq_user_keys=true`. The role then adds the type to `PubkeyAcceptedAlgorithms` in its drop-in file, with the same lockout protection. Tested on Fedora 45.
 
 ## Part 4: Client configuration
 
@@ -264,6 +265,6 @@ Make the new host key, sign it with your CA, and add it with your own tooling. T
 - A hybrid key exchange protects the session. It does not protect the host key or the user key; that is Part 3.
 - A PQ signature key type needs OpenSSH 10.6 or later on the server and on every client. An older version has no fix for a forged host key or user key.
 - The tests with the `ssh-mldsa44-ed25519` type use Fedora 45 and Debian forky. Debian forky is a rolling branch.
-- On Fedora 45 the crypto policy blocks a PQ user key, and the client does not use a PQ host key.
+- On Fedora 45 the crypto policy blocks a PQ user key unless you set `pqtk_ssh_accept_pq_user_keys=true`, and the client does not use a PQ host key.
 - The tool never reads or sends a private user key. A new host private key is made on the host and never leaves it.
 - `pqtk-probe ssh` predicts the result for a default OpenSSH 10.3 client. Another client can negotiate another algorithm.

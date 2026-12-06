@@ -1079,6 +1079,57 @@ tool = "pqtk 0.1.0"
 server = "pqtk-nginx"
 
 [[row]]
+client = "grpc-python"
+label = ""
+profile = "cnsa"
+pq = false
+name = "gRPC Python (grpcio)"
+family = "Others"
+version = "Python grpcio 1.86.0"
+tls_lib = "BoringSSL (inside grpcio)"
+result = "fail"
+group = ""
+tls_version = ""
+error = "failed to connect to all addresses; last error: UNKNOWN: ipv4:ADDRESS:8443: Tls handshake failed (TSI_PROTOCOL_FAILURE): SSL_ERROR_SSL: error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE: OK"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "grpc-python"
+label = ""
+profile = "compat"
+pq = false
+name = "gRPC Python (grpcio)"
+family = "Others"
+version = "Python grpcio 1.86.0"
+tls_lib = "BoringSSL (inside grpcio)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
+client = "grpc-python"
+label = ""
+profile = "pq-required"
+pq = false
+name = "gRPC Python (grpcio)"
+family = "Others"
+version = "Python grpcio 1.86.0"
+tls_lib = "BoringSSL (inside grpcio)"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx"
+
+[[row]]
 client = "java"
 label = "11"
 profile = "cnsa"
@@ -1944,6 +1995,57 @@ error = ""
 tested = 2026-12-06
 tool = "pqtk 0.1.0"
 server = "pqtk-nginx"
+
+[[row]]
+client = "libpq"
+label = "18"
+profile = "cnsa"
+pq = false
+name = "PostgreSQL libpq (psql)"
+family = "Others"
+version = "psql (libpq) 18.7"
+tls_lib = "OpenSSL 3.5.9"
+result = "fail"
+group = ""
+tls_version = ""
+error = "connection to server at \"HOST\" (ADDRESS), port 8443 failed: SSL error: ssl/tls alert handshake failure"
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx (tcp mode)"
+
+[[row]]
+client = "libpq"
+label = "18"
+profile = "compat"
+pq = false
+name = "PostgreSQL libpq (psql)"
+family = "Others"
+version = "psql (libpq) 18.7"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx (tcp mode)"
+
+[[row]]
+client = "libpq"
+label = "18"
+profile = "pq-required"
+pq = false
+name = "PostgreSQL libpq (psql)"
+family = "Others"
+version = "psql (libpq) 18.7"
+tls_lib = "OpenSSL 3.5.9"
+result = "pass"
+group = "X25519MLKEM768"
+tls_version = "TLSv1.3"
+error = ""
+tested = 2026-12-06
+tool = "pqtk 0.1.0"
+server = "pqtk-nginx (tcp mode)"
 
 [[row]]
 client = "node"
@@ -3589,7 +3691,7 @@ tls_lib = "OpenSSL 3.5.5 27 Jan 2026"
 result = "fail"
 group = ""
 tls_version = ""
-error = "OpenSSL::SSL::SSLError: SSL_connect returned=1 errno=0 peeraddr=172.19.0.5:8443 state=error: ssl/tls alert handshake failure"
+error = "OpenSSL::SSL::SSLError: SSL_connect returned=1 errno=0 peeraddr=ADDRESS:8443 state=error: ssl/tls alert handshake failure"
 tested = 2026-12-06
 tool = "pqtk 0.1.0"
 server = "pqtk-nginx"
@@ -3640,7 +3742,7 @@ tls_lib = "OpenSSL 3.5.9 29 Sep 2026"
 result = "fail"
 group = ""
 tls_version = ""
-error = "OpenSSL::SSL::SSLError: SSL_connect returned=1 errno=0 peeraddr=172.19.0.5:8443 state=error: ssl/tls alert handshake failure (SSL alert number 40)"
+error = "OpenSSL::SSL::SSLError: SSL_connect returned=1 errno=0 peeraddr=ADDRESS:8443 state=error: ssl/tls alert handshake failure (SSL alert number 40)"
 tested = 2026-12-06
 tool = "pqtk 0.1.0"
 server = "pqtk-nginx"

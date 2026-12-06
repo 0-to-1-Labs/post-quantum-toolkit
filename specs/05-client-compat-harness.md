@@ -126,7 +126,7 @@ The test records whether the handshake completes.
 ## Open questions
 
 1. How should Safari and mobile clients (iOS, Android) be tested without paid device farms? Also Chrome and Edge: the branded builds have no Linux arm64 package; the matrix has Chromium.
-5. gRPC clients and `libpq` need an ALPN protocol from the server (`h2`, `postgresql`). The images set none. The user decided on 2026-12-06 that the images get both (spec 01, open question 6); the two clients get rows after that work.
+5. gRPC clients and `libpq` need an ALPN protocol from the server (`h2`, `postgresql`). The images set none. The user decided on 2026-12-06 that the images get both (IMG-R43, IMG-R44). Built: `clients/grpc-python` and `clients/libpq` have rows.
 6. Answered 2026-12-06 (user): the complete matrix and the middlebox test run in the weekly job only. Each push runs a small set, one client per TLS library, as a guard (CMP-R15). Reason: a CI run with the complete matrix took one hour.
 2. Should the matrix include TLS-terminating SDKs inside cloud services?
 3. Where should the rendered matrix live? Hosting is the user's decision.

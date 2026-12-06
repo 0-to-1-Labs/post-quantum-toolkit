@@ -11,7 +11,7 @@ This part of the toolkit is a set of Ansible playbooks. They add a 256-bit PSK t
 
 | Protocol | Software | The setting | State |
 |---|---|---|---|
-| WireGuard | WireGuard with `wg-quick` | `PresharedKey`, per peer | Built and tested |
+| WireGuard | WireGuard with `wg-quick` or systemd-networkd | `PresharedKey`, per peer | Built and tested |
 | IKEv2 | strongSwan with swanctl | A post-quantum pre-shared key (PPK), RFC 8784 | Built and tested with strongSwan 6.0.1 |
 | OpenVPN | OpenVPN 2.6, one server and one client | `tls-crypt-v2` | Built and tested with OpenVPN 2.6.14. It works in another way: see "OpenVPN" below. |
 
@@ -66,7 +66,7 @@ ansible-playbook -i inventory ansible/vpn-psk-openvpn.yml \
 **Where the key is.**
 
 - On the controller: in memory during the run, and in a file that Ansible Vault encrypts, `pqtk-vpn-keys/<tunnel>.vault`. The playbook encrypts the key before it writes the file. `pqtk_vpn_vault_password_file` is a file with your Vault password. Keep the Vault file: a second run reads the key from it.
-- On each end: in one file with mode 0600. WireGuard: `/etc/wireguard/pqtk-<interface>-<...>.psk`, and one `PostUp` line in the `wg-quick` conf file that loads it. strongSwan: `/etc/swanctl/conf.d/pqtk-ppk-<connection>.conf`.
+- On each end: in one file. WireGuard with `wg-quick`: `/etc/wireguard/pqtk-<interface>-<...>.psk` with mode 0600, and one `PostUp` line in the conf file that loads it. WireGuard with systemd-networkd: the file is in `/etc/systemd/network/` with mode 0640 for the group `systemd-network`, and the `.netdev` file names it. strongSwan: `/etc/swanctl/conf.d/pqtk-ppk-<connection>.conf`.
 - Nowhere else. The key is in no playbook output, no log, and no report. A test searches for it.
 
 **What happens to the tunnel.**
@@ -121,9 +121,9 @@ Tested with real tunnels:
 - **A PSK protects the secrecy of a recorded session only.** The authentication of a peer stays classical: an attacker who can forge it can act as a peer in a live connection.
 - **A leaked PSK removes the added protection.** Each copy counts: the two ends, the Vault file, and its backups.
 - **IKEv2:** the PPK protects the IPsec keys and later IKE SAs. It does not protect the first IKE SA of a connection (RFC 8784).
-- **WireGuard:** only an interface that `wg-quick` manages, with its conf file. The role stops on a conf file that has a `PresharedKey` line of its own.
+- **WireGuard:** an interface of `wg-quick` or of systemd-networkd. An interface of NetworkManager is not covered; the role stops there. It also stops on a config that has a `PresharedKey` line of its own.
 - **Never run `wg show <interface> preshared-keys` or `wg show <interface> dump` in a log or a ticket.** Both print the key. `wg show <interface>` prints `(hidden)`.
-- With no IKE SA and no drop policy, traffic between two strongSwan hosts in transport mode goes in clear (tested). A PPK does not change that; check your policies.
+- With no tunnel and no trap or drop policy, traffic between two strongSwan hosts goes in clear (tested in transport mode). A PPK does not change that. The assess report names each child with no such policy; `start_action = trap` for the child fixes it.
 - The tests use containers. The WireGuard and IPsec code is the kernel of the test machine, not of a distribution.
 - A broken tunnel can cut your own access to a remote host. The rollback timer is the safety control; do not turn it off.
 - The toolkit adds no PQ key exchange to a VPN protocol. strongSwan 6.0 has ML-KEM (from its release notes; not tested here). WireGuard has none in its protocol.

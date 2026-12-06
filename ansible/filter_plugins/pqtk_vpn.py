@@ -24,6 +24,7 @@ def parse_facts(text: str) -> dict[str, Any]:
         "wireguard_peers": [],
         "ike_connections": [],
         "ike_sas": [],
+        "ike_policies": [],
         "errors": [],
         "findings": [],
     }
@@ -33,7 +34,7 @@ def parse_facts(text: str) -> dict[str, Any]:
         kind, rest = fields[0], fields[1:]
         if kind in ("wireguard", "strongswan", "openvpn") and rest:
             host[kind] = rest[0] or "unknown"
-        elif kind == "wg-peer" and len(rest) == 8:
+        elif kind == "wg-peer" and len(rest) == 9:
             host["wireguard_peers"].append({
                 "interface": rest[0],
                 "public_key": rest[1],
@@ -42,7 +43,9 @@ def parse_facts(text: str) -> dict[str, Any]:
                 "endpoint": rest[4],
                 "allowed_ips": rest[5].split(","),
                 "latest_handshake": int(rest[6]) if rest[6].isdigit() else 0,
-                "config_file": rest[7] == "yes",
+                # wg-quick, networkd, or none. The role covers the first two.
+                "manager": rest[7],
+                "config_path": None if rest[8] == "-" else rest[8],
                 "key_exchange": WIREGUARD_KEX,
                 "cipher": WIREGUARD_CIPHER,
             })  # fmt: skip
@@ -53,6 +56,8 @@ def parse_facts(text: str) -> dict[str, Any]:
                 "ppk_required": rest[2] == "yes",
                 "children": [name for name in rest[3].split(",") if name],
             })  # fmt: skip
+        elif kind == "ike-pol" and len(rest) == 3:
+            host["ike_policies"].append({"connection": rest[0], "child": rest[1], "mode": rest[2]})
         elif kind == "ike-sa" and len(rest) == 5:
             host["ike_sas"].append({
                 "connection": rest[0],
@@ -97,6 +102,19 @@ def parse_facts(text: str) -> dict[str, Any]:
         for sa in sas:
             if conn["ppk_id"] and not sa["ppk"]:
                 findings.append(f"{where}: an IKE SA is up with no PPK (ppk=yes is absent).")
+        # With no trap or drop policy, the kernel sends the traffic of a child in clear
+        # while no tunnel is up (tested 2026-12-06, transport mode). A PASS policy does not help.
+        held = {
+            policy["child"]
+            for policy in host["ike_policies"]
+            if policy["connection"] == conn["connection"] and policy["mode"] != "PASS"
+        }
+        for child in conn["children"]:
+            if child not in held:
+                findings.append(
+                    f"{where}, child {child}: no policy holds its traffic while the tunnel is "
+                    "down. That traffic then goes in clear. Set start_action = trap for the child."
+                )
     for conf in host["openvpn_configs"]:
         where = f"OpenVPN {conf['side']} {conf['name']}"
         if conf["tls_crypt_v2"]:

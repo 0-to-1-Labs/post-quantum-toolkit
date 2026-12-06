@@ -8,6 +8,10 @@ pqtk_hostkey_step: add
 # new keys only when they log in during the window.
 pqtk_hostkey_window_days: 30
 pqtk_hostkey_force: false
+# True: the drop-in file also puts the PQ key type into PubkeyAcceptedAlgorithms, so a
+# user can log in with a PQ key. For a host whose crypto policy keeps the type out
+# (Fedora 45). The same file and the same lockout protection cover it.
+pqtk_ssh_accept_pq_user_keys: false
 pqtk_hostkey_pq_file: /etc/ssh/ssh_host_mldsa44_ed25519_key
 pqtk_hostkey_rsa_file: /etc/ssh/ssh_host_pqtk_rsa3072_key
 # The name sorts before the crypto policy file of the Red Hat family. The policy

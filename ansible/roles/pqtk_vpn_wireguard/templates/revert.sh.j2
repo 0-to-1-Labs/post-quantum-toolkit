@@ -6,7 +6,7 @@ set -u
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 state='{{ pqtk_vpn_state_dir }}/{{ pqtk_vpn_interface }}'
 if [ -f "$state/conf.before" ]; then
-    cp -p "$state/conf.before" '/etc/wireguard/{{ pqtk_vpn_interface }}.conf'
+    cp -p "$state/conf.before" '{{ pqtk_vpn_conf_path }}'
 fi
 if [ -f "$state/psk.before" ]; then
     cp -p "$state/psk.before" '{{ pqtk_vpn_psk_file }}'

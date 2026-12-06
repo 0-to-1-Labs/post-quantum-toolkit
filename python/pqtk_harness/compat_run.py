@@ -90,12 +90,14 @@ def new_line(server: Container, before: int) -> dict[str, object] | None:
 
 
 def error_text(output: str, host: str) -> str:
-    """The stable part of the error of a client: no host name and no thread number."""
+    """The stable part of the error of a client: no host name, address, or thread number."""
     found = ERROR.search(output)
     if not found:
         return ""
     text = re.sub(r'Get "[^"]+": ', "", found["text"]).split(" / cause:")[0][:300]
-    return re.sub(r"\b[0-9A-F]{12,16}:error:", "error:", text.replace(host, "HOST"))
+    text = re.sub(r"\b[0-9A-F]{12,16}:error:", "error:", text.replace(host, "HOST"))
+    # An address of the test network is another one in each run.
+    return re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "ADDRESS", text)
 
 
 class ClientOutputError(AssertionError):

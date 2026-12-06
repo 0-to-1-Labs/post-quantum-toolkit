@@ -59,6 +59,8 @@ http {
 
     server {
         listen ${PQTK_LISTEN} ssl;
+        # HTTP/2 and HTTP/1.1, by ALPN (IMG-R43). The backend hop stays HTTP/1.1.
+        http2 on;
 @single         access_log /dev/stdout pqtk_json;
 @dual         access_log /dev/stdout pqtk_json if=$pqtk_sig_known;
 @dual         access_log /dev/stdout pqtk_json_nosig if=$pqtk_sig_unknown;
@@ -164,6 +166,7 @@ stream {
 
     server {
         listen ${PQTK_LISTEN} ssl;
+@alpn         ssl_alpn ${PQTK_ALPN_SPACE};
 @single         access_log /dev/stdout pqtk_json;
 @dual         access_log /dev/stdout pqtk_json if=$pqtk_sig_known;
 @dual         access_log /dev/stdout pqtk_json_nosig if=$pqtk_sig_unknown;

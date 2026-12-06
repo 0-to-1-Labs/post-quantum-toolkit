@@ -1,0 +1,9 @@
+# Written by the PQTK role pqtk_frontend. A connection from outside to the public port of
+# this host goes to the port of the new front end. A connection that starts on this host
+# does not pass this chain, so the front end still reaches the old server.
+table inet pqtk_frontend {
+  chain prerouting {
+    type nat hook prerouting priority dstnat; policy accept;
+    fib daddr type local tcp dport {{ pqtk_frontend_public_port }} redirect to :{{ pqtk_frontend_port }}
+  }
+}

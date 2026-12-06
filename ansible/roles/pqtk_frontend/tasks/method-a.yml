@@ -1,0 +1,240 @@
+---
+# Method a: a spec 01 image runs as a container on the network of the host. The old
+# server keeps its config and becomes the backend.
+- name: Choose the container runtime
+  ansible.builtin.set_fact:
+    pqtk_frontend_rt: >-
+      {{ pqtk_frontend_runtime
+         or ('docker' if 'docker' in pqtk_frontend_host.runtimes | map(attribute='name') else 'podman') }}
+    pqtk_frontend_rt_missing: >-
+      {{ (pqtk_frontend_runtime or 'podman') not in pqtk_frontend_host.runtimes | map(attribute='name')
+         and not ('docker' in pqtk_frontend_host.runtimes | map(attribute='name')
+                  and not pqtk_frontend_runtime) }}
+
+- name: Check the image setting
+  ansible.builtin.assert:
+    that:
+      - pqtk_frontend_rt in ['docker', 'podman']
+      - (pqtk_frontend_image is match('^[a-z0-9./_:-]+@sha256:[0-9a-f]{64}$'))
+        or (pqtk_frontend_image_archive | length > 0
+            and pqtk_frontend_image_archive_sha256 is match('^[0-9a-f]{64}$'))
+    fail_msg: >-
+      Method a needs the image in a form that cannot change: pqtk_frontend_image as
+      registry/name@sha256:<64 hex>, or pqtk_frontend_image_archive (a file of docker save
+      on the controller) together with pqtk_frontend_image_archive_sha256 (64 hex).
+    quiet: true
+
+# The image id is the name of the image in the unit. An earlier run recorded it.
+- name: Read the image of an earlier run
+  ansible.builtin.command: cat {{ pqtk_frontend_state_dir }}/image
+  become: true
+  register: pqtk_frontend_image_before
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Plan the image
+  ansible.builtin.set_fact:
+    pqtk_frontend_image_ref: >-
+      {{ pqtk_frontend_image_before.stdout_lines[1] | default(pqtk_frontend_image or 'the image of the archive')
+         if pqtk_frontend_image_before.rc == 0
+            and pqtk_frontend_image_before.stdout_lines[0] | default('')
+                == (pqtk_frontend_image or pqtk_frontend_image_archive_sha256)
+         else (pqtk_frontend_image or 'the image of the archive') }}
+
+# These tasks read only.
+- name: Read the units and the rule of an earlier run
+  ansible.builtin.shell: |
+    cat /etc/systemd/system/pqtk-frontend.service 2>/dev/null | sha256sum | cut -d' ' -f1
+    systemctl is-active pqtk-frontend.service 2>/dev/null || true
+    systemctl is-active pqtk-frontend-port.service 2>/dev/null || true
+    getent group '{{ pqtk_frontend_key_group }}' | cut -d: -f3
+  become: true
+  register: pqtk_frontend_now
+  changed_when: false
+  check_mode: false
+
+- name: Decide whether the host needs a change
+  ansible.builtin.set_fact:
+    pqtk_frontend_gid: "{{ pqtk_frontend_now.stdout_lines[3] | default('0') }}"
+    pqtk_frontend_change: >-
+      {{ pqtk_frontend_now.stdout_lines | length < 4
+         or pqtk_frontend_now.stdout_lines[1] != 'active'
+         or pqtk_frontend_now.stdout_lines[2] != 'active' }}
+
+- name: Compare the unit of an earlier run with the plan
+  ansible.builtin.set_fact:
+    pqtk_frontend_change: >-
+      {{ pqtk_frontend_change
+         or pqtk_frontend_now.stdout_lines[0]
+            != lookup('ansible.builtin.template', 'pqtk-frontend.service.j2') | hash('sha256') }}
+
+- name: Show the plan (check mode makes no change)
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Plan, method a. '
+         ~ ('Install ' ~ pqtk_frontend_rt ~ ', dbus, and nftables if one is absent. ' )
+         ~ 'Run the image ' ~ pqtk_frontend_image_ref ~ ' with ' ~ pqtk_frontend_rt ~ ' as the unit'
+         ~ ' pqtk-frontend, on port ' ~ pqtk_frontend_port ~ ', profile ' ~ pqtk_profile ~ ', backend '
+         ~ pqtk_frontend_backend ~ '. Give the key file ' ~ pqtk_frontend_key_file ~ ' the group '
+         ~ pqtk_frontend_key_group ~ ' with read permission. Check the front end with the probe.'
+         ~ ' Then send port ' ~ pqtk_frontend_public_port ~ ' from outside to it with one nftables'
+         ~ ' rule (unit pqtk-frontend-port). The config of the old server and the OpenSSL'
+         ~ ' package do not change.'
+         if pqtk_frontend_change else 'The host has the front end of this plan already.' }}
+  changed_when: pqtk_frontend_change and ansible_check_mode
+
+- name: Set the front end up, prove it, move the public port, or go back
+  when: pqtk_frontend_change and not ansible_check_mode
+  become: true
+  block:
+    - name: Install what the method needs from the distribution
+      ansible.builtin.apt:
+        name: "{{ ['dbus', 'nftables'] + ([ 'podman' ] if pqtk_frontend_rt == 'podman' else ['docker.io']) }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+        install_recommends: false
+
+    - name: Start the message bus (Podman needs it)
+      ansible.builtin.systemd:
+        name: dbus
+        state: started
+
+    - name: Make the state directory and the key group
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        mkdir -p '{{ pqtk_frontend_state_dir }}'
+        getent group '{{ pqtk_frontend_key_group }}' >/dev/null || groupadd --system '{{ pqtk_frontend_key_group }}'
+        # The owner, the group, and the mode of the key file from before the first run.
+        [ -f '{{ pqtk_frontend_state_dir }}/key.before' ] \
+          || stat -c '%a %U %G %n' '{{ pqtk_frontend_key_file }}' > '{{ pqtk_frontend_state_dir }}/key.before'
+        getent group '{{ pqtk_frontend_key_group }}' | cut -d: -f3
+      register: pqtk_frontend_group
+      changed_when: true
+
+    - name: Read the id of the key group
+      ansible.builtin.set_fact:
+        pqtk_frontend_gid: "{{ pqtk_frontend_group.stdout_lines[-1] }}"
+
+    - name: Write the rollback script
+      ansible.builtin.template:
+        src: rollback.sh.j2
+        dest: "{{ pqtk_frontend_state_dir }}/rollback.sh"
+        owner: root
+        group: root
+        mode: "0700"
+
+    # The key stays where it is. Only its group and one permission bit change.
+    - name: Let the key group read the key file
+      ansible.builtin.file:
+        path: "{{ pqtk_frontend_key_file }}"
+        group: "{{ pqtk_frontend_key_group }}"
+        mode: g+r
+
+    - name: Copy the image archive to the host
+      ansible.builtin.copy:
+        src: "{{ pqtk_frontend_image_archive }}"
+        dest: "{{ pqtk_frontend_state_dir }}/image.tar"
+        owner: root
+        group: root
+        mode: "0600"
+      when: pqtk_frontend_image_archive | length > 0
+
+    # DST-R9, the part that is possible today: the archive on the host is the one of the
+    # plan. A wrong or changed archive stops the role before the runtime reads it.
+    - name: Check the checksum of the archive on the host
+      ansible.builtin.shell: >-
+        echo '{{ pqtk_frontend_image_archive_sha256 }}  {{ pqtk_frontend_state_dir }}/image.tar' | sha256sum -c -
+      changed_when: false
+      when: pqtk_frontend_image_archive | length > 0
+
+    - name: Load the image archive
+      ansible.builtin.command: "{{ pqtk_frontend_rt }} load -q -i {{ pqtk_frontend_state_dir }}/image.tar"
+      register: pqtk_frontend_loaded
+      changed_when: true
+      when: pqtk_frontend_image_archive | length > 0
+
+    - name: Pull the image by its digest
+      ansible.builtin.command: "{{ pqtk_frontend_rt }} pull -q {{ pqtk_frontend_image }}"
+      changed_when: true
+      when: pqtk_frontend_image | length > 0
+
+    # The unit names the image by its id, so a later tag with the same name cannot replace it.
+    # The last word of the load output is the name of the image ("Loaded image: <name>").
+    - name: Read the id of the image
+      ansible.builtin.command: >-
+        {{ pqtk_frontend_rt }} image inspect --format {% raw %}'{{.Id}}'{% endraw %}
+        {{ pqtk_frontend_image or pqtk_frontend_loaded.stdout_lines[-1].split()[-1] }}
+      register: pqtk_frontend_image_inspect
+      changed_when: false
+
+    - name: Plan the unit with the id of the image
+      ansible.builtin.set_fact:
+        pqtk_frontend_image_ref: "{{ pqtk_frontend_image_inspect.stdout | trim | regex_replace('^sha256:', '') }}"
+
+    - name: Record the image
+      ansible.builtin.copy:
+        content: "{{ pqtk_frontend_image or pqtk_frontend_image_archive_sha256 }}\n{{ pqtk_frontend_image_ref }}\n"
+        dest: "{{ pqtk_frontend_state_dir }}/image"
+        mode: "0600"
+
+    - name: Write the unit of the front end
+      ansible.builtin.template:
+        src: pqtk-frontend.service.j2
+        dest: /etc/systemd/system/pqtk-frontend.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Record the method
+      ansible.builtin.copy:
+        content: "a\n"
+        dest: "{{ pqtk_frontend_state_dir }}/method"
+        mode: "0600"
+
+    - name: Start the front end on its own port
+      ansible.builtin.systemd:
+        name: pqtk-frontend.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    # DST-R4. The probe of the image checks the front end against the profile, on the host
+    # itself. The container stops alone when its own self-test fails.
+    - name: Check the front end on its own port against the profile
+      ansible.builtin.command: >-
+        {{ pqtk_frontend_rt }} exec pqtk-frontend pqtk-probe check --profile {{ pqtk_profile }}
+        127.0.0.1:{{ pqtk_frontend_port }}
+      register: pqtk_frontend_check
+      changed_when: false
+      until: pqtk_frontend_check.rc == 0
+      retries: 15
+      delay: 3
+
+    - name: Send a request through the front end to the old server
+      ansible.builtin.command: >-
+        {{ pqtk_frontend_rt }} exec pqtk-frontend curl -sk -o /dev/null -w '%{http_code}'
+        https://127.0.0.1:{{ pqtk_frontend_port }}/
+      register: pqtk_frontend_request
+      changed_when: false
+      failed_when: pqtk_frontend_request.stdout | trim in ['000', '502', '503', '504']
+
+    - name: Move the public port and check it from outside
+      ansible.builtin.include_tasks:
+        file: port-move.yml
+        apply:
+          become: true
+
+  rescue:
+    - name: Take the front end away and give the old server its port
+      ansible.builtin.command: /bin/sh {{ pqtk_frontend_state_dir }}/rollback.sh
+      changed_when: true
+      failed_when: false
+
+    - name: Stop with the reason
+      ansible.builtin.fail:
+        msg: >-
+          The role did not set the front end up: the step "{{ ansible_failed_task.name }}"
+          failed. The old server has the public port, and the state from before the run is back.

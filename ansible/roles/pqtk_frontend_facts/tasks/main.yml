@@ -1,0 +1,13 @@
+---
+# Read the facts of the host for the distro remediation (specs/03). These tasks change
+# nothing, and they need no Python on the host.
+- name: Collect the facts of the host (read only)
+  ansible.builtin.script: pqtk-frontend-facts.sh
+  become: true
+  changed_when: false
+  check_mode: false
+  register: pqtk_frontend_facts_run
+
+- name: Build the report entry of the host
+  ansible.builtin.set_fact:
+    pqtk_frontend_host: "{{ pqtk_frontend_facts_run.stdout | pqtk_frontend_facts }}"

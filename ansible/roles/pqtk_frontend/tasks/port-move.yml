@@ -1,0 +1,60 @@
+---
+# Send the public port to the new front end with one firewall rule, and check the result
+# from the controller (specs/03, steps 3 and 4). Each method uses this file.
+- name: Write the firewall rule and its unit
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {src: port.nft.j2, dest: "{{ pqtk_frontend_state_dir }}/port.nft"}
+    - {src: pqtk-frontend-port.service.j2, dest: /etc/systemd/system/pqtk-frontend-port.service}
+
+# The timer covers the move of the public port: it runs on the host, also when the
+# controller cannot reach the host any more.
+- name: Schedule the automatic revert of the port move
+  ansible.builtin.shell: |
+    set -eu
+    systemctl stop pqtk-frontend-revert.timer 2>/dev/null || true
+    systemctl reset-failed pqtk-frontend-revert.service 2>/dev/null || true
+    systemd-run --quiet --unit pqtk-frontend-revert \
+      --on-active='{{ pqtk_frontend_confirm_seconds | int }}' --timer-property=AccuracySec=1s \
+      /bin/sh '{{ pqtk_frontend_state_dir }}/rollback.sh' timer
+  changed_when: true
+
+- name: Move the public port to the front end
+  ansible.builtin.systemd:
+    name: pqtk-frontend-port.service
+    state: restarted
+    enabled: true
+    daemon_reload: true
+
+# DST-R4, step "verify". The rule counts for a connection from outside only, so this
+# check comes from the controller.
+- name: Check the public port from the controller against the profile
+  ansible.builtin.command:
+    argv: ["{{ pqtk_probe }}", check, --profile, "{{ pqtk_profile }}",
+           "{{ pqtk_address }}:{{ pqtk_frontend_public_port }}"]
+  delegate_to: localhost
+  become: false
+  register: pqtk_frontend_public
+  changed_when: false
+  until: pqtk_frontend_public.rc == 0
+  retries: 5
+  delay: 3
+  tags: [pqtk_frontend_confirm]
+
+- name: Cancel the automatic revert
+  ansible.builtin.command: systemctl stop pqtk-frontend-revert.timer
+  changed_when: true
+  tags: [pqtk_frontend_confirm]
+
+- name: Report the result
+  ansible.builtin.debug:
+    msg: >-
+      Port {{ pqtk_frontend_public_port }} of this host fits the profile {{ pqtk_profile }}.
+      The front end is the unit pqtk-frontend (method {{ pqtk_frontend_method }}); the old server is its
+      backend at {{ pqtk_frontend_backend }}. To go back: sudo sh {{ pqtk_frontend_state_dir }}/rollback.sh
+  tags: [pqtk_frontend_confirm]

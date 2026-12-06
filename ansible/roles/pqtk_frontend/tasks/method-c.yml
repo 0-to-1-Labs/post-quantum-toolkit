@@ -1,0 +1,15 @@
+---
+# Method c: a package from a repository that the organization trusts. The project found
+# no such repository that it can test (specs/03, "Method C"; tested 2026-12-06 on
+# Debian 12): the nginx.org package and the HAProxy community package link the OpenSSL 3.0
+# of the system, and Debian has no backport of OpenSSL, nginx, or HAProxy. So the role
+# has no untested install step for this method. It says so and changes nothing.
+- name: Stop for method c
+  ansible.builtin.fail:
+    msg: >-
+      Method c is not available. The project found no package repository with a
+      PQ-capable nginx or HAProxy for Debian 12, Ubuntu 22.04, or Ubuntu 24.04 that it can
+      test: the nginx.org and the HAProxy community packages use the OpenSSL 3.0 of the
+      system. Use method a (a container) or method b (a static binary). If your
+      organization has such a package, install it by your own means and check it with:
+      pqtk-probe check --profile {{ pqtk_profile }} <host>:<port>

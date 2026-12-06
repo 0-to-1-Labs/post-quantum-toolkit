@@ -1,0 +1,69 @@
+---
+# Assess each host for the distro remediation (specs/03, step 1). This playbook changes
+# nothing on a host. It writes the report on the controller: JSON and a text table.
+#
+#   ansible-playbook -i inventory ansible/frontend-assess.yml
+#
+# The outside check needs `pqtk-probe` on the controller. For a host with no Ansible:
+#   sudo sh ansible/roles/pqtk_frontend_facts/files/pqtk-frontend-facts.sh --text
+- name: Assess each host
+  hosts: "{{ pqtk_hosts | default('all') }}"
+  gather_facts: false
+  vars:
+    pqtk_probe: pqtk-probe
+    pqtk_address: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
+  roles:
+    - pqtk_frontend_facts
+  tasks:
+    - name: Check each TLS port from outside with the probe
+      ansible.builtin.command:
+        argv: ["{{ pqtk_probe }}", tls, --json, "{{ pqtk_address }}:{{ item }}"]
+      delegate_to: localhost
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      register: pqtk_frontend_probe_runs
+      loop: "{{ pqtk_frontend_host | pqtk_frontend_ports }}"
+
+    - name: Add the outside check to the report entry
+      ansible.builtin.set_fact:
+        pqtk_frontend_host: >-
+          {{ pqtk_frontend_host | pqtk_frontend_probes(
+               pqtk_frontend_probe_runs.results
+               | selectattr('stdout', 'match', '^\{')
+               | map(attribute='stdout') | map('from_json')
+               | zip(pqtk_frontend_probe_runs.results | selectattr('stdout', 'match', '^\{')
+                     | map(attribute='item'))
+               | map('pqtk_frontend_with_port') | list) }}
+
+- name: Write the fleet report
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    pqtk_report_dir: "{{ lookup('ansible.builtin.env', 'PWD') }}"
+    pqtk_assessed: >-
+      {{ groups['all'] | select('in', hostvars) | map('extract', hostvars)
+         | selectattr('pqtk_frontend_host', 'defined') | map(attribute='inventory_hostname') | sort }}
+    pqtk_report:
+      schema: 1
+      hosts: "{{ dict(pqtk_assessed | zip(pqtk_assessed | map('extract', hostvars, 'pqtk_frontend_host'))) }}"
+      not_reached: "{{ groups['all'] | difference(pqtk_assessed) | sort }}"
+  tasks:
+    - name: Write the report as JSON
+      ansible.builtin.copy:
+        content: "{{ pqtk_report | to_nice_json }}\n"
+        dest: "{{ pqtk_report_dir }}/pqtk-frontend-report.json"
+        mode: "0600"
+      check_mode: false
+
+    - name: Write the report as a table
+      ansible.builtin.copy:
+        content: "{{ pqtk_report | pqtk_frontend_table }}"
+        dest: "{{ pqtk_report_dir }}/pqtk-frontend-report.txt"
+        mode: "0600"
+      check_mode: false
+
+    - name: Show the table
+      ansible.builtin.debug:
+        msg: "{{ (pqtk_report | pqtk_frontend_table).splitlines() }}"

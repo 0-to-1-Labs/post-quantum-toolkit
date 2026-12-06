@@ -1,0 +1,19 @@
+# Written by the PQTK role pqtk_frontend (method b). The front end is a static nginx with
+# OpenSSL {{ pqtk_frontend_versions.openssl }} inside the binary. It does not use the OpenSSL of the system.
+[Unit]
+Description=PQTK front end with post-quantum key exchange (static nginx {{ pqtk_frontend_versions.nginx }})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+RuntimeDirectory=pqtk-frontend
+LogsDirectory=pqtk-frontend
+ExecStartPre=/bin/mkdir -p {{ pqtk_frontend_state_dir }}/tmp
+ExecStartPre=/opt/pqtk/nginx/sbin/nginx -t -q -c /etc/pqtk-frontend/nginx.conf
+ExecStart=/opt/pqtk/nginx/sbin/nginx -c /etc/pqtk-frontend/nginx.conf -g 'daemon off;'
+ExecReload=/opt/pqtk/nginx/sbin/nginx -s reload -c /etc/pqtk-frontend/nginx.conf
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+---
+# Take the PQTK front end away and give the old server its public port again (specs/03,
+# DST-R6). It runs the script that the apply playbook left on the host.
+#
+#   ansible-playbook -i inventory ansible/frontend-rollback.yml
+- name: Roll the front end back
+  hosts: "{{ pqtk_hosts | default('all') }}"
+  gather_facts: false
+  vars:
+    pqtk_frontend_state_dir: /var/lib/pqtk-frontend
+  tasks:
+    # The file `method` is there while the host has a front end of this project.
+    - name: Look for a front end of this project
+      ansible.builtin.stat:
+        path: "{{ pqtk_frontend_state_dir }}/method"
+      become: true
+      register: pqtk_frontend_script
+
+    - name: Report a host with no front end of this project
+      ansible.builtin.debug:
+        msg: This host has no PQTK front end. Nothing to roll back.
+      when: not pqtk_frontend_script.stat.exists
+
+    - name: Run the rollback script
+      ansible.builtin.command: /bin/sh {{ pqtk_frontend_state_dir }}/rollback.sh
+      become: true
+      changed_when: true
+      when: pqtk_frontend_script.stat.exists

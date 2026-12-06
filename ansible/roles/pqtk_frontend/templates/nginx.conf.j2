@@ -1,0 +1,36 @@
+# Written by the PQTK role pqtk_frontend (method b): the config of the static nginx under
+# /opt/pqtk/nginx. The system nginx and its config are another program.
+user www-data;
+worker_processes auto;
+error_log stderr notice;
+pid /run/pqtk-frontend/nginx.pid;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    # The TLS settings of the profile {{ pqtk_profile }}: the fragment of pqtk-config.
+    include /etc/pqtk-frontend/tls-fragment.conf;
+
+    access_log /var/log/pqtk-frontend/access.log pqtk_json;
+    server_tokens off;
+    client_body_temp_path {{ pqtk_frontend_state_dir }}/tmp/body;
+    proxy_temp_path {{ pqtk_frontend_state_dir }}/tmp/proxy;
+
+    server {
+        listen {{ pqtk_frontend_port }} ssl default_server;
+        listen [::]:{{ pqtk_frontend_port }} ssl default_server;
+        ssl_certificate {{ pqtk_frontend_cert_file }};
+        ssl_certificate_key {{ pqtk_frontend_key_file }};
+
+        location / {
+            proxy_pass http://{{ pqtk_frontend_backend }};
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            # The old server gets the address of the client in this header (DST-R11).
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto https;
+        }
+    }
+}

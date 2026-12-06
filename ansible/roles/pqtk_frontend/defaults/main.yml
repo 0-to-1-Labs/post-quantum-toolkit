@@ -1,0 +1,42 @@
+---
+# The method (specs/03): a = a spec 01 image as a container, b = a static nginx binary,
+# c = a package from a repository that you trust.
+pqtk_frontend_method: a
+pqtk_profile: pq-required
+
+# The port that clients use, and the port of the new front end. The front end is tested
+# on its own port first; then a firewall rule sends the public port to it.
+pqtk_frontend_public_port: 443
+pqtk_frontend_port: 8443
+# The old server, as the backend of the front end: host:port, plain HTTP.
+pqtk_frontend_backend: 127.0.0.1:80
+
+# The certificate and the key of the host. The front end reads them in place.
+# Default: the one pair that the assess step found.
+pqtk_frontend_cert: ""
+pqtk_frontend_key: ""
+# The front end reads the key through this group. The role makes the group, gives it
+# to the key file, and adds read permission for the group. It makes no copy of the key.
+pqtk_frontend_key_group: pqtk-cert
+
+# Method a. The image, in one of two forms:
+#   a reference with a digest:   registry/pqtk-nginx@sha256:<64 hex>
+#   an archive on the controller (docker save or podman save), and its SHA-256 checksum.
+pqtk_frontend_image: ""
+pqtk_frontend_image_archive: ""
+pqtk_frontend_image_archive_sha256: ""
+# docker or podman. Default: docker if the host has a working Docker, else podman.
+pqtk_frontend_runtime: ""
+
+# Method b. The archive of the static nginx on the controller (tools/static-nginx), and
+# its SHA-256 checksum. The role checks the checksum on the host before it unpacks.
+pqtk_frontend_binary_archive: ""
+pqtk_frontend_binary_sha256: ""
+# The config generator of this project, on the controller (specs/02).
+pqtk_config_command: pqtk-config
+
+# The automatic revert of the port move runs after this time if the check from the
+# controller does not confirm the new front end.
+pqtk_frontend_confirm_seconds: 120
+pqtk_frontend_state_dir: /var/lib/pqtk-frontend
+pqtk_probe: pqtk-probe

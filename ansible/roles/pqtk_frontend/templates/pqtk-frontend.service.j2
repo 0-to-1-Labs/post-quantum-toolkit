@@ -1,0 +1,27 @@
+# Written by the PQTK role pqtk_frontend (method a). The front end is the image
+# {{ pqtk_frontend_image_ref }} in a container, on the network of the host.
+[Unit]
+Description=PQTK front end with post-quantum key exchange (container)
+After=network-online.target {{ 'docker.service' if pqtk_frontend_rt == 'docker' else '' }}
+Wants=network-online.target
+{% if pqtk_frontend_rt == 'docker' %}
+Requires=docker.service
+{% endif %}
+
+[Service]
+ExecStartPre=-/usr/bin/{{ pqtk_frontend_rt }} rm -f pqtk-frontend
+ExecStart=/usr/bin/{{ pqtk_frontend_rt }} run --rm --name pqtk-frontend --network host \
+    --group-add {{ pqtk_frontend_gid }} \
+    -v {{ pqtk_frontend_cert_file }}:/certs/tls.crt:ro \
+    -v {{ pqtk_frontend_key_file }}:/certs/tls.key:ro \
+    -e PQTK_PROFILE={{ pqtk_profile }} \
+    -e PQTK_LISTEN={{ pqtk_frontend_port }} \
+    -e PQTK_BACKEND={{ pqtk_frontend_backend }} \
+    -e PQTK_SERVICE={{ inventory_hostname }} \
+    {{ pqtk_frontend_image_ref }}
+ExecStop=/usr/bin/{{ pqtk_frontend_rt }} stop pqtk-frontend
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

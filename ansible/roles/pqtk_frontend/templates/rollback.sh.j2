@@ -1,0 +1,29 @@
+#!/bin/sh
+# Take the PQTK front end away and give the old server its public port again (DST-R5,
+# DST-R6). The role runs this script when a step fails; a timer runs it when the check
+# of the new public port does not come; and you can run it at any later time:
+#   sudo sh {{ pqtk_frontend_state_dir }}/rollback.sh
+# With the word `port` it only moves the public port back, and the front end stays.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+state='{{ pqtk_frontend_state_dir }}'
+systemctl disable --now pqtk-frontend-port.service >/dev/null 2>&1
+nft delete table inet pqtk_frontend >/dev/null 2>&1
+if [ "${1:-}" = port ] || [ "${1:-}" = timer ]; then
+    logger -t pqtk-frontend "the public port is back at the old server" 2>/dev/null
+    exit 0
+fi
+systemctl stop pqtk-frontend-revert.timer >/dev/null 2>&1
+systemctl disable --now pqtk-frontend.service >/dev/null 2>&1
+rm -f /etc/systemd/system/pqtk-frontend.service /etc/systemd/system/pqtk-frontend-port.service
+systemctl daemon-reload
+# The key file gets the owner, the group, and the mode from before the run.
+if [ -f "$state/key.before" ]; then
+    read -r mode owner group path <"$state/key.before"
+    chown "$owner:$group" "$path" && chmod "$mode" "$path"
+fi
+rm -f "$state/method" "$state/port.nft" "$state/key.before" "$state/image" "$state/image.tar"
+# Method b: the static nginx and its config. No other program uses these directories.
+rm -rf /opt/pqtk/nginx /etc/pqtk-frontend "$state/tmp" "$state/binary.tar.gz"
+logger -t pqtk-frontend "the PQTK front end is gone; the old server has the public port" 2>/dev/null
+exit 0

@@ -1,0 +1,203 @@
+---
+# Method b: a static nginx with OpenSSL 3.5 inside the binary, under /opt/pqtk/nginx, as
+# a systemd unit beside the system package. For a host with no container runtime.
+# The master process runs as root, as the system nginx does, so it reads the key in
+# place; the key file does not change.
+- name: Check the settings of the binary
+  ansible.builtin.assert:
+    that:
+      - pqtk_frontend_binary_archive | length > 0
+      - pqtk_frontend_binary_sha256 is match('^[0-9a-f]{64}$')
+    fail_msg: >-
+      Method b needs pqtk_frontend_binary_archive (the archive of tools/static-nginx on the
+      controller) and pqtk_frontend_binary_sha256 (64 hex).
+    quiet: true
+
+# These tasks read only.
+- name: Read the state of an earlier run
+  ansible.builtin.shell: |
+    cat {{ pqtk_frontend_state_dir }}/binary.sha256 2>/dev/null || echo none
+    cat /etc/pqtk-frontend/nginx.conf 2>/dev/null | sha256sum | cut -d' ' -f1
+    systemctl is-active pqtk-frontend.service 2>/dev/null || true
+    systemctl is-active pqtk-frontend-port.service 2>/dev/null || true
+    cat {{ pqtk_frontend_state_dir }}/profile 2>/dev/null || echo none
+  become: true
+  register: pqtk_frontend_now
+  changed_when: false
+  check_mode: false
+
+- name: Decide whether the host needs a change
+  ansible.builtin.set_fact:
+    pqtk_frontend_change: >-
+      {{ pqtk_frontend_now.stdout_lines[0] != pqtk_frontend_binary_sha256
+         or pqtk_frontend_now.stdout_lines[1]
+            != lookup('ansible.builtin.template', 'nginx.conf.j2') | hash('sha256')
+         or pqtk_frontend_now.stdout_lines[2] != 'active'
+         or pqtk_frontend_now.stdout_lines[3] != 'active'
+         or pqtk_frontend_now.stdout_lines[4] != pqtk_profile }}
+
+- name: Show the plan (check mode makes no change)
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Plan, method b. Unpack the static nginx (checksum ' ~ pqtk_frontend_binary_sha256[:12]
+         ~ '...) under /opt/pqtk/nginx. Write /etc/pqtk-frontend/nginx.conf with the TLS fragment of'
+         ~ ' pqtk-config for the profile ' ~ pqtk_profile ~ ', port ' ~ pqtk_frontend_port
+         ~ ', backend ' ~ pqtk_frontend_backend ~ '. Run it as the unit pqtk-frontend. Check it with'
+         ~ ' the probe from the controller. Then send port ' ~ pqtk_frontend_public_port
+         ~ ' from outside to it with one nftables rule (unit pqtk-frontend-port). The system'
+         ~ ' nginx, its config, the key file, and the OpenSSL package do not change.'
+         if pqtk_frontend_change else 'The host has the front end of this plan already.' }}
+  changed_when: pqtk_frontend_change and ansible_check_mode
+
+- name: Set the front end up, prove it, move the public port, or go back
+  when: pqtk_frontend_change and not ansible_check_mode
+  become: true
+  block:
+    - name: Install nftables from the distribution
+      ansible.builtin.apt:
+        name: nftables
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+        install_recommends: false
+
+    - name: Make the directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: ["{{ pqtk_frontend_state_dir }}", /etc/pqtk-frontend]
+
+    - name: Write the rollback script
+      ansible.builtin.template:
+        src: rollback.sh.j2
+        dest: "{{ pqtk_frontend_state_dir }}/rollback.sh"
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Copy the archive of the static nginx to the host
+      ansible.builtin.copy:
+        src: "{{ pqtk_frontend_binary_archive }}"
+        dest: "{{ pqtk_frontend_state_dir }}/binary.tar.gz"
+        owner: root
+        group: root
+        mode: "0600"
+
+    # DST-R9, the part that is possible today: the archive on the host is the one of the
+    # plan. A wrong or changed archive stops the role before anything is unpacked.
+    - name: Check the checksum of the archive on the host
+      ansible.builtin.shell: >-
+        echo '{{ pqtk_frontend_binary_sha256 }}  {{ pqtk_frontend_state_dir }}/binary.tar.gz' | sha256sum -c -
+      changed_when: false
+
+    # The archive holds opt/pqtk/nginx only. tar refuses a path outside the root.
+    - name: Unpack the static nginx
+      ansible.builtin.shell: |
+        set -eu
+        tar -tzf '{{ pqtk_frontend_state_dir }}/binary.tar.gz' | grep -v '^opt/pqtk/nginx/' && exit 1
+        tar -xzf '{{ pqtk_frontend_state_dir }}/binary.tar.gz' -C / --no-same-owner
+        /opt/pqtk/nginx/sbin/nginx -V 2>&1 | sed -n 's/^built with OpenSSL \([0-9.]*\).*/\1/p'
+        sed -n 's/^nginx //p' /opt/pqtk/nginx/VERSIONS
+      register: pqtk_frontend_unpacked
+      changed_when: true
+
+    - name: Read the versions of the binary
+      ansible.builtin.set_fact:
+        pqtk_frontend_versions:
+          openssl: "{{ pqtk_frontend_unpacked.stdout_lines[0] }}"
+          nginx: "{{ pqtk_frontend_unpacked.stdout_lines[1] }}"
+
+    # DST-R10: the TLS settings come from the config generator of the project, for the
+    # versions that the binary reports. The generator refuses a pair with no tested entry.
+    - name: Render the TLS fragment with the config generator
+      ansible.builtin.command: >-
+        {{ pqtk_config_command }} generate --server nginx
+        --server-version {{ pqtk_frontend_versions.nginx }}
+        --tls-lib openssl --tls-lib-version {{ pqtk_frontend_versions.openssl }}
+        --profile {{ pqtk_profile }}
+      delegate_to: localhost
+      become: false
+      register: pqtk_frontend_fragment
+      changed_when: false
+
+    - name: Write the TLS fragment
+      ansible.builtin.copy:
+        content: "{{ pqtk_frontend_fragment.stdout }}\n"
+        dest: /etc/pqtk-frontend/tls-fragment.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Write the config of the front end
+      ansible.builtin.template:
+        src: nginx.conf.j2
+        dest: /etc/pqtk-frontend/nginx.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Write the unit of the front end
+      ansible.builtin.template:
+        src: pqtk-frontend-static.service.j2
+        dest: /etc/systemd/system/pqtk-frontend.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Record the method
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        echo b > '{{ pqtk_frontend_state_dir }}/method'
+        echo '{{ pqtk_frontend_binary_sha256 }}' > '{{ pqtk_frontend_state_dir }}/binary.sha256'
+        echo '{{ pqtk_profile }}' > '{{ pqtk_frontend_state_dir }}/profile'
+      changed_when: true
+
+    - name: Check that the old server answers as the backend
+      ansible.builtin.command: curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://{{ pqtk_frontend_backend }}/
+      register: pqtk_frontend_backend_check
+      changed_when: false
+      failed_when: pqtk_frontend_backend_check.rc != 0 or pqtk_frontend_backend_check.stdout | trim == '000'
+
+    - name: Start the front end on its own port
+      ansible.builtin.systemd:
+        name: pqtk-frontend.service
+        state: restarted
+        enabled: true
+        daemon_reload: true
+
+    # DST-R4. The host has no probe, so the check of the test port comes from the
+    # controller. A firewall that blocks the test port stops the role here, with no change
+    # of the public port.
+    - name: Check the front end on its own port from the controller against the profile
+      ansible.builtin.command:
+        argv: ["{{ pqtk_probe }}", check, --profile, "{{ pqtk_profile }}",
+               "{{ pqtk_address }}:{{ pqtk_frontend_port }}"]
+      delegate_to: localhost
+      become: false
+      register: pqtk_frontend_check
+      changed_when: false
+      until: pqtk_frontend_check.rc == 0
+      retries: 10
+      delay: 3
+
+    - name: Move the public port and check it from outside
+      ansible.builtin.include_tasks:
+        file: port-move.yml
+        apply:
+          become: true
+
+  rescue:
+    - name: Take the front end away and give the old server its port
+      ansible.builtin.command: /bin/sh {{ pqtk_frontend_state_dir }}/rollback.sh
+      changed_when: true
+      failed_when: false
+
+    - name: Stop with the reason
+      ansible.builtin.fail:
+        msg: >-
+          The role did not set the front end up: the step "{{ ansible_failed_task.name }}"
+          failed. The old server has the public port, and the state from before the run is back.

@@ -1,0 +1,15 @@
+---
+# Give each host a TLS front end with post-quantum key exchange (specs/03).
+#
+#   ansible-playbook -i inventory ansible/frontend-apply.yml --check        # the plan only
+#   ansible-playbook -i inventory ansible/frontend-apply.yml \
+#     -e pqtk_frontend_image=registry.example/pqtk-nginx@sha256:<64 hex>
+#
+# Run ansible/frontend-assess.yml first. The old server and the system OpenSSL stay as
+# they are. To go back at any time: ansible/frontend-rollback.yml
+- name: Set up the front end
+  hosts: "{{ pqtk_hosts | default('all') }}"
+  gather_facts: false
+  roles:
+    - pqtk_frontend_facts
+    - pqtk_frontend

@@ -797,17 +797,26 @@ class Harness:
 
     # -- SSH hosts and Ansible (specs/07) ----------------------------------
 
-    def start_ssh_host(self, image: str, alias: str, *, timeout: float = 120) -> Container:
+    def start_ssh_host(
+        self, image: str, alias: str, *, timeout: float = 120, volumes: Sequence[str] = ()
+    ) -> Container:
         """Start one test host (``tools/ssh-host``) and give the controller access to it.
 
         The host runs systemd, so the container is privileged. The public key of this
         run goes into the account ``admin``; the private key stays in the work volume.
         """
         self._ansible_setup()
+        # A nested container runtime needs a real file system for its storage: the overlay
+        # driver does not work on the overlay file system of this container.
+        mounts = [
+            part
+            for index, path in enumerate(volumes)
+            for part in ("-v", f"{self.make_volume(f'{alias}-{index}')}:{path}")
+        ]
         host = self.start(
             image, alias, certs=False,
             docker_args=["--privileged", "--cgroupns=host",
-                         "-v", "/sys/fs/cgroup:/sys/fs/cgroup:rw"],
+                         "-v", "/sys/fs/cgroup:/sys/fs/cgroup:rw", *mounts],
         )  # fmt: skip
         key = self.ansible_shell(f"cat {ANSIBLE_WORK}/id.pub").stdout.strip()
         deadline = time.monotonic() + timeout
@@ -853,6 +862,12 @@ class Harness:
             "-v", f"{self._ansible_volume}:{ANSIBLE_WORK}", "-w", ANSIBLE_WORK,
             "-v", f"{REPO_ROOT / 'ansible'}:/ansible:ro",
             "-v", f"{REPO_ROOT / 'profiles.toml'}:/profiles.toml:ro",
+            # The config generator of the repository, for a role that renders a TLS fragment:
+            # `python3 -m pqtk_config.cli` with PYTHONPATH=/repo/python.
+            "-v", f"{REPO_ROOT / 'python'}:/repo/python:ro",
+            "-v", f"{REPO_ROOT / 'profiles.toml'}:/repo/profiles.toml:ro",
+            "-v", f"{REPO_ROOT / 'support.toml'}:/repo/support.toml:ro",
+            "-e", "PYTHONPATH=/repo/python", "-e", "PYTHONDONTWRITEBYTECODE=1",
             self.ansible_image, "sh", "-c", script,
             check=check, timeout=timeout,
         )  # fmt: skip

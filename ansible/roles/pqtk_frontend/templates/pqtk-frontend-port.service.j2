@@ -1,0 +1,16 @@
+# Written by the PQTK role pqtk_frontend. This unit is the move of the public port: while
+# it is active, a firewall rule sends port {{ pqtk_frontend_public_port }} from outside to the front end on
+# port {{ pqtk_frontend_port }}. Stop it, and the old server has its port again.
+[Unit]
+Description=PQTK front end: send the public port {{ pqtk_frontend_public_port }} to port {{ pqtk_frontend_port }}
+After=pqtk-frontend.service
+BindsTo=pqtk-frontend.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f {{ pqtk_frontend_state_dir }}/port.nft
+ExecStop=/usr/sbin/nft delete table inet pqtk_frontend
+
+[Install]
+WantedBy=multi-user.target

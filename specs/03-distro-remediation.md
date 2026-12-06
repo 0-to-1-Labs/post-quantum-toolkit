@@ -26,9 +26,8 @@ These distros run a large share of production hosts. Teams on them cannot wait f
 
 ## Existing work
 
-- GetPageSpeed sells nginx packages that bundle OpenSSL 3.5.
-- HAProxy vendor packages include hybrid groups.
-- Backport repositories may carry newer builds. Verify per distro.
+- GetPageSpeed has nginx packages for Debian and Ubuntu by subscription; its install step contacts the vendor (P: its repository page, read 2026-12-06). Not tested.
+- The nginx.org package for Debian 12 (1.30.8) and the HAProxy community package (`haproxy.debian.net`, 3.2.28) link the OpenSSL 3.0 of the system. Debian 12 has no backport of OpenSSL, nginx, or HAProxy (T, 2026-12-06). So no free repository gives a PQ-capable build there. Ubuntu was not tested for this.
 
 ## Design
 
@@ -39,6 +38,17 @@ The role assesses the host and then applies one of three methods. The user can f
 | A. Sidecar container | Runs the spec 01 image on the host with Docker or Podman. Moves the public port to it. The old server becomes the backend. | Default. A container runtime exists or can be installed. |
 | B. Static binary | Installs an nginx binary that statically links OpenSSL 3.5 under `/opt/pqtk/`. Runs it as a systemd unit beside the system package. | No container runtime allowed. |
 | C. Vendor or backport package | Enables a trusted repository that carries a PQ-capable build. | The organization already trusts that repository. |
+
+### What is built (2026-12-06; `plans/distro-remediation.md`)
+
+The user decided: all three methods, the container runtime that the host has, and a firewall rule for the move of the public port.
+
+- **The port move.** The new front end listens on its own port (8443) on the network of the host. An nftables rule in the `prerouting` hook sends the public port from outside to that port. The old server keeps its config and is the backend on `127.0.0.1:80`. A systemd unit, `pqtk-frontend-port`, holds the rule: stop it, and the old server has the public port. Tested: before the rule the probe sees `X25519` on 443, with the rule `X25519MLKEM768`, and after its removal `X25519` again. A connection that starts on the host itself does not pass the rule.
+- **Method A.** The image runs with `--network host` as the unit `pqtk-frontend`, with Docker if the host has a working Docker, else with Podman (the role installs Podman from the distribution if neither is there). The image is named by a digest, or comes as an archive with a SHA-256 checksum; the unit names the image by its id. The container reads the key through a group (`--group-add`), because it runs as a user with no rights. Tested with Podman 4.3.1, Podman 3.4.4, and Docker 29.1.3.
+- **Method B.** `tools/static-nginx/Dockerfile` builds unmodified nginx 1.30.8 with OpenSSL 3.5.10 linked into the binary, on Ubuntu 22.04 (the oldest C library of the three). Each source is pinned by SHA-256. The role checks the checksum of the archive on the host, unpacks it under `/opt/pqtk/nginx`, and takes the TLS settings from `pqtk-config generate` (DST-R10). The host needs no container runtime.
+- **Method C is not available.** No repository was found that the project can test (see "Existing work"). The role stops with that reason. It has no install step that no test covers.
+- **The rollback.** A script on the host, `/var/lib/pqtk-frontend/rollback.sh`. The role runs it when a step fails; a timer runs its port part when the check from the controller does not come; the rollback playbook runs it at any later time.
+- **DST-R9 is partly open.** The role checks a digest or a checksum. A signature check needs a published release and the release key; both wait for the user.
 
 ### Flow
 
@@ -67,12 +77,16 @@ The pipeline publishes the binary with a checksum, a signature, and provenance. 
 - **DST-R6** A separate `rollback` playbook restores the original state at any later time.
 - **DST-R7** The role is idempotent. A second run makes no change.
 - **DST-R8** The assess step works alone and produces a JSON and a text report per host.
-- **DST-R9** The role verifies the signature of each binary or image before use.
+- **DST-R9** The role verifies the signature of each binary or image before use. Built so far: the role accepts an image only by its digest, or an archive only with a SHA-256 checksum that it checks on the host. The signature check is open until a release exists (2026-12-06).
 - **DST-R10** The role uses spec 02 to render the TLS fragment.
 - **DST-R11** The role preserves client IP addresses to the backend (PROXY protocol or `X-Forwarded-For`), and documents the change.
 - **DST-R12** A systemd timer or a documented procedure keeps the front end patched.
 - **DST-R13** RHEL 9 and Amazon Linux 2023 support follows in version 2, after their OpenSSL status is verified.
 - **DST-R14** A plain shell script offers the assess step for hosts without Ansible.
+- **DST-R15** The role does not change the config of the old server. The move of the public port is one firewall rule, and its removal gives the old server the port again.
+- **DST-R16** A timer on the host moves the public port back when the check from the controller does not come in a set time (default 120 seconds).
+- **DST-R17** With method C the role stops with the reason and changes nothing, as long as no repository exists that a test covers.
+- **DST-R18** The assess report and the docs say that tools on the host with OpenSSL 3.0 cannot connect to a front end with the profile `pq-required`.
 
 ## Security requirements
 
@@ -82,7 +96,7 @@ The pipeline publishes the binary with a checksum, a signature, and provenance. 
 
 ## Validation
 
-- Molecule scenarios per distro and per method, each with: assess, apply, verify, idempotence, rollback.
+- The pytest harness (user decision, 2026-12-05; no Molecule) with a systemd container per distribution (`tools/distro-host`) and the stock nginx on port 443, per method: assess, apply, verify, idempotence, rollback. The containers are privileged, and a nested container runtime needs a volume for its storage.
 - A forced-failure scenario proves the automatic rollback.
 - Each scenario asserts the negotiated group with `pqtk-probe`.
 
@@ -93,10 +107,13 @@ The pipeline publishes the binary with a checksum, a signature, and provenance. 
 
 ## Open questions
 
-1. Is method A acceptable as the default for enterprise users without containers on hosts?
+1. Is method A acceptable as the default for enterprise users without containers on hosts? Method B exists for them (built 2026-12-06).
 2. Does a static nginx build with OpenSSL 3.5 meet enterprise FIPS needs? Probably not. Decide on an AWS-LC FIPS variant.
 3. Should the role handle Apache httpd as the existing server in version 1?
-4. Which backport repositories exist today for each distro?
+4. Answered 2026-12-06 for Debian 12 (T): none with a PQ-capable build. Ubuntu is not checked.
+5. The old server must answer plain HTTP on the backend address. Should the role support an old server that has TLS only (a TLS backend on `127.0.0.1:443`)?
+6. Port 8443 of the front end is open from outside also. Should the role bind it to the host only, or close it with a second rule?
+7. The static nginx has no HTTP/2 and no stream module in its config. Which modules does version 1 need?
 
 ## Facts to verify
 

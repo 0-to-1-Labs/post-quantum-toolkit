@@ -15,7 +15,7 @@ FROM ${SSH_HOST_DEBIAN13_IMAGE}
 # hadolint ignore=DL3008
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        ansible-core openssh-client \
+        ansible-core openssh-client python3-jsonschema \
     && rm -rf /var/lib/apt/lists/* \
     && ansible --version
 COPY --from=probe /pqtk-probe /usr/local/bin/pqtk-probe

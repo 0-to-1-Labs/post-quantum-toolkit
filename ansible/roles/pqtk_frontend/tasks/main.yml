@@ -1,0 +1,43 @@
+---
+# Give the host a TLS front end with post-quantum key exchange (specs/03).
+# The role pqtk_frontend_facts runs first.
+- name: Report a host that the role does not change
+  ansible.builtin.debug:
+    msg: "{{ pqtk_frontend_host.findings | select('search', 'changes nothing') | first }}"
+  when: not pqtk_frontend_host.supported
+
+- name: Stop for a host that the role does not change
+  ansible.builtin.meta: end_host
+  when: not pqtk_frontend_host.supported
+
+- name: Read the certificate and the key of the host
+  ansible.builtin.set_fact:
+    pqtk_frontend_cert_file: >-
+      {{ pqtk_frontend_cert or (pqtk_frontend_host.certificates | map(attribute='file') | unique | list
+                                | first | default('')) }}
+    pqtk_frontend_key_file: >-
+      {{ pqtk_frontend_key or (pqtk_frontend_host.key_files | map(attribute='file') | unique | list
+                               | first | default('')) }}
+    pqtk_address: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
+
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - pqtk_frontend_method in ['a', 'b', 'c']
+      - pqtk_profile in ['pq-required', 'compat', 'cnsa']
+      - pqtk_frontend_port | int > 1024
+      - pqtk_frontend_port | int != pqtk_frontend_public_port | int
+      - pqtk_frontend_cert_file is match('^/[A-Za-z0-9_./-]+$')
+      - pqtk_frontend_key_file is match('^/[A-Za-z0-9_./-]+$')
+      - pqtk_frontend_cert or pqtk_frontend_host.certificates | map(attribute='file') | unique | list | length == 1
+      - pqtk_frontend_backend is match('^[A-Za-z0-9_.-]+:[0-9]+$')
+      - pqtk_frontend_host.systemd
+    fail_msg: >-
+      The role needs: a method a, b, or c; a profile; a front end port above 1024 that is
+      not the public port; one certificate and one key (set pqtk_frontend_cert and
+      pqtk_frontend_key when the host has more than one pair, or none in a server config);
+      a backend as host:port; and systemd.
+    quiet: true
+
+- name: Run the method
+  ansible.builtin.include_tasks: "method-{{ pqtk_frontend_method }}.yml"

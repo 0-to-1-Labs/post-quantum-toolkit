@@ -88,7 +88,17 @@ The timer sets `AccuracySec=1s`: the default accuracy of a systemd timer is one 
 ### Part 3: Key inventory and rotation
 
 - **Host keys:** generate a new key of the target type, publish it with `UpdateHostKeys` so clients learn it, keep the old key for a window, then remove it.
+  The role has two steps, and each one is a run of its own (`pqtk_hostkey_step`):
+  - `add` makes an `ssh-mldsa44-ed25519` key and a new RSA 3072 key on the host, and serves them together with the old keys. It uses the lockout protection of Part 2.
+  - `remove` serves the two new keys only and deletes the old key files. It stops unless the step `add` is older than the window (default 30 days), or the user forces it.
+  - **The removal is the dangerous step (T, 2026-12-06).** A 10.6 client that logged in during the window learns the new keys and connects with no warning after the removal. A client that was away refuses the host ("Host key verification failed"). No revert on the host can find that out.
+  - The role runs only where OpenSSH knows `ssh-mldsa44-ed25519` (10.6 or later). On an older host it reports the reason and makes no key (user decision, 2026-12-06): an RSA 3072 key alone gives no protection, and each key change is a risk.
+  - The role writes one drop-in file, `10-pqtk-hostkey.conf`, on each family (user decision, 2026-12-06). The crypto policy of Fedora 45 cannot name the type: a module with `MLDSA44-ED25519` writes `ssh-mldsa44-ed25519@openssh.com`, and `sshd -t` then fails (T; UG-21).
+  - OpenSSH 10.4 and 10.5 have the experimental name `ssh-mldsa44-ed25519@openssh.com` (T: Ubuntu 26.10 has 10.5p1). The role does not treat it as the type.
 - **User keys:** report every weak key with its owner and last use, where logs allow. Rotation of user keys needs the user, so the tool produces instructions and tracks progress.
+  The last use is the time of the last "Accepted publickey" line with the key's fingerprint in the journal of the host. "No login in the log" is not proof of no use: a log has an end.
+  The assess playbook writes `pqtk-ssh-user-keys.txt`: each key with its last use, the numbers per class, and the steps for a user. A new run shows the progress.
+  A PQ user key logs in to a default OpenSSH 10.6 server (T: Debian forky). Fedora 45 refuses it: the crypto policy keeps the type out of `PubkeyAcceptedAlgorithms` (T). The tool does not change that list.
 - **Host keys and user keys are signatures.** Under `00-context.md` section 1.6, an attacker who can attack a classical signature can impersonate a host or a user. A larger classical key is not a fix.
 - **Target type (changed 2026-12-04):** `ssh-mldsa44-ed25519` where the server and every client have OpenSSH 10.6 or later (`00-context.md` section 4.5). It is a composite of ML-DSA-44 and Ed25519; its protection comes from the ML-DSA part. The role adds this host key and keeps a classical host key for older clients, and the report says that a client that uses the classical key has no protection against a forged host key.
 - **Where OpenSSH is older than 10.6:** no PQ signature key type exists. The role reports that as a finding with no fix on that version. A classical key is a compatibility choice there, not a safe state. The target is a setting.
@@ -99,7 +109,12 @@ The report gives each key a class: `hybrid` for `ssh-mldsa44-ed25519`, `classica
 
 ### Part 4: Client configuration
 
-A generated `ssh_config` fragment for workstations and CI runners, with the same profiles.
+A generated `ssh_config` fragment for workstations and CI runners, with the same profiles (user decision, 2026-12-06: a role, a documented fragment, and a generator command).
+
+- **The role `pqtk_ssh_client`** (playbook `ansible/ssh-client.yml`) for managed hosts. It asks the client binary, as the server role does. Debian and Ubuntu get `/etc/ssh/ssh_config.d/10-pqtk.conf`. The Red Hat family gets a crypto policy module `PQTK-SSH-CLIENT` with the scope `openssh-client` for the key exchange; the server list of the host does not change, and `sshd` does not restart (T).
+- **The command `pqtk-config ssh-client`** prints the fragment for the `ssh` binary of the host where it runs. It writes no file.
+- Under `pq-required`, the client refuses a server with no hybrid key exchange (T: OpenSSH 7.4 server). On OpenSSH 10.6 the fragment puts `ssh-mldsa44-ed25519` first in `HostKeyAlgorithms`; a Debian forky client then uses the PQ host key (T).
+- **A limit:** the Fedora 45 client does not offer the PQ host key type with its system config, also with the fragment (T). The cause is not found (open question 7).
 
 ## Requirements
 
@@ -125,6 +140,12 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 - **SSH-R20** The automatic revert restores the drop-in state or the earlier crypto policy, and reloads `sshd`. A run with no error leaves no timer and no temporary `sshd`.
 - **SSH-R21** The classical host key that the rotation keeps is a new RSA 3072 key, made on the host.
 - **SSH-R22** On a host in FIPS mode, the role reports and changes nothing.
+- **SSH-R23** The host key role has the steps `add` and `remove`. The step `remove` stops before the end of the window unless the user forces it.
+- **SSH-R24** The host key role changes nothing on a host whose OpenSSH has no `ssh-mldsa44-ed25519` type, and says why.
+- **SSH-R25** The host key role writes one drop-in file on each distribution family, and no crypto policy change. It stops on a host with a `HostCertificate` setting: it does not sign.
+- **SSH-R26** The client role sets the key exchange of the SSH client of a managed host; on the Red Hat family through a policy module of the scope `openssh-client`. A test shows that the server list of the host does not change.
+- **SSH-R27** `pqtk-config ssh-client` prints the client fragment for the `ssh` binary of its host, and stops with a reason when that binary has no hybrid algorithm.
+- **SSH-R28** The assess playbook writes the user keys with their last use, the numbers per class, and the steps for a user.
 
 ## Security requirements
 
@@ -135,6 +156,7 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 ## Validation
 
 - The pytest harness runs `ansible-playbook` against systemd containers (user decision, 2026-12-05; no Molecule): Ubuntu 22.04 (OpenSSH 8.9), Ubuntu 24.04 (9.6), Debian 13 (10.0), Rocky Linux 9 and Amazon Linux 2023 (9.9, with a crypto policy), and Amazon Linux 2 (7.4, for SSH-R10).
+- The host key tests use Fedora 45 (OpenSSH 10.6p1) and Debian forky (10.6p2), pinned by digest. Forky is a rolling branch.
 - The containers are privileged, because systemd needs it (T, 2026-12-05). A container is not a real host: PAM, SELinux, and a cloud agent are not covered, and the docs say so.
 - A forced-lockout scenario proves the automatic revert.
 - Each scenario asserts the result with `pqtk-probe ssh` and with a real `ssh -vv` client.
@@ -149,6 +171,8 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 5. ML-DSA-44 is NIST category 2. Is that acceptable for the `cnsa` use case? The IETF draft names `ssh-mldsa87-p384`; no OpenSSH release has it (U).
 3. How should the tool handle FIPS-mode hosts, where some hybrid algorithms may be off? Version 1 reports and stops (SSH-R22). The question stays open for a real FIPS host.
 4. Should version 1 cover network devices through a read-only audit?
+7. Why does the Fedora 45 client not offer `ssh-mldsa44-ed25519`, also with `HostKeyAlgorithms` set? With `-F none` it does (T, 2026-12-06).
+8. Should the tool set `PubkeyAcceptedAlgorithms` on the Red Hat family, so a PQ user key can log in there?
 6. The revert timer is a transient systemd unit: it does not survive a restart of the host. Is a persistent unit worth its cleanup risk? Found 2026-12-05; not tested.
 
 ## Facts to verify

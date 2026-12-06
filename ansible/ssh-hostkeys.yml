@@ -1,0 +1,15 @@
+---
+# Add a PQ host key (ssh-mldsa44-ed25519) and a new RSA 3072 host key, and later
+# remove the old host keys (specs/07, Part 3). OpenSSH 10.6 or later only.
+#
+#   ansible-playbook -i inventory ansible/ssh-hostkeys.yml                              # step add
+#   ansible-playbook -i inventory ansible/ssh-hostkeys.yml -e pqtk_hostkey_step=remove  # after the window
+#
+# Read docs/ssh.md, "Part 3", before the step remove: a client that did not log in
+# during the window does not know the new keys.
+- name: Rotate the SSH host keys
+  hosts: "{{ pqtk_hosts | default('all') }}"
+  gather_facts: false
+  roles:
+    - pqtk_ssh_facts
+    - pqtk_ssh_hostkeys

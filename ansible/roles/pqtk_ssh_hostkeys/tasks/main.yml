@@ -1,0 +1,141 @@
+---
+# Add a PQ host key and a new RSA 3072 host key, and later remove the old keys
+# (specs/07, Part 3). The role pqtk_ssh_facts runs first.
+# A new private key is made on the host and never leaves it.
+- name: Report a host that the role does not change
+  ansible.builtin.debug:
+    msg: "{{ pqtk_ssh_host.findings | select('search', 'host key role changes nothing') | first }}"
+  when: not pqtk_ssh_host.hostkey_role_supported
+
+- name: Stop for a host that the role does not change
+  ansible.builtin.meta: end_host
+  when: not pqtk_ssh_host.hostkey_role_supported
+
+- name: Plan the host keys
+  ansible.builtin.set_fact:
+    pqtk_hostkeys: >-
+      {{ pqtk_ssh_host | pqtk_ssh_hostkey_plan(pqtk_ssh_data, pqtk_profile, pqtk_hostkey_step,
+                                               {'pq': pqtk_hostkey_pq_file,
+                                                'rsa': pqtk_hostkey_rsa_file}) }}
+    pqtk_hostkey_stamp: "{{ pqtk_ssh_state_dir | default('/var/lib/pqtk-ssh') }}/hostkeys-added"
+
+# These tasks read only.
+- name: Read the drop-in file
+  ansible.builtin.command: cat {{ pqtk_hostkey_dropin }}
+  become: true
+  register: pqtk_hostkey_now
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Read the age of the step add
+  ansible.builtin.shell: |
+    if [ -f '{{ pqtk_hostkey_stamp }}' ]; then
+      echo $(( ( $(date +%s) - $(cat '{{ pqtk_hostkey_stamp }}') ) / 86400 ))
+    else
+      echo none
+    fi
+  become: true
+  register: pqtk_hostkey_age
+  changed_when: false
+  check_mode: false
+
+- name: Decide whether the host needs a change
+  ansible.builtin.set_fact:
+    pqtk_hostkey_change: >-
+      {{ pqtk_hostkey_now.rc != 0
+         or pqtk_hostkey_now.stdout | trim != pqtk_hostkeys.dropin | trim }}
+
+# The removal is the step that can break the trust of a client. No revert can
+# find out that a client was away during the window.
+- name: Stop a removal that is too early
+  ansible.builtin.fail:
+    msg: >-
+      {{ 'The step add did not run on this host. Run it first.'
+         if pqtk_hostkey_age.stdout | trim == 'none'
+         else 'The step add ran ' ~ pqtk_hostkey_age.stdout | trim ~ ' day(s) ago, and the window is '
+              ~ pqtk_hostkey_window_days ~ ' days. A client that did not log in since then does not'
+              ~ ' know the new host keys. Set pqtk_hostkey_force=true to remove the old keys now.' }}
+  when:
+    - pqtk_hostkey_step == 'remove'
+    - pqtk_hostkey_change
+    - not pqtk_hostkey_force | bool
+    - pqtk_hostkey_age.stdout | trim == 'none'
+      or pqtk_hostkey_age.stdout | trim | int < pqtk_hostkey_window_days | int
+
+- name: Show the planned change (check mode makes none)
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'The role writes ' ~ pqtk_hostkey_dropin ~ ' (step ' ~ pqtk_hostkey_step ~ '). sshd then has'
+         ~ ' the host keys ' ~ pqtk_hostkeys.hostkeys | join(', ') ~ '.'
+         if pqtk_hostkey_change else 'The host keys of this host fit the step '
+         ~ pqtk_hostkey_step ~ ' already.' }}
+  changed_when: pqtk_hostkey_change and ansible_check_mode
+
+- name: Change the host keys with protection against a lockout
+  when: pqtk_hostkey_change and not ansible_check_mode
+  become: true
+  vars:
+    pqtk_guard_files: ["{{ pqtk_hostkey_dropin }}"]
+    pqtk_guard_reason: "{{ pqtk_guard_effective.stdout | pqtk_ssh_hostkey_check(pqtk_hostkeys) }}"
+    pqtk_guard_probe_ok: "{{ (pqtk_guard_probe.stdout | from_json).host_key_pq_offered }}"
+  block:
+    - name: Save the state and schedule the automatic revert
+      ansible.builtin.include_role:
+        name: pqtk_ssh_guard
+        tasks_from: begin
+
+    # ssh-keygen makes the key on the host. A key file that exists stays as it is.
+    - name: Make the PQ host key
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, mldsa44-ed25519, -N, "", -f, "{{ pqtk_hostkey_pq_file }}"]
+        creates: "{{ pqtk_hostkey_pq_file }}"
+
+    - name: Make the RSA 3072 host key
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, rsa, -b, "3072", -N, "", -f, "{{ pqtk_hostkey_rsa_file }}"]
+        creates: "{{ pqtk_hostkey_rsa_file }}"
+
+    - name: Write the drop-in file
+      ansible.builtin.copy:
+        content: "{{ pqtk_hostkeys.dropin }}"
+        dest: "{{ pqtk_hostkey_dropin }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Prove the new config, apply it, and confirm it
+      ansible.builtin.include_role:
+        name: pqtk_ssh_guard
+        tasks_from: confirm
+
+    - name: Record the time of the step add
+      ansible.builtin.shell: |
+        set -eu
+        date +%s > '{{ pqtk_hostkey_stamp }}'
+        printf '%s\n' {{ pqtk_hostkeys.old | map('quote') | join(' ') }} > '{{ pqtk_hostkey_stamp }}.old'
+      changed_when: true
+      when: pqtk_hostkey_step == 'add'
+      tags: [pqtk_ssh_confirm]
+
+    # Only after a new login confirmed the config. The files that the step add recorded,
+    # and no other file.
+    - name: Delete the old host key files
+      ansible.builtin.shell: |
+        set -eu
+        while IFS= read -r file; do
+          case $file in
+            /etc/ssh/ssh_host_*_key) rm -f "$file" "$file.pub" ;;
+          esac
+        done < '{{ pqtk_hostkey_stamp }}.old'
+        mv '{{ pqtk_hostkey_stamp }}' '{{ pqtk_hostkey_stamp | replace("added", "removed") }}'
+        rm -f '{{ pqtk_hostkey_stamp }}.old'
+      changed_when: true
+      when: pqtk_hostkey_step == 'remove'
+      tags: [pqtk_ssh_confirm]
+
+  rescue:
+    - name: Go back to the state from before the run
+      ansible.builtin.include_role:
+        name: pqtk_ssh_guard
+        tasks_from: revert

@@ -65,6 +65,13 @@
         mode: "0600"
       check_mode: false
 
+    - name: Write the user keys with their last use, and the instructions
+      ansible.builtin.copy:
+        content: "{{ pqtk_report | pqtk_ssh_user_key_text }}"
+        dest: "{{ pqtk_report_dir }}/pqtk-ssh-user-keys.txt"
+        mode: "0600"
+      check_mode: false
+
     - name: Show the table
       ansible.builtin.debug:
         msg: "{{ (pqtk_report | pqtk_ssh_table).splitlines() }}"

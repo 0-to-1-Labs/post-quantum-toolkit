@@ -1,0 +1,4 @@
+---
+# This role has no tasks of its own. A role that changes sshd includes
+# `begin.yml` before its first change, `confirm.yml` after its last one, and
+# `revert.yml` in a `rescue` section (specs/07, "Lockout protection").

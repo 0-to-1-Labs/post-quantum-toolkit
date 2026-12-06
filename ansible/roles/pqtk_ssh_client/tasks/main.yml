@@ -1,0 +1,176 @@
+---
+# Set the SSH client of a managed host to a profile (specs/07, Part 4).
+# The role pqtk_ssh_facts runs first. This role does not touch sshd, so it
+# cannot lock an administrator out; a bad result stops the outgoing ssh of the
+# host only, and the role then restores the old state.
+- name: Find the reason if the role cannot run
+  ansible.builtin.set_fact:
+    pqtk_client_reason: >-
+      {{ 'The SSH client of this host has no hybrid key exchange algorithm.'
+         if not pqtk_ssh_host.kex_hybrid_supported
+         else 'The host is in FIPS mode.' if pqtk_ssh_host.fips
+         else 'The file ssh_config does not include the directory ssh_config.d.'
+         if not pqtk_ssh_host.client_dropin_dir and not pqtk_ssh_host.crypto_policy
+         else '' }}
+
+- name: Report a host that the role does not change
+  ansible.builtin.debug:
+    msg: "{{ pqtk_client_reason }} The client role changes nothing on this host."
+  when: pqtk_client_reason != ''
+
+- name: Stop for a host that the role does not change
+  ansible.builtin.meta: end_host
+  when: pqtk_client_reason != ''
+
+- name: Plan the client settings
+  ansible.builtin.set_fact:
+    pqtk_client: "{{ pqtk_ssh_host | pqtk_ssh_client_plan(pqtk_ssh_data, pqtk_profile) }}"
+    pqtk_client_module_file: >-
+      /etc/crypto-policies/policies/modules/{{ pqtk_ssh_client_policy_module }}.pmod
+
+- name: Read the policy language of the host
+  ansible.builtin.command: grep -qw SNTRUP /usr/share/crypto-policies/python/cryptopolicies/alg_lists.py
+  register: pqtk_policy_sntrup
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: pqtk_client.method == 'policy'
+
+- name: Plan the policy module
+  ansible.builtin.set_fact:
+    pqtk_client_policy_target: >-
+      {{ pqtk_ssh_host.crypto_policy
+         if (':' ~ pqtk_ssh_client_policy_module ~ ':') in (pqtk_ssh_host.crypto_policy ~ ':')
+         else pqtk_ssh_host.crypto_policy ~ ':' ~ pqtk_ssh_client_policy_module }}
+    pqtk_client_policy_text: |
+      # Written by the PQTK role pqtk_ssh_client. Profile: {{ pqtk_profile }}.
+      # The scope is the OpenSSH client only.
+      {% if pqtk_profile == 'pq-required' and pqtk_policy_sntrup.rc == 0 %}
+      key_exchange@openssh-client = KEM-ECDH SNTRUP
+      group@openssh-client = MLKEM768-X25519 X25519
+      {% elif pqtk_profile == 'pq-required' %}
+      key_exchange@openssh-client = KEM-ECDH
+      group@openssh-client = MLKEM768-X25519
+      {% else %}
+      {% if pqtk_policy_sntrup.rc == 0 %}
+      key_exchange@openssh-client = +SNTRUP
+      {% endif %}
+      key_exchange@openssh-client = +KEM-ECDH
+      group@openssh-client = +MLKEM768-X25519
+      {% endif %}
+  when: pqtk_client.method == 'policy'
+
+# These tasks read only.
+- name: Read the drop-in file
+  ansible.builtin.command: cat {{ pqtk_ssh_client_dropin }}
+  become: true
+  register: pqtk_client_dropin_now
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Read the policy module
+  ansible.builtin.command: cat {{ pqtk_client_module_file }}
+  become: true
+  register: pqtk_client_module_now
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: pqtk_client.method == 'policy'
+
+- name: Decide whether the host needs a change
+  ansible.builtin.set_fact:
+    pqtk_client_change: >-
+      {{ (pqtk_client_dropin_now.stdout | default('') | trim != pqtk_client.dropin | trim)
+         or (pqtk_client.method == 'policy'
+             and (pqtk_client_module_now.rc != 0
+                  or pqtk_client_module_now.stdout | trim != pqtk_client_policy_text | trim
+                  or pqtk_client_policy_target != pqtk_ssh_host.crypto_policy)) }}
+
+- name: Show the planned change (check mode makes none)
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'The role sets the SSH client to the profile ' ~ pqtk_profile ~ ': KexAlgorithms '
+         ~ pqtk_client.kexalgorithms | join(',')
+         ~ (' through the crypto policy ' ~ pqtk_client_policy_target
+            if pqtk_client.method == 'policy' else ' in ' ~ pqtk_ssh_client_dropin) ~ '.'
+         if pqtk_client_change else 'The SSH client has the profile ' ~ pqtk_profile ~ ' already.' }}
+  changed_when: pqtk_client_change and ansible_check_mode
+
+- name: Change the client settings
+  when: pqtk_client_change and not ansible_check_mode
+  become: true
+  block:
+    - name: Save the state from before the run
+      ansible.builtin.shell: |
+        set -eu
+        dir=/var/lib/pqtk-ssh/client-before
+        rm -rf "$dir"
+        mkdir -p -m 0700 /var/lib/pqtk-ssh "$dir"
+        if [ -f '{{ pqtk_ssh_client_dropin }}' ]; then cp -p '{{ pqtk_ssh_client_dropin }}' "$dir/dropin"; fi
+        {% if pqtk_client.method == 'policy' %}
+        if [ -f '{{ pqtk_client_module_file }}' ]; then cp -p '{{ pqtk_client_module_file }}' "$dir/module"; fi
+        update-crypto-policies --show > "$dir/policy"
+        {% endif %}
+      changed_when: true
+
+    - name: Write the drop-in file
+      ansible.builtin.copy:
+        content: "{{ pqtk_client.dropin }}"
+        dest: "{{ pqtk_ssh_client_dropin }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: pqtk_client.dropin != ''
+
+    - name: Remove a drop-in file that has no setting now
+      ansible.builtin.file:
+        path: "{{ pqtk_ssh_client_dropin }}"
+        state: absent
+      when: pqtk_client.dropin == ''
+
+    - name: Write the policy module
+      ansible.builtin.copy:
+        content: "{{ pqtk_client_policy_text }}"
+        dest: "{{ pqtk_client_module_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: pqtk_client.method == 'policy'
+
+    # `--no-reload`: the policy tool must not restart sshd for a client setting.
+    - name: Add the module to the crypto policy
+      ansible.builtin.command:
+        argv: [update-crypto-policies, --no-reload, --set, "{{ pqtk_client_policy_target }}"]
+      changed_when: true
+      when: pqtk_client.method == 'policy'
+
+    # `ssh -G` fails for a config that ssh refuses, and prints the effective one.
+    - name: Read the effective client config
+      ansible.builtin.command: ssh -G localhost
+      become: false
+      changed_when: false
+      register: pqtk_client_effective
+
+    - name: Check the effective key exchange list against the profile
+      ansible.builtin.assert:
+        that: (pqtk_client_effective.stdout | pqtk_ssh_kex_check(pqtk_ssh_data, pqtk_profile)) == ''
+        fail_msg: "{{ pqtk_client_effective.stdout | pqtk_ssh_kex_check(pqtk_ssh_data, pqtk_profile) }}"
+        quiet: true
+
+  rescue:
+    - name: Restore the state from before the run
+      ansible.builtin.shell: |
+        dir=/var/lib/pqtk-ssh/client-before
+        if [ -f "$dir/dropin" ]; then cp -p "$dir/dropin" '{{ pqtk_ssh_client_dropin }}'; else rm -f '{{ pqtk_ssh_client_dropin }}'; fi
+        {% if pqtk_client.method == 'policy' %}
+        update-crypto-policies --no-reload --set "$(cat "$dir/policy")" >/dev/null 2>&1
+        if [ -f "$dir/module" ]; then cp -p "$dir/module" '{{ pqtk_client_module_file }}'; else rm -f '{{ pqtk_client_module_file }}'; fi
+        {% endif %}
+      changed_when: true
+
+    - name: Stop with the reason
+      ansible.builtin.fail:
+        msg: >-
+          The role did not change the SSH client of this host: the step
+          "{{ ansible_failed_task.name }}" failed. The state from before the run is back.

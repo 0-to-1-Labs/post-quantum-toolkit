@@ -243,6 +243,22 @@ def test_a_controller_that_cannot_use_the_new_list_changes_nothing(fleet: Fleet)
         no_leftover(host)
 
 
+def test_a_controller_that_checks_host_keys_can_run_the_role(fleet: Fleet) -> None:
+    """The login on the test port uses the known_hosts entry of the main port (HostKeyAlias)."""
+    fleet.baseline()
+    names = " ".join(SUPPORTED)
+    fleet.harness.ansible_shell(f"ssh-keyscan {names} > /work/known_hosts 2>/dev/null")
+    strict = "-o UserKnownHostsFile=/work/known_hosts -o StrictHostKeyChecking=yes"
+    output = fleet.harden(
+        "-e", "ansible_host_key_checking=true", "-e", f"ansible_ssh_common_args='{strict}'",
+        check=False,
+    )  # fmt: skip
+    rows = recap(output)
+    for name, (_, expected) in SUPPORTED.items():
+        assert rows[name]["failed"] == 0 and rows[name]["unreachable"] == 0, output[-3000:]
+        assert effective_kex(fleet.hosts[name]) == expected, name
+
+
 def test_the_timer_restores_the_old_state_when_no_login_confirms(fleet: Fleet) -> None:
     """SSH-R5, SSH-R20: the playbook stops after the reload, as a lost controller does.
 

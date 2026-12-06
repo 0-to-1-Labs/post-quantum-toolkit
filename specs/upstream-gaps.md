@@ -170,3 +170,11 @@ Search the upstream tracker for a duplicate before you report. That search is no
 - **Evidence (T, 2026-12-05):** OpenSSH 9.9p1 of both distributions knows `mlkem768x25519-sha256` and the two `sntrup761` names (`ssh -Q kex`). With the policy `DEFAULT`, `sshd -T` and `ssh -G` show no hybrid algorithm. The vendor module `PQ` adds `mlkem768x25519-sha256`. Release 10 (AlmaLinux 10) has the ML-KEM hybrids first in `DEFAULT`, and its policy language has no `sntrup761`.
 - **Next step:** find out whether release 9 plans the same default as release 10. If not, propose it in the vendor's tracker.
 - **Size:** not known.
+
+## UG-21 crypto-policies of Fedora 45: the wrong name for the PQ SSH key type, and no PQ type in the default lists
+
+- **Project:** the `crypto-policies` package of Fedora (`crypto-policies-20260713-2.gitc42da77.fc45`). **Status:** found; not reported. **Blocks:** the PQ host key and a PQ user key through the policy on Fedora 45 (SSH-R25).
+- **Evidence (T, 2026-12-06, Fedora 45, OpenSSH 10.6p1):** `policygenerators/openssh.py` maps `MLDSA44-ED25519` to `ssh-mldsa44-ed25519@openssh.com`. That is the experimental name of OpenSSH 10.4; OpenSSH 10.6 has `ssh-mldsa44-ed25519`. A module with `sign@openssh-server = +MLDSA44-ED25519` gives a back-end file that `sshd -t` refuses: "Bad key types". With the policy `DEFAULT`, the server offers no PQ host key type with the key file present, and refuses a PQ user key.
+  A second fact, cause not found: the Fedora 45 client does not offer `ssh-mldsa44-ed25519` in its key exchange message with the system config, also with `-o HostKeyAlgorithms=ssh-mldsa44-ed25519,ssh-ed25519`. With `-F none` it offers the type.
+- **Next step:** report the name to the Fedora crypto-policies tracker, with the `sshd -t` output. Find the cause of the client fact first (the policy file of the client, or a patch of the package).
+- **Size:** small for the name (inference).

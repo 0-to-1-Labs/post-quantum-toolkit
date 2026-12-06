@@ -1,0 +1,17 @@
+---
+# A second sshd listens on this port for a short time. The controller must reach it.
+pqtk_ssh_test_port: 22022
+# The automatic revert runs after this time if no new login confirms the change.
+pqtk_ssh_revert_seconds: 300
+# The state from before the run, and the revert script.
+pqtk_ssh_state_dir: /var/lib/pqtk-ssh
+pqtk_probe: pqtk-probe
+# The files that the calling role can change. The guard saves and restores them.
+pqtk_guard_files: []
+# True when the calling role changes the system crypto policy.
+pqtk_guard_policy: false
+# The calling role sets these two. Each one is read after the guard has the facts:
+# the reason why the effective config (`pqtk_guard_effective.stdout`) does not fit, or '';
+# and whether the probe result (`pqtk_guard_probe.stdout`) is good.
+pqtk_guard_reason: ""
+pqtk_guard_probe_ok: true

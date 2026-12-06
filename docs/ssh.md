@@ -138,35 +138,93 @@ A container is not a real host. SELinux, a cloud agent, and a host firewall are 
 ## Part 3: Key inventory and rotation
 
 Host keys and user keys are signature keys. An attacker who can attack a classical signature algorithm can impersonate a host or a user. A larger classical key is not a fix.
-This part finds the classical keys and rotates them.
-
-| Key | What the tool does |
-|---|---|
-| Host keys | It generates a new key of the target type on the host. It publishes the key with `UpdateHostKeys`, so clients learn it. It keeps the old key for a window, then removes it. |
-| User keys | It lists each key with type, size, file, owner, and last use when the logs permit. Rotation needs the user, so the tool gives instructions and tracks progress. |
-
-**The target key type** is one setting. The default is `ssh-mldsa44-ed25519`, where the server and every client have OpenSSH 10.6 or later.
-
-- `ssh-mldsa44-ed25519` is a composite of ML-DSA-44 and Ed25519. Its protection comes from the ML-DSA part.
-  The type was experimental in OpenSSH 10.4. OpenSSH 10.6 enabled it. Make a key with `ssh-keygen -t mldsa44-ed25519`. A key from the 10.4 form must be made again.
-- The role adds this host key and keeps a classical host key for older clients. A client that uses the classical key has no protection against a forged host key, and the report says so.
-- The classical types have preference in the default lists of OpenSSH 10.6. Under `pq-required`, the role puts `ssh-mldsa44-ed25519` first in `HostKeyAlgorithms`, on the server and in the generated client config.
-- **Where OpenSSH is older than 10.6,** no PQ signature key type exists. The role reports that as a finding with no fix on that version.
-  RSA 3072 or ECDSA P-384 is a compatibility choice there. It is not a safe state.
-- OpenSSH has no pure ML-DSA key type and no SLH-DSA key type.
-
-The classical host key that stays for older clients is a new RSA 3072 key. It is a compatibility choice only.
-
-Parts 3 and 4 are not built yet. Parts 1 and 2 are.
-
-<!-- The name and status of the OpenSSH ML-DSA key type are confirmed: `ssh-mldsa44-ed25519`, from the official release notes (specs/07-ssh-hardening.md, open question 1; specs/00-context.md section 4.5). The project has not tested a handshake with this host key type. -->
 
 **Every classical key type has the same standing.** The report gives each key a class: `hybrid` for `ssh-mldsa44-ed25519`, `classical` for every other type.
 It does not rank Ed25519 below RSA 3072 or ECDSA P-384. It also marks a key that is weak against the attacks of today (for example RSA below 3072 bits) as `weak`.
 
+### The PQ key type
+
+`ssh-mldsa44-ed25519` is a composite of ML-DSA-44 and Ed25519. Its protection comes from the ML-DSA part.
+OpenSSH 10.6 enabled it. Make a key with `ssh-keygen -t mldsa44-ed25519`.
+
+- OpenSSH 10.4 and 10.5 have an experimental form with another name, `ssh-mldsa44-ed25519@openssh.com`. A key of that form must be made again. Ubuntu 26.10 has it (tested).
+- Tested releases with the type: Fedora 45 and Debian forky. No long-term release has it today. On an older OpenSSH, no fix exists for a forged host key or user key, and the report says so.
+- OpenSSH has no pure ML-DSA key type and no SLH-DSA key type.
+- A default 10.6 client still uses a classical host key, because the classical types come first in its list. The client config of Part 4 puts the PQ type first.
+
+### Host keys
+
+The host key role runs only on a host whose OpenSSH knows the PQ type. On each other host it gives the reason and makes no key.
+It has two steps, and each step is a run of its own.
+
+```
+ansible-playbook -i inventory ansible/ssh-hostkeys.yml                              # step add
+ansible-playbook -i inventory ansible/ssh-hostkeys.yml -e pqtk_hostkey_step=remove  # after the window
+```
+
+| Step | What it does |
+|---|---|
+| `add` | It makes an `ssh-mldsa44-ed25519` key and a new RSA 3072 key on the host. `sshd` then serves them together with the old keys. The lockout protection of Part 2 covers the change. |
+| `remove` | `sshd` serves the two new keys only, and the role deletes the old key files. The role stops unless the step `add` is 30 days old (`pqtk_hostkey_window_days`), or you set `pqtk_hostkey_force=true`. |
+
+The RSA 3072 key is for clients with no PQ type. It is a compatibility choice only: a client that uses it has no protection against a forged host key.
+
+**The step `remove` can break the trust of a client. Read this before you run it.**
+
+- A client learns the new keys only when it logs in between the two steps. OpenSSH does that by default (`UpdateHostKeys`). Tested: after one login, the client has the new keys, and it connects with no warning after the removal.
+- A client that did not log in between the two steps refuses the host after the removal: "Host key verification failed". Tested. The role cannot know such a client, and no revert on the host helps it.
+- A client with `UpdateHostKeys no`, or with a `known_hosts` file that a tool manages, does not learn the keys. Give such a client the new public keys by your own means first.
+
+The role writes one file, `/etc/ssh/sshd_config.d/10-pqtk-hostkey.conf`, on each distribution. It does not use the crypto policy of the Red Hat family here: on Fedora 45 the policy writes a wrong name for the type, and `sshd` then refuses its config (tested).
+
+### User keys
+
+The assess playbook lists each key of each `authorized_keys` file: the owner, the file, the type, the size, the class, and the last use.
+The last use is the time of the last login with that key in the journal of the host. "No login in the log" is not proof that nobody uses the key: a log has an end.
+
+The playbook writes `pqtk-ssh-user-keys.txt`. It has each key, the numbers per class, and the steps for a user. Only the user can replace a user key, so the tool does not. Run the playbook again to see the progress.
+
+A PQ user key logs in to a default OpenSSH 10.6 server (tested with Debian forky). Fedora 45 refuses it, because its crypto policy does not permit the type. The tool does not change that.
+
 ## Part 4: Client configuration
 
-A generated `ssh_config` fragment for workstations and CI runners, with the same profiles. The default profile is `pq-required`.
+The same profiles for the SSH client. The default profile is `pq-required`: the client then refuses a server with no hybrid key exchange.
+
+For a managed host or a CI runner:
+
+```
+ansible-playbook -i inventory ansible/ssh-client.yml
+```
+
+For a workstation that Ansible does not manage:
+
+```
+pqtk-config ssh-client                    # prints the fragment for the ssh command of this host
+pqtk-config ssh-client --profile compat
+```
+
+Put the fragment at the top of `~/.ssh/config`. The command writes no file. An example, from OpenSSH 10.3:
+
+```
+Host *
+    KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+```
+
+Both ways ask the `ssh` binary which algorithms it knows, so the fragment never names an algorithm that the client refuses.
+On OpenSSH 10.6 or later, `pq-required` also puts `ssh-mldsa44-ed25519` first in `HostKeyAlgorithms`. Tested: a Debian forky client then uses the PQ host key of a server that has one.
+
+On the Red Hat family, the role sets the key exchange through a crypto policy module for the OpenSSH client only. `sshd` of the host does not change and does not restart.
+
+A limit on Fedora 45: its client does not use the PQ host key, also with the fragment. The cause is not found.
+
+To make an exception for one server that has no hybrid key exchange, put a block for it before the fragment:
+
+```
+Host old-server.example.com
+    KexAlgorithms curve25519-sha256
+```
+
+A session with that server is not protected.
 
 ## Check mode
 
@@ -178,19 +236,34 @@ ansible-playbook -i inventory ansible/ssh-harden.yml --check
 
 ## Special cases
 
-Three cases need their own procedure:
+The project did not test these three cases. The text is what follows from the tested facts and from the OpenSSH documentation.
 
-- SSH certificates and a CA.
-- Git hosting and CI deploy keys.
-- Bastion hosts.
+### SSH certificates and a CA
 
-<!-- TODO: write these three procedures from the final implementation (SSH-R13, SSH-R14). -->
+With host certificates, a client trusts the CA key and not each host key. Two things follow.
+
+- The CA key is a signature key also. A classical CA key has no protection against a forged certificate. OpenSSH 10.6p2 permits `ssh-mldsa44-ed25519` as a CA signature algorithm (from the release notes).
+- A new host key needs a new certificate from your CA before a client trusts it. The host key role does not sign. It stops on a host that has a `HostCertificate` setting, and says why.
+
+Make the new host key, sign it with your CA, and add it with your own tooling. Then the window of the step `remove` is not needed: the clients trust the CA.
+
+### Git hosting and CI deploy keys
+
+- A hosted Git service is a server that you do not control. Check it first: `pqtk-probe ssh HOST:22`. If it has no hybrid key exchange, a client with `pq-required` cannot connect; use the exception block of Part 4 for that host.
+- A deploy key is a user key that a CI system holds. The assess report shows it only when its public part is in an `authorized_keys` file of your hosts. Replace it in the settings of the service.
+
+### Bastion hosts
+
+- A session through a bastion (`ProxyJump`) has two key exchanges: one with the bastion and one with the target. Each one needs a hybrid algorithm on both ends.
+- The lockout protection logs in to a temporary port (22022) of each host. Through a bastion, the bastion must permit a forward to that port. If it does not, the role stops and changes nothing.
+- Harden the hosts behind the bastion first, and the bastion last and alone.
 
 ## Limits
 
 - OpenSSH only. Dropbear, libssh, and network devices are not covered.
 - A hybrid key exchange protects the session. It does not protect the host key or the user key; that is Part 3.
 - A PQ signature key type needs OpenSSH 10.6 or later on the server and on every client. An older version has no fix for a forged host key or user key.
-- The project has not tested a handshake with the `ssh-mldsa44-ed25519` host key type.
+- The tests with the `ssh-mldsa44-ed25519` type use Fedora 45 and Debian forky. Debian forky is a rolling branch.
+- On Fedora 45 the crypto policy blocks a PQ user key, and the client does not use a PQ host key.
 - The tool never reads or sends a private user key. A new host private key is made on the host and never leaves it.
 - `pqtk-probe ssh` predicts the result for a default OpenSSH 10.3 client. Another client can negotiate another algorithm.

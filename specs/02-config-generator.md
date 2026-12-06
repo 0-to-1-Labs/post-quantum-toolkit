@@ -143,6 +143,7 @@ The page is a local file in `docs/`. Hosting is the user's decision.
 - **GEN-R18** The group list and the cipher lists of a fragment equal the lists that `pqtk-probe profile --server` prints for the same server and profile. A CI test compares them for the four servers that have an image.
 - **GEN-R19** The command line generates the `pq-required` profile when the user names no profile. `detect` prints a `generate` command with no `compat`.
 - **GEN-R20** A fragment for `compat` holds a comment that names the fallback list and says that the fallback connections and every TLS 1.2 connection have no protection against an attack on classical key exchange. The JSON output holds the same text as a warning.
+- **GEN-R21** `pqtk-config ssh-client` prints the `ssh_config` fragment of spec 07, Part 4 (SSH-R27) for the `ssh` binary of its host. It takes the algorithm classes from `profiles.toml`, writes no file, and makes no network connection (added 2026-12-06).
 
 ## Security requirements
 

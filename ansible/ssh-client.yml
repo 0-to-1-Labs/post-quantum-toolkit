@@ -1,0 +1,14 @@
+---
+# Set the SSH client of each managed host or CI runner to a profile (specs/07, Part 4).
+#
+#   ansible-playbook -i inventory ansible/ssh-client.yml               # pq-required
+#   ansible-playbook -i inventory ansible/ssh-client.yml -e pqtk_profile=compat
+#
+# Under pq-required, the client refuses a server with no hybrid key exchange.
+# For a workstation that Ansible does not manage: pqtk-config ssh-client
+- name: Set the SSH client config
+  hosts: "{{ pqtk_hosts | default('all') }}"
+  gather_facts: false
+  roles:
+    - pqtk_ssh_facts
+    - pqtk_ssh_client

@@ -1,0 +1,87 @@
+---
+# Prove the new config before the main sshd gets it, then confirm it with a new login.
+- name: Validate the new config
+  ansible.builtin.command: sshd -t
+  changed_when: false
+
+- name: Read the effective config
+  ansible.builtin.command: sshd -T
+  changed_when: false
+  register: pqtk_guard_effective
+
+- name: Check the effective config against the plan
+  ansible.builtin.assert:
+    that: pqtk_guard_reason == ''
+    fail_msg: "{{ pqtk_guard_reason }}"
+    quiet: true
+
+# The running sshd keeps the old config until the reload. This second sshd
+# has the new one. sshd refuses to start as a daemon unless the path is absolute.
+- name: Start a second sshd with the new config on the test port
+  ansible.builtin.shell: |
+    set -eu
+    PATH=/usr/sbin:/sbin:$PATH
+    "$(command -v sshd)" -p '{{ pqtk_ssh_test_port | int }}' -o PidFile=/run/pqtk-sshd-test.pid
+  changed_when: true
+
+# `HostKeyAlias`: the client checks the host key against its entry for the main port.
+# Without it, a controller that checks host keys has no entry for the test port.
+- name: Log in to the second sshd from the controller
+  ansible.builtin.wait_for_connection:
+    timeout: 20
+  vars:
+    ansible_port: "{{ pqtk_ssh_test_port }}"
+    ansible_ssh_common_args: >-
+      {{ hostvars[inventory_hostname].ansible_ssh_common_args | default('') }}
+      -o ControlMaster=no -o ControlPath=none
+      -o HostKeyAlias={{ pqtk_address if pqtk_port | int == 22
+                         else '[' ~ pqtk_address ~ ']:' ~ pqtk_port }}
+
+- name: Check the second sshd from outside with the probe
+  ansible.builtin.command:
+    argv: ["{{ pqtk_probe }}", ssh, --json, "{{ pqtk_address }}:{{ pqtk_ssh_test_port }}"]
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  register: pqtk_guard_probe
+  failed_when: pqtk_guard_probe.rc != 0 or not pqtk_guard_probe_ok
+
+- name: Stop the second sshd
+  ansible.builtin.shell: |
+    if [ -f /run/pqtk-sshd-test.pid ]; then
+      kill "$(cat /run/pqtk-sshd-test.pid)"
+      rm -f /run/pqtk-sshd-test.pid
+    fi
+  changed_when: true
+
+- name: Apply the new config to the main sshd
+  ansible.builtin.shell: >-
+    systemctl reload '{{ pqtk_ssh_host.service }}'
+    || systemctl try-restart '{{ pqtk_ssh_host.service }}'
+  changed_when: true
+
+# A new connection, not the one that Ansible holds open. The tag lets a test
+# leave these steps out: the timer must then restore the old state.
+- name: Log in again on the main port
+  ansible.builtin.wait_for_connection:
+    timeout: 30
+  vars:
+    ansible_ssh_common_args: >-
+      {{ hostvars[inventory_hostname].ansible_ssh_common_args | default('') }}
+      -o ControlMaster=no -o ControlPath=none
+  tags: [pqtk_ssh_confirm]
+
+- name: Check the main sshd from outside with the probe
+  ansible.builtin.command:
+    argv: ["{{ pqtk_probe }}", ssh, --json, "{{ pqtk_address }}:{{ pqtk_port }}"]
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  register: pqtk_guard_probe
+  failed_when: pqtk_guard_probe.rc != 0 or not pqtk_guard_probe_ok
+  tags: [pqtk_ssh_confirm]
+
+- name: Cancel the automatic revert
+  ansible.builtin.command: systemctl stop pqtk-ssh-revert.timer
+  changed_when: true
+  tags: [pqtk_ssh_confirm]

@@ -1,0 +1,15 @@
+---
+# `pq-required`: the PQ type is first in HostKeyAlgorithms. `compat`: it is last.
+pqtk_profile: pq-required
+# `add`: make the new keys and serve them together with the old ones.
+# `remove`: serve the new keys only, and delete the old key files. A second run.
+pqtk_hostkey_step: add
+# The step `remove` stops unless the step `add` is this old. Clients learn the
+# new keys only when they log in during the window.
+pqtk_hostkey_window_days: 30
+pqtk_hostkey_force: false
+pqtk_hostkey_pq_file: /etc/ssh/ssh_host_mldsa44_ed25519_key
+pqtk_hostkey_rsa_file: /etc/ssh/ssh_host_pqtk_rsa3072_key
+# The name sorts before the crypto policy file of the Red Hat family. The policy
+# cannot name the PQ type there (specs/upstream-gaps.md, UG-21).
+pqtk_hostkey_dropin: /etc/ssh/sshd_config.d/10-pqtk-hostkey.conf

@@ -29,12 +29,18 @@ for name in $(ssh -Q key 2>/dev/null); do
 done
 
 # The effective server config. `sshd -T` reads the files and prints the result.
+# OpenSSH 10.6 prints the option names with capital letters; older versions do not.
 if effective=$(sshd -T 2>&1); then
+    effective=$(printf '%s\n' "$effective" | awk '{ $1 = tolower($1); print }')
     for option in kexalgorithms hostkeyalgorithms pubkeyacceptedalgorithms pubkeyacceptedkeytypes; do
         value=$(printf '%s\n' "$effective" | sed -n "s/^$option //p" | head -n 1)
         [ -n "$value" ] && line server "$option" "$value"
     done
     hostkeys=$(printf '%s\n' "$effective" | sed -n 's/^hostkey //p')
+    # A host certificate binds a host key to a CA. The host key role does not sign.
+    if printf '%s\n' "$effective" | grep -q '^hostcertificate '; then
+        line host-certificates yes
+    fi
     keyfiles=$(printf '%s\n' "$effective" | sed -n 's/^authorizedkeysfile //p' | head -n 1)
 else
     line error sshd "$(printf '%s' "$effective" | head -n 1)"
@@ -44,8 +50,15 @@ fi
 [ -n "$keyfiles" ] || keyfiles=".ssh/authorized_keys .ssh/authorized_keys2"
 
 # The effective config of the SSH client of this host (SSH-R19).
-value=$(ssh -G localhost 2>/dev/null | sed -n 's/^kexalgorithms //p' | head -n 1)
-[ -n "$value" ] && line client kexalgorithms "$value"
+client=$(ssh -G localhost 2>/dev/null)
+for option in kexalgorithms hostkeyalgorithms; do
+    value=$(printf '%s\n' "$client" | sed -n "s/^$option //p" | head -n 1)
+    [ -n "$value" ] && line client "$option" "$value"
+done
+if grep -Eiq '^[[:space:]]*Include[[:space:]]+(/etc/ssh/)?ssh_config\.d/\*\.conf' \
+    /etc/ssh/ssh_config 2>/dev/null; then
+    line client-dropin-dir /etc/ssh/ssh_config.d
+fi
 
 # The host keys: the public part only.
 for key in $hostkeys; do
@@ -82,6 +95,26 @@ fi
 if grep -Eiq '^[[:space:]]*Include[[:space:]]+(/etc/ssh/)?sshd_config\.d/\*\.conf' \
     /etc/ssh/sshd_config 2>/dev/null; then
     line dropin-dir /etc/ssh/sshd_config.d
+fi
+
+# The last login with each user key, where the log of sshd has it (SSH-R8).
+# A line of the log: <time> <host> sshd[1]: Accepted publickey for <user> from
+# <address> port <port> ssh2: <type> <fingerprint>. Only a time in the ISO form is read.
+uses() {
+    grep 'Accepted publickey for ' | awk '$1 ~ /^[0-9][0-9][0-9][0-9]-/ {
+        for (i = 2; i < NF; i++) if ($i == "for") user = $(i + 1)
+        print "keyuse\t" user "\t" $NF "\t" $1
+    }'
+}
+if command -v journalctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    line keyuse-log journal
+    journalctl -q --no-pager -o short-iso 2>/dev/null | uses
+else
+    for log in /var/log/auth.log /var/log/secure; do
+        [ -r "$log" ] || continue
+        line keyuse-log "$log"
+        uses <"$log"
+    done
 fi
 
 if [ -r /proc/sys/crypto/fips_enabled ]; then

@@ -11,6 +11,8 @@ ARG BASE=${SSH_HOST_DEBIAN13_IMAGE}
 
 FROM ${BASE}
 # The package versions come from the pinned base image and its package manager.
+# Fedora 45 has Python 3.15, and ansible-core 2.19 of the controller cannot run a module
+# on it (tested 2026-12-06). Such a host gets Python 3.13 also; the test names it.
 # hadolint finds no `clean all` in a branch of the `if`: DL3032 and DL3040 are false here.
 # hadolint ignore=DL3008,DL3032,DL3033,DL3040,DL3041
 RUN if command -v apt-get >/dev/null; then \
@@ -21,6 +23,8 @@ RUN if command -v apt-get >/dev/null; then \
     elif command -v dnf >/dev/null; then \
         dnf install -y systemd openssh-server openssh-clients python3 sudo shadow-utils \
             crypto-policies-scripts \
+        && { ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 15))' \
+             || dnf install -y python3.13; } \
         && dnf clean all; \
     else \
         yum install -y systemd openssh-server openssh-clients python3 sudo shadow-utils \

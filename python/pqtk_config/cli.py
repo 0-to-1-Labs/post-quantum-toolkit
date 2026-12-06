@@ -8,7 +8,7 @@ import datetime
 import json
 import sys
 
-from pqtk_config import __version__, core, data, detect, matrix, names
+from pqtk_config import __version__, core, data, detect, matrix, names, ssh_client
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -54,6 +54,15 @@ def _parser() -> argparse.ArgumentParser:
     det.add_argument("--ssh", metavar="HOST", help="read a remote host through the ssh client")
     det.add_argument("--ssh-config", metavar="FILE", help="the ssh configuration file (ssh -F)")
     det.add_argument("--format", choices=["text", "json"], default="text")
+
+    ssh = commands.add_parser(
+        "ssh-client", help="print the ssh_config fragment for the ssh command of this host"
+    )
+    ssh.add_argument(
+        "--profile",
+        default="pq-required",
+        help="pq-required (the default) or compat. compat keeps the classical key exchange.",
+    )
 
     exp = commands.add_parser("explain", help="describe a group")
     exp.add_argument("group")
@@ -130,6 +139,24 @@ def _detect(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _ssh_client(args: argparse.Namespace) -> int:
+    try:
+        made = ssh_client.for_this_host(args.profile)
+    except ssh_client.SshClientError as error:
+        print(f"{names.TOOL}: {error}", file=sys.stderr)
+        return EXIT_REFUSED
+    print(made.text, end="")
+    # stdout is the fragment alone, as for `generate`.
+    for warning in made.warnings:
+        print(f"{names.TOOL}: warning: {warning}", file=sys.stderr)
+    print(
+        f"{names.TOOL}: put the fragment at the top of ~/.ssh/config. "
+        "Then check one server: ssh -v HOST true 2>&1 | grep 'kex: algorithm'",
+        file=sys.stderr,
+    )
+    return EXIT_OK
+
+
 def _explain(args: argparse.Namespace) -> int:
     support = data.load()
     wanted = args.group.lower()
@@ -162,7 +189,13 @@ def _matrix(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    handlers = {"generate": _generate, "detect": _detect, "explain": _explain, "matrix": _matrix}
+    handlers = {
+        "generate": _generate,
+        "detect": _detect,
+        "explain": _explain,
+        "matrix": _matrix,
+        "ssh-client": _ssh_client,
+    }
     try:
         return handlers[args.command](args)
     except data.DataError as error:

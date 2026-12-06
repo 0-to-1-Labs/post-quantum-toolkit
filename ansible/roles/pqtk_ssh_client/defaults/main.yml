@@ -1,0 +1,7 @@
+---
+# `pq-required`: hybrid key exchange only, and the PQ host key type first.
+# `compat`: hybrid first, then the classical algorithms that the client has now.
+pqtk_profile: pq-required
+# The name sorts before the crypto policy file of the Red Hat family.
+pqtk_ssh_client_dropin: /etc/ssh/ssh_config.d/10-pqtk.conf
+pqtk_ssh_client_policy_module: PQTK-SSH-CLIENT

@@ -2,8 +2,11 @@
 
 import importlib.util
 import tomllib
+from collections.abc import Sequence
 from types import ModuleType
 from typing import Any
+
+import pytest
 
 from pqtk_harness.versions import REPO_ROOT
 
@@ -142,3 +145,153 @@ def test_the_table_has_one_row_per_host_and_the_findings() -> None:
     assert table[2].startswith("a ") and table[2].endswith("stops")
     assert table[3].startswith("b ") and "hybrid first" in table[3]
     assert any(line.startswith("a: OpenSSH 7.4 is older than 8.9.") for line in table)
+
+
+FORKY = (
+    *HYBRID_HOST[:6],
+    ("service", "ssh"),
+    ("dropin-dir", "/etc/ssh/sshd_config.d"),
+    ("client-dropin-dir", "/etc/ssh/ssh_config.d"),
+    ("key-known", "ssh-ed25519"),
+    ("key-known", "ssh-mldsa44-ed25519"),
+    ("server", "hostkeyalgorithms", "ssh-ed25519,ssh-rsa,rsa-sha2-512,ssh-mldsa44-ed25519"),
+    ("client", "hostkeyalgorithms", "ssh-ed25519,rsa-sha2-512,ssh-mldsa44-ed25519"),
+    ("hostkey", "/etc/ssh/ssh_host_ed25519_key.pub", "256 SHA256:ghi root@host (ED25519)"),
+    ("keyuse-log", "journal"),
+    ("keyuse", "ann", "SHA256:def", "2026-12-01T10:00:00+00:00"),
+    ("keyuse", "ann", "SHA256:def", "2026-12-05T10:00:00+00:00"),
+    ("keyuse", "bob", "SHA256:def", "2026-12-06T10:00:00+00:00"),
+)
+PATHS = {"pq": "/etc/ssh/ssh_host_mldsa44_ed25519_key", "rsa": "/etc/ssh/ssh_host_pqtk_rsa3072_key"}
+
+
+def test_the_host_key_role_needs_the_pq_key_type() -> None:
+    old = parse(facts(*HYBRID_HOST))
+    assert old["hostkey_role_supported"] is False
+    assert any("has no PQ host key type" in text for text in old["findings"])
+    # The experimental name of OpenSSH 10.4 and 10.5 is not the type.
+    early = parse(facts(*HYBRID_HOST, ("key-known", "ssh-mldsa44-ed25519@openssh.com")))
+    assert early["hostkey_role_supported"] is False
+    assert parse(facts(*FORKY))["hostkey_role_supported"] is True
+    # A host with host certificates: the role does not sign, so it stops.
+    signed = parse(facts(*FORKY, ("host-certificates", "yes")))
+    assert signed["hostkey_role_supported"] is False
+    assert any("this role does not sign" in text for text in signed["findings"])
+
+
+def test_the_host_key_plan_adds_first_and_removes_later() -> None:
+    module = plugin()
+    host = parse(facts(*FORKY))
+    add = module.hostkey_plan(host, SSH_DATA, "pq-required", "add", PATHS)
+    assert add["hostkeys"] == [
+        PATHS["pq"], PATHS["rsa"], "/etc/ssh/ssh_host_rsa_key", "/etc/ssh/ssh_host_ed25519_key"
+    ]  # fmt: skip
+    assert add["hostkeyalgorithms"] == ["ssh-mldsa44-ed25519", "ssh-ed25519", "ssh-rsa",
+                                        "rsa-sha2-512"]  # fmt: skip
+    assert add["old"] == ["/etc/ssh/ssh_host_rsa_key", "/etc/ssh/ssh_host_ed25519_key"]
+    last = module.hostkey_plan(host, SSH_DATA, "compat", "add", PATHS)
+    assert last["hostkeyalgorithms"][-1] == "ssh-mldsa44-ed25519"
+    remove = module.hostkey_plan(host, SSH_DATA, "pq-required", "remove", PATHS)
+    assert remove["hostkeys"] == [PATHS["pq"], PATHS["rsa"]]
+    # The SHA-1 form `ssh-rsa` does not stay.
+    assert remove["hostkeyalgorithms"] == ["ssh-mldsa44-ed25519", "rsa-sha2-512"]
+    effective = "HostKeyAlgorithms ssh-mldsa44-ed25519,rsa-sha2-512\n" + "".join(
+        f"HostKey {file}\n" for file in remove["hostkeys"]
+    )
+    assert module.hostkey_check(effective, remove) == ""
+    assert "not the planned ones" in module.hostkey_check(effective, add)
+
+
+def test_the_host_key_plan_fails_closed_with_incomplete_facts() -> None:
+    module = plugin()
+    host = parse(facts(*FORKY))
+    host["server"]["hostkeyalgorithms"] = []
+    for step in ("add", "remove", "other"):
+        try:
+            module.hostkey_plan(host, SSH_DATA, "pq-required", step, PATHS)
+        except ValueError:
+            continue
+        raise AssertionError("the plan must stop")
+
+
+def test_a_user_key_gets_the_last_login_of_its_owner_from_the_log() -> None:
+    host = parse(facts(*FORKY))
+    assert host["key_use_log"] == "journal"
+    # The key of `ann`: the later of her two lines. The line of `bob` is another account.
+    assert host["user_keys"][0]["last_use"] == "2026-12-05T10:00:00+00:00"
+    assert parse(facts(*HYBRID_HOST))["user_keys"][0]["last_use"] is None
+    text = plugin().user_key_text({"hosts": {"h": host}})
+    assert "last use: 2026-12-05T10:00:00+00:00" in text
+    assert "Keys: 1. Hybrid: 0. Classical: 1. Weak today: 0." in text
+    assert "Hosts that know the PQ key type: h." in text
+    assert "safe" not in text.lower()
+
+
+def test_the_client_plan_equals_the_fragment_of_the_generator() -> None:
+    """One rule in two places: the Ansible filter and `pqtk-config ssh-client`."""
+    from pqtk_config import ssh_client
+
+    module = plugin()
+    host = parse(facts(*FORKY))
+    for profile in ("pq-required", "compat"):
+        plan = module.client_plan(host, SSH_DATA, profile)
+        made = ssh_client.fragment(
+            host["kex_supported"], host["key_types_supported"],
+            host["client"]["kexalgorithms"], host["client"]["hostkeyalgorithms"],
+            profile, SSH_DATA,
+        )  # fmt: skip
+        assert plan["kexalgorithms"] == made.kex
+        assert plan["hostkeyalgorithms"] == made.host_keys
+        assert plan["dropin"].splitlines()[1:] == made.text.splitlines()[1:]
+    strict = module.client_plan(host, SSH_DATA, "pq-required")
+    assert strict["kexalgorithms"] == ["mlkem768x25519-sha256"]
+    assert strict["hostkeyalgorithms"][0] == "ssh-mldsa44-ed25519"
+    # On a host with a crypto policy, the policy sets the key exchange: no line in the file.
+    policy = module.client_plan(parse(facts(*FORKY, ("crypto-policy", "DEFAULT"))), SSH_DATA,
+                                "pq-required")  # fmt: skip
+    assert policy["method"] == "policy" and "KexAlgorithms" not in policy["dropin"]
+
+
+def test_the_generator_refuses_a_client_with_no_hybrid_algorithm() -> None:
+    from pqtk_config import ssh_client
+
+    known = ["curve25519-sha256"]
+    try:
+        ssh_client.fragment(known, [], known, [], "pq-required", SSH_DATA)
+    except ssh_client.SshClientError as error:
+        assert "no hybrid key exchange" in str(error)
+    else:
+        raise AssertionError("a client with no hybrid algorithm must stop the tool")
+    made = ssh_client.fragment(["mlkem768x25519-sha256", *known], [], known, [], "compat", SSH_DATA)
+    assert made.kex == ["mlkem768x25519-sha256", "curve25519-sha256"]
+    assert any("not protected" in warning for warning in made.warnings)
+    assert any("no PQ host key type" in warning for warning in made.warnings)
+
+
+def test_the_command_asks_the_ssh_binary_and_prints_the_fragment(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GEN-R21, SSH-R27: stdout is the fragment alone; a host with no ssh gets the refusal exit code."""
+    from pqtk_config import cli, ssh_client
+
+    answers = {
+        ("ssh", "-Q", "kex"): "curve25519-sha256\nmlkem768x25519-sha256\n",
+        ("ssh", "-Q", "key"): "ssh-ed25519\n",
+        ("ssh", "-F", "none", "-G", "localhost"): "port 22\nkexalgorithms curve25519-sha256\n",
+    }
+    asked: list[tuple[str, ...]] = []
+
+    def run(command: Sequence[str]) -> str | None:
+        asked.append(tuple(command))
+        return answers.get(tuple(command))
+
+    monkeypatch.setattr(ssh_client, "local_runner", run)
+    monkeypatch.setattr(ssh_client.for_this_host, "__defaults__", (run,))
+    assert cli.main(["ssh-client"]) == 0
+    out = capsys.readouterr()
+    assert out.out.splitlines()[1:] == ["Host *", "    KexAlgorithms mlkem768x25519-sha256"]
+    assert "refuses a server that has no hybrid key exchange" in out.err
+    assert sorted(asked) == sorted(answers)
+    answers.clear()
+    assert cli.main(["ssh-client"]) == cli.EXIT_REFUSED
+    assert "found no ssh command" in capsys.readouterr().err

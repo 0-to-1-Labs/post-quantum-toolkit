@@ -75,12 +75,16 @@ def parse_facts(text: str, ssh_data: dict[str, Any], min_version: str) -> dict[s
         "user_keys": [],
         "fips": None,
         "service": None,
+        "client_dropin_dir": None,
+        "host_certificates": False,
+        "key_use_log": None,
         "dropin_dir": None,
         "crypto_policy": None,
         "errors": [],
         "findings": [],
     }
     complete = False
+    last_use: dict[tuple[str, str], str] = {}
     for raw in text.splitlines():
         fields = raw.rstrip("\r").split("\t")
         kind, rest = fields[0], fields[1:]
@@ -103,6 +107,15 @@ def parse_facts(text: str, ssh_data: dict[str, Any], min_version: str) -> dict[s
             host["user_keys"].append({"owner": rest[0], "file": rest[1], **_key(rest[2])})
         elif kind == "fips" and rest:
             host["fips"] = rest[0].strip() == "1"
+        elif kind == "host-certificates":
+            host["host_certificates"] = True
+        elif kind == "client-dropin-dir" and rest:
+            host["client_dropin_dir"] = rest[0]
+        elif kind == "keyuse-log" and rest:
+            host["key_use_log"] = rest[0]
+        elif kind == "keyuse" and len(rest) == 3:
+            # The log is in the order of time, so the last line of a key stays.
+            last_use[(rest[0], rest[1])] = rest[2]
         elif kind == "service" and rest:
             host["service"] = rest[0]
         elif kind == "dropin-dir" and rest:
@@ -115,6 +128,10 @@ def parse_facts(text: str, ssh_data: dict[str, Any], min_version: str) -> dict[s
             complete = True
     if not complete:
         host["errors"].append("the facts script did not finish")
+
+    # `None`: the log has no login with this key. That is not proof of no use: a log has an end.
+    for key in host["user_keys"]:
+        key["last_use"] = last_use.get((key["owner"], key["fingerprint"]))
 
     server_kex = host["server"].get("kexalgorithms", [])
     client_kex = host["client"].get("kexalgorithms", [])
@@ -147,6 +164,28 @@ def parse_facts(text: str, ssh_data: dict[str, Any], min_version: str) -> dict[s
     host["role_supported"] = reason is None
     if reason:
         findings.append(f"{reason} The hardening role changes nothing on this host.")
+
+    # The host key role needs the PQ key type also (SSH-R16).
+    key_reason = None
+    if not host["pq_host_key_supported"]:
+        key_reason = (
+            f"OpenSSH {host['openssh_version'] or 'of this host'} has no PQ host key type "
+            "(it is in OpenSSH 10.6 and later). No fix exists on this version."
+        )
+    elif host["fips"]:
+        key_reason = "The host is in FIPS mode."
+    elif host["host_certificates"]:
+        key_reason = (
+            "The host has host certificates. A new host key needs a certificate from your CA "
+            "before a client trusts it; this role does not sign."
+        )
+    elif not host["service"]:
+        key_reason = "The host has no systemd service for sshd, so no automatic revert is possible."
+    elif not host["dropin_dir"]:
+        key_reason = "The main sshd_config does not include the directory sshd_config.d."
+    host["hostkey_role_supported"] = key_reason is None
+    if key_reason:
+        findings.append(f"{key_reason} The host key role changes nothing on this host.")
 
     classes = host["server"]["kex_classes"]
     if "hybrid" not in classes:
@@ -264,6 +303,140 @@ def kex_check(effective: str, ssh_data: dict[str, Any], profile: str) -> str:
     return ""
 
 
+def hostkey_plan(
+    host: dict[str, Any], ssh_data: dict[str, Any], profile: str, step: str, paths: dict[str, str]
+) -> dict[str, Any]:
+    """The host keys and the `HostKeyAlgorithms` list that the host key role sets (SSH-R7).
+
+    Step `add`: the PQ key and the new RSA key come first, and each old key stays.
+    Step `remove`: only the two new keys stay. `paths` has the two key files.
+    """
+    if profile not in {"pq-required", "compat"}:
+        raise ValueError(f"the SSH role has no profile {profile!r}: use pq-required or compat")
+    if step not in {"add", "remove"}:
+        raise ValueError(f"the host key role has no step {step!r}: use add or remove")
+    pq_names = [n for n in ssh_data["hybrid_host_keys"] if n in host["key_types_supported"]]
+    now = host["server"].get("hostkeyalgorithms", [])
+    classical = [name for name in now if name not in ssh_data["hybrid_host_keys"]]
+    if not pq_names or not classical or not host["host_keys"]:
+        # Fail closed: a list from incomplete facts can lock each client out.
+        raise ValueError("the facts of the host have no host key list: the role cannot plan")
+    new_keys = [paths["pq"], paths["rsa"]]
+    current = [key["file"].removesuffix(".pub") for key in host["host_keys"]]
+    old = [file for file in current if file not in new_keys]
+    if step == "remove":
+        # The RSA key signs with SHA-2 only. `ssh-rsa` is the SHA-1 form.
+        classical = [name for name in classical if name.startswith("rsa-sha2-")]
+        old = []
+    algorithms = pq_names + classical if profile == "pq-required" else classical + pq_names
+    keys = new_keys + old
+    lines = [
+        f"# Written by the PQTK role pqtk_ssh_hostkeys. Profile: {profile}. Step: {step}.",
+        "HostKeyAlgorithms " + ",".join(algorithms),
+        *(f"HostKey {file}" for file in keys),
+    ]
+    return {
+        "step": step,
+        "hostkeyalgorithms": algorithms,
+        "hostkeys": keys,
+        "old": [file for file in current if file not in new_keys],
+        "dropin": "\n".join(lines) + "\n",
+    }
+
+
+def hostkey_check(effective: str, plan: dict[str, Any]) -> str:
+    """Check the `sshd -T` output against the host key plan. Return '' or the reason."""
+    keys: list[str] = []
+    algorithms: list[str] = []
+    for raw in effective.splitlines():
+        option, _, value = raw.strip().partition(" ")
+        if option.lower() == "hostkey":
+            keys.append(value)
+        elif option.lower() == "hostkeyalgorithms":
+            algorithms = value.split(",")
+    if keys != plan["hostkeys"]:
+        return "the effective host keys are not the planned ones: " + ",".join(keys)
+    if algorithms != plan["hostkeyalgorithms"]:
+        return "the effective HostKeyAlgorithms list is not the planned one"
+    return ""
+
+
+def client_plan(host: dict[str, Any], ssh_data: dict[str, Any], profile: str) -> dict[str, Any]:
+    """The settings of the SSH client of one host (specs/07, Part 4).
+
+    The same rule as `pqtk_config.ssh_client.fragment`; a unit test compares the two.
+    """
+    if profile not in {"pq-required", "compat"}:
+        raise ValueError(f"the SSH role has no profile {profile!r}: use pq-required or compat")
+    hybrid = list(host["kex_hybrid_supported"])
+    if not hybrid:
+        raise ValueError("the SSH client of this host has no hybrid key exchange algorithm")
+    now = host["client"].get("kexalgorithms", [])
+    classical = [name for name in now if name not in ssh_data["hybrid_kex"]]
+    kex = hybrid if profile == "pq-required" else hybrid + classical
+    pq_keys = [n for n in ssh_data["hybrid_host_keys"] if n in host["key_types_supported"]]
+    keys_now = host["client"].get("hostkeyalgorithms", [])
+    host_keys: list[str] = []
+    if pq_keys and keys_now and profile == "pq-required":
+        host_keys = pq_keys + [n for n in keys_now if n not in ssh_data["hybrid_host_keys"]]
+    policy = bool(host["crypto_policy"])
+    lines = [f"# Written by the PQTK role pqtk_ssh_client. Profile: {profile}.", "Host *"]
+    if not policy:
+        lines.append("    KexAlgorithms " + ",".join(kex))
+    if host_keys:
+        lines.append("    HostKeyAlgorithms " + ",".join(host_keys))
+    return {
+        "profile": profile,
+        "method": "policy" if policy else "dropin",
+        "kexalgorithms": kex,
+        "hostkeyalgorithms": host_keys,
+        # On a host with a crypto policy and no PQ key type, the file has no setting.
+        "dropin": "\n".join(lines) + "\n" if len(lines) > 2 else "",
+    }
+
+
+def user_key_text(report: dict[str, Any]) -> str:
+    """The user keys of the fleet with their last use, and what a user does (SSH-R8)."""
+    lines = [
+        "User keys of the fleet",
+        "",
+        "A user key is a signature key. A classical key has no protection against a forged",
+        "signature, whatever its size. Only the user can replace a user key.",
+        "",
+    ]
+    total = {"keys": 0, "hybrid": 0, "classical": 0, "weak": 0}
+    pq_hosts = []
+    for name, host in sorted(report["hosts"].items()):
+        if host["pq_host_key_supported"]:
+            pq_hosts.append(name)
+        for key in host["user_keys"]:
+            total["keys"] += 1
+            total[key["class"] if key["class"] in total else "classical"] += 1
+            total["weak"] += 1 if key["weak"] else 0
+            marks = key["class"] + (", weak" if key["weak"] else "")
+            used = key["last_use"] or "no login in the log"
+            lines.append(
+                f"{name}  {key['owner']}  {key['type']} {key['bits']}  {marks}  "
+                f"{key['fingerprint']}  last use: {used}  {key['file']}"
+            )
+    lines += [
+        "",
+        f"Keys: {total['keys']}. Hybrid: {total['hybrid']}. Classical: {total['classical']}. "
+        f"Weak today: {total['weak']}.",
+        "",
+        "What a user does:",
+        "1. On a client with OpenSSH 10.6 or later, make a key: ssh-keygen -t mldsa44-ed25519",
+        "2. Add the new public key to authorized_keys on each host that knows the type.",
+        "3. Log in with the new key. Then remove the line of the old key on these hosts.",
+        "4. Run the assess playbook again. The numbers above show the progress.",
+        "",
+        "Hosts that know the PQ key type: " + (", ".join(pq_hosts) if pq_hosts else "none") + ".",
+        "A host with OpenSSH older than 10.6 cannot accept the new key. The classical key",
+        "stays there; it is a compatibility choice, not a protected state.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 class FilterModule:
     """The Ansible entry point."""
 
@@ -274,4 +447,8 @@ class FilterModule:
             "pqtk_ssh_table": report_table,
             "pqtk_ssh_kex_plan": kex_plan,
             "pqtk_ssh_kex_check": kex_check,
+            "pqtk_ssh_hostkey_plan": hostkey_plan,
+            "pqtk_ssh_hostkey_check": hostkey_check,
+            "pqtk_ssh_client_plan": client_plan,
+            "pqtk_ssh_user_key_text": user_key_text,
         }

@@ -1,0 +1,52 @@
+---
+# Save the state from before the run, and schedule the automatic revert.
+# The timer starts before the first change, so it covers each later step.
+- name: Read the address of the host
+  ansible.builtin.set_fact:
+    # `ansible_host` is `localhost` in a delegated task, so take it from hostvars.
+    pqtk_address: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
+    pqtk_port: "{{ hostvars[inventory_hostname].ansible_port | default(22) }}"
+
+- name: Make the state directory
+  ansible.builtin.file:
+    path: "{{ pqtk_ssh_state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# `cp -p` keeps the mode and the owner. An old copy must not stay.
+- name: Save the state from before the run
+  ansible.builtin.shell: |
+    set -eu
+    cd '{{ pqtk_ssh_state_dir }}'
+    rm -rf before
+    mkdir -m 0700 before
+    : > before/list
+    {% for path in pqtk_guard_files %}
+    printf '%s\t%s\n' '{{ loop.index }}' '{{ path }}' >> before/list
+    if [ -f '{{ path }}' ]; then cp -p '{{ path }}' 'before/{{ loop.index }}'; fi
+    {% endfor %}
+    {% if pqtk_guard_policy %}
+    update-crypto-policies --show > before/policy
+    {% endif %}
+  changed_when: true
+
+- name: Write the revert script
+  ansible.builtin.template:
+    src: revert.sh.j2
+    dest: "{{ pqtk_ssh_state_dir }}/revert.sh"
+    owner: root
+    group: root
+    mode: "0700"
+
+# A systemd timer has an accuracy of one minute by default.
+- name: Schedule the automatic revert
+  ansible.builtin.shell: |
+    set -eu
+    systemctl stop pqtk-ssh-revert.timer 2>/dev/null || true
+    systemctl reset-failed pqtk-ssh-revert.service 2>/dev/null || true
+    systemd-run --quiet --unit pqtk-ssh-revert \
+      --on-active='{{ pqtk_ssh_revert_seconds | int }}' --timer-property=AccuracySec=1s \
+      /bin/sh '{{ pqtk_ssh_state_dir }}/revert.sh' timer
+  changed_when: true

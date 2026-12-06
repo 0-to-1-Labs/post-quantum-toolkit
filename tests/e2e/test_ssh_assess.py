@@ -186,13 +186,44 @@ def test_the_report_says_whether_the_role_can_run(assessed: dict[str, Any], name
     _, _, _, can_run = HOSTS[name]
     entry = assessed["report"]["hosts"][name]
     assert entry["role_supported"] is can_run
-    stopped = [text for text in entry["findings"] if "changes nothing on this host" in text]
+    stopped = [text for text in entry["findings"] if "hardening role changes nothing" in text]
     assert bool(stopped) is not can_run
     if name == "al2":
         assert stopped == [
             "OpenSSH 7.4 is older than 8.9. The hardening role changes nothing on this host."
         ]
         assert entry["kex_hybrid_supported"] == []
+
+
+def test_a_user_key_has_its_last_use_from_the_log(
+    harness: Harness, hosts: dict[str, Container]
+) -> None:
+    """SSH-R8: the key of this run logged in; a second key in the file never did."""
+    host = hosts["debian13"]
+    host.exec("sh", "-c", "ssh-keygen -q -t ed25519 -N '' -f /tmp/unused"
+              " && cat /tmp/unused.pub >> /home/admin/.ssh/authorized_keys")  # fmt: skip
+    try:
+        harness.ansible_playbook("ssh-assess.yml", ["debian13", "al2"])
+        report = json.loads(harness.ansible_shell("cat pqtk-ssh-report.json").stdout)
+        text = harness.ansible_shell("cat pqtk-ssh-user-keys.txt").stdout
+    finally:
+        host.exec("sh", "-c", "sed -i '$d' /home/admin/.ssh/authorized_keys; rm -f /tmp/unused*")
+    entry = report["hosts"]["debian13"]
+    assert entry["key_use_log"] == "journal"
+    used, unused = entry["user_keys"]
+    assert used["last_use"] and used["last_use"].startswith("20"), used
+    assert unused["last_use"] is None
+    # The test host of Amazon Linux 2 has no log of sshd. The report does not guess.
+    old = report["hosts"]["al2"]
+    assert old["key_use_log"] is None
+    assert [key["last_use"] for key in old["user_keys"]] == [None]
+    lines = [line for line in text.splitlines() if line.startswith("debian13 ")]
+    assert f"last use: {used['last_use']}" in lines[0]
+    assert "last use: no login in the log" in lines[1]
+    assert "Keys: 3. Hybrid: 0. Classical: 3. Weak today: 0." in text
+    assert "ssh-keygen -t mldsa44-ed25519" in text
+    assert "Hosts that know the PQ key type: none." in text
+    assert "safe" not in text.lower()
 
 
 def test_the_table_has_one_row_per_host(assessed: dict[str, Any]) -> None:

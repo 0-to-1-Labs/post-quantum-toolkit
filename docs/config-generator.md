@@ -61,6 +61,10 @@ pqtk-probe check your-host:443 --profile pq-required
 
 The check makes real handshakes. It fails when the server negotiates a classical group with a modern client, when it prefers a classical key share over a hybrid group, or when it accepts AES-128.
 
+## The SSH client fragment
+
+`pqtk-config ssh-client` prints an `ssh_config` fragment for the `ssh` command of this host. It asks the binary which algorithms it knows. See [SSH](ssh.md#part-4-client-configuration).
+
 ## Limits
 
 - The tool makes the TLS fragment only. It does not edit a live server.

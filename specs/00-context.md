@@ -317,7 +317,8 @@ This table is the reason spec 03 exists. Most production hosts run a distro with
 | AlmaLinux 10 | 9.9p1 | `mlkem768x25519-sha256`, `mlkem768nistp256-sha256`, `mlkem1024nistp384-sha384`, first, by the crypto policy. No `sntrup761`. |
 | Debian 13 | 10.0p2 | `mlkem768x25519-sha256`, then the two `sntrup761` names. |
 
-  No row has the key type `ssh-mldsa44-ed25519`.
+  No row has the key type `ssh-mldsa44-ed25519`. Fedora 45 (OpenSSH 10.6p1) and Debian forky (10.6p2) have it; Ubuntu 26.10 (10.5p1) has the experimental name `ssh-mldsa44-ed25519@openssh.com` only (T, 2026-12-06).
+  A default 10.6 client uses `ssh-ed25519` against a server with both keys; with the PQ type first in `HostKeyAlgorithms` it uses the PQ key. `UpdateHostKeys` teaches a client each new host key after one login (T, 2026-12-06, `tests/e2e/test_ssh_hostkeys.py`).
   A default client of Rocky Linux 9 or Amazon Linux 2023 gets "no matching key exchange method found" from a server with a hybrid-only list (T, `ssh -vv`).
   `sntrup761x25519-sha512@openssh.com` is from OpenSSH 8.5, off by default, and the default from 9.0; `Include` in `sshd_config` is from 8.2 (P: the release notes).
 

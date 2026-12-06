@@ -1,0 +1,14 @@
+---
+# For a `rescue` section. The connection that Ansible holds open is from before
+# the change, so these tasks reach the host.
+- name: Restore the state from before the run
+  ansible.builtin.command: /bin/sh {{ pqtk_ssh_state_dir }}/revert.sh
+  changed_when: true
+  failed_when: false
+
+- name: Stop with the reason
+  ansible.builtin.fail:
+    msg: >-
+      The role did not change sshd on this host: the step
+      "{{ ansible_failed_task.name }}" failed. The state from before the run is back.
+      If the automatic revert of the host ran instead, the same is true.

@@ -17,7 +17,7 @@ RUN apt-get update \
         systemd systemd-sysv openssh-server openssh-client python3 sudo \
         iproute2 iputils-ping wireguard-tools \
         strongswan-swanctl charon-systemd libstrongswan-extra-plugins \
-        openvpn \
+        openvpn openssl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -s /bin/sh admin \
     && echo 'admin ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/admin \

@@ -45,9 +45,15 @@ class Tunnel:
         return vpn.sh(host, f"sed -n 's/^ *ppk_id = //p' {PPK_FILE}").strip()
 
     def uses_ppk(self, host: Container) -> bool:
-        """The runtime proof: the one IKE SA of the connection has `ppk=yes`."""
+        """The runtime proof: each IKE SA of the connection has `ppk=yes`.
+
+        After the revert timers, both ends start the connection at the same moment, and two
+        IKE SAs can stay (seen 2026-12-06). Each one has the PPK.
+        """
         raw = vpn.sh(host, SAS)
-        return raw.count("list-sa event") == 1 and raw.count("ppk=yes") == 1
+        return raw.count("list-sa event") >= 1 and raw.count("list-sa event") == raw.count(
+            "ppk=yes"
+        )
 
     def wait_ppk(self, timeout: float = 90) -> None:
         deadline = time.monotonic() + timeout

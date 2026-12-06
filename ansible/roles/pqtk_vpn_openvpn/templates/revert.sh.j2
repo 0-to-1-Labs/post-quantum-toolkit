@@ -1,0 +1,20 @@
+#!/bin/sh
+# Put the tls-crypt-v2 state of one OpenVPN end back to the state from before the run of
+# the PQTK role, and start its unit again. A systemd timer runs this script on each end if
+# the proof does not come in time (VPN-R8).
+# By hand: sh {{ pqtk_vpn_state_dir }}/revert-openvpn-{{ pqtk_vpn_conf_name }}.sh
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+state='{{ pqtk_vpn_state_dir }}/openvpn-{{ pqtk_vpn_conf_name }}'
+cp -p "$state/conf.before" '{{ pqtk_vpn_conf_file }}'
+if [ -f "$state/key.before" ]; then
+    cp -p "$state/key.before" '{{ pqtk_vpn_key_path }}'
+else
+    rm -f '{{ pqtk_vpn_key_path }}'
+fi
+systemctl restart '{{ pqtk_vpn_unit }}'
+logger -t pqtk-vpn "the tls-crypt-v2 state of {{ pqtk_vpn_unit }} from before the PQTK run is back" 2>/dev/null
+if [ "${1:-}" != timer ]; then
+    systemctl stop 'pqtk-vpn-revert-openvpn-{{ pqtk_vpn_conf_name }}.timer' 2>/dev/null
+fi
+exit 0

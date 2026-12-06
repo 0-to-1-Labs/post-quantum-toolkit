@@ -96,3 +96,18 @@ def test_the_facts_script_prints_no_key_field() -> None:
     assert "showconf" not in text and "--list-creds" not in text
     # The one place that reads the dump prints "yes" or "no" for the key field.
     assert '($2 == "(none)" ? "no" : "yes")' in text
+
+
+def test_an_openvpn_config_with_no_key_or_a_shared_key_is_a_finding() -> None:
+    """VPN-R15: the report says what tls-crypt-v2 does."""
+    none = facts(("openvpn", "2.6.14"), ("ovpn-conf", "server", "site", "no", "no", "no", "yes",
+                                         "unknown"))  # fmt: skip
+    assert none["openvpn_configs"][0]["connected"] is None
+    assert "no tls-crypt-v2 key" in none["findings"][0]
+    shared = facts(("ovpn-conf", "client", "site", "no", "yes", "no", "yes", "yes"))
+    assert "one key for each client" in shared["findings"][0]
+    good = facts(("openvpn", "2.6.14"), ("ovpn-conf", "client", "site", "yes", "no", "no", "yes",
+                                         "yes"))  # fmt: skip
+    assert good["findings"] == []
+    table = plugin().report_table({"hosts": {"c": good, "s": none}})
+    assert "yes (connected)" in table and "hides the key exchange from a recorder" in table

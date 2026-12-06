@@ -1,6 +1,6 @@
 # Plan: spec 12 — VPN pre-shared keys
 
-Date: 2026-12-06. Status: WireGuard and strongSwan are built. OpenVPN is next. The user decided the three questions of section 4 on 2026-12-06.
+Date: 2026-12-06. Status: built for WireGuard, strongSwan, and OpenVPN. The user decided the three questions of section 4 on 2026-12-06.
 Order: fifth in `specs/README.md`, "Order of the remaining work".
 Method: spec first, test first, and a fact from a real tunnel only.
 
@@ -89,7 +89,8 @@ Not verified: a primary source of NSA or NIST for the key size. The project does
 | V4 | Done. `ansible/vpn-psk-wireguard.yml`; `tests/e2e/test_vpn_wireguard.py`. |
 | V5 | Done. `ansible/vpn-psk-strongswan.yml`; `tests/e2e/test_vpn_strongswan.py`. |
 | V6 | Done for both: `pqtk_vpn_action=rotate`. |
-| V7 | Done for the guide of both protocols. OpenVPN: not started. |
+| V7 | Done. |
+| OpenVPN | Done. `ansible/vpn-psk-openvpn.yml`; 9 tests in `tests/e2e/test_vpn_openvpn.py`. New IDs: VPN-R14, VPN-R15. |
 
 Facts found in the build (T, 2026-12-06):
 - `swanctl --rekey --reauth` makes the new IKE SA with the settings of the old one. It takes no new PPK. A closed and newly started connection does.

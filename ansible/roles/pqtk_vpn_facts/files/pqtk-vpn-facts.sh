@@ -47,4 +47,32 @@ if command -v swanctl >/dev/null 2>&1; then
             }
             print "ike-sa", name, state, ppk, ke, encr }'
 fi
+if command -v openvpn >/dev/null 2>&1; then
+    printf 'openvpn\t%s\n' "$(openvpn --version 2>/dev/null | sed -n '1s/^OpenVPN \([0-9][0-9.]*\).*/\1/p')"
+    # One line per config file of the systemd units openvpn-server@ and openvpn-client@.
+    # The script reads which key settings a file has. It reads no key file.
+    for side in server client; do
+        for conf in /etc/openvpn/"$side"/*.conf; do
+            [ -f "$conf" ] || continue
+            name=$(basename "$conf" .conf)
+            setting() { grep -Eq "^[[:space:]]*(<$1>|$1[[:space:]])" "$conf" && echo yes || echo no; }
+            unit="openvpn-$side@$name"
+            active=no
+            connected=unknown
+            if systemctl is-active --quiet "$unit" 2>/dev/null; then
+                active=yes
+                since=$(systemctl show -p ActiveEnterTimestamp --value "$unit" 2>/dev/null)
+                if [ "$side" = client ]; then
+                    # The client prints this line when its connection is complete.
+                    connected=no
+                    journalctl -u "$unit" --no-pager -q --since "$since" 2>/dev/null \
+                        | grep -q 'Initialization Sequence Completed' && connected=yes
+                fi
+            fi
+            printf 'ovpn-conf\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$side" "$name" \
+                "$(setting tls-crypt-v2)" "$(setting tls-crypt)" "$(setting tls-auth)" \
+                "$active" "$connected"
+        done
+    done
+fi
 printf 'end\tok\n'

@@ -1,0 +1,11 @@
+---
+# The name of the config file of each end, with no `.conf`: the systemd units are
+# openvpn-server@<name> on the first host and openvpn-client@<name> on the second one.
+pqtk_vpn_server_config: server
+pqtk_vpn_client_config: client
+# The time for the proof (the client connects again with the key). The revert on each
+# host runs a little later, if nothing cancels it.
+pqtk_vpn_confirm_seconds: 60
+pqtk_vpn_state_dir: /var/lib/pqtk-vpn
+# The line that divides the two keys in the Vault file.
+pqtk_vpn_openvpn_divider: "----PQTK-CLIENT-KEY----"

@@ -2,7 +2,7 @@
 
 Prefix: `VPN`. Language: Ansible, Python. Phase: 2. Depends on: none.
 
-Status: WireGuard and strongSwan are built (2026-12-06; `plans/vpn-psk.md`). The facts of both are verified with real tunnels; the plan has the table. OpenVPN is in version 1 by a user decision of 2026-12-06 and is not built yet.
+Status: WireGuard, strongSwan, and OpenVPN are built (2026-12-06; `plans/vpn-psk.md`). The facts of each are verified with real tunnels; the plan has the table. OpenVPN is in version 1 by a user decision of 2026-12-06.
 
 ## Problem
 
@@ -48,6 +48,7 @@ The tool is a set of Ansible playbooks (user decision, 2026-12-06: no `pqtk-vpn`
 | `ansible/vpn-assess.yml` | Part 1. It reports each WireGuard peer and each strongSwan connection of each host. |
 | `ansible/vpn-psk-wireguard.yml` | Parts 2 to 4 for one WireGuard tunnel. Its two hosts are the two ends. |
 | `ansible/vpn-psk-strongswan.yml` | Parts 2 to 4 for one strongSwan IKEv2 connection. |
+| `ansible/vpn-psk-openvpn.yml` | Parts 2 to 4 for one OpenVPN tunnel with one server and one client. |
 
 ### Part 1: Assess
 
@@ -82,13 +83,30 @@ The time is `pqtk_vpn_confirm_seconds`: 240 for WireGuard (a handshake with the 
 
 ### Protocols in version 1
 
-WireGuard and IKEv2 with strongSwan are built. OpenVPN is in version 1 (user decision, 2026-12-06: full support for `tls-crypt-v2`); its fact tests with real tunnels come first.
+WireGuard, IKEv2 with strongSwan, and OpenVPN with `tls-crypt-v2` (user decision, 2026-12-06: full support).
+
+### OpenVPN
+
+`tls-crypt-v2` works in another way than the two other protocols: it encrypts the control channel with a static key per client, so a recorder sees no key exchange. The session keys do not depend on the key. The docs and the assess report say so.
+
+Facts (T, 2026-12-06, OpenVPN 2.6.14, nine cases with a real tunnel):
+- It fails closed in each direction. A client with no key against a server with `tls-crypt-v2`: no connection ("could not determine wrapping"). A client key of another server key: "client key authentication error". A client with a key against a server with none: no connection. The same holds with `force-cookie`, and with `tls-crypt` and `tls-crypt-v2` together on the server.
+- A second client key of the same server key connects. The server has no list of client keys.
+- OpenVPN has no runtime field for the key. The proof is indirect: both configs name a key, and the client printed "Initialization Sequence Completed" after the restart.
+- A ping to the tunnel address of the server is not a valid check in the test rig: it gets an answer with no tunnel. The tests bind the ping to `tun0`.
+
+Design:
+- One server and one client per run (`openvpn-server@<name>`, `openvpn-client@<name>`). A new server key cuts each other client of the server.
+- OpenVPN makes both keys (`--genkey tls-crypt-v2-server`, `--genkey tls-crypt-v2-client`) in a directory in memory on the server host. The Vault file holds both, with a divider line. The server key file is on the server only, and the client key file on the client only.
+- Both units start again in one task. The tunnel is down for that time.
+- A rotation makes a new server key and a new client key, because a client key stays valid as long as its server key does (T: the earlier client key does not connect after a rotation).
+- The role stops on a config with `tls-crypt` or `tls-auth`: a client cannot have `tls-crypt` and `tls-crypt-v2` at one time, and the move of a fleet from one shared key needs its own plan.
 
 ## Requirements
 
 - **VPN-R1** The assess playbook reports, per tunnel and peer, whether a PSK is configured, with no key material in the output or in the report files.
 - **VPN-R2** The tool generates a 256-bit PSK with the VPN tool's own generator, or from the OS random source where the VPN tool has none.
-- **VPN-R3** The role applies a PSK to both ends of a WireGuard tunnel and of a strongSwan IKEv2 tunnel.
+- **VPN-R3** The role applies a PSK to both ends of a WireGuard tunnel and of a strongSwan IKEv2 tunnel, and `tls-crypt-v2` keys to both ends of an OpenVPN tunnel.
 - **VPN-R4** No PSK appears in a log, a diff, a process argument list, or a world-readable file. Key files have mode 0600.
 - **VPN-R5** The tool proves from runtime state that a session uses the PSK, or reports that it cannot prove it.
 - **VPN-R6** A mismatched PSK makes the tunnel fail. A test shows it for each protocol.
@@ -98,7 +116,9 @@ WireGuard and IKEv2 with strongSwan are built. OpenVPN is in version 1 (user dec
 - **VPN-R10** The docs state that a PSK does not protect peer authentication, and that a leaked PSK removes the added protection.
 - **VPN-R11** The end state of a strongSwan connection is `ppk_required = yes` on both ends. The assess report names a PPK that is not required as a finding.
 - **VPN-R12** The key is on the controller only in memory and in a file that Ansible Vault encrypts. A second run reads that file and changes nothing.
-- **VPN-R13** The role reports the kind of its proof: `ppk=yes` for strongSwan, a handshake after the change for WireGuard.
+- **VPN-R13** The role reports the kind of its proof: `ppk=yes` for strongSwan, a handshake after the change for WireGuard, a completed connection after the restart for OpenVPN.
+- **VPN-R14** The OpenVPN role sets `tls-crypt-v2` keys on one server and one client. A rotation makes a new server key, so the earlier client key does not connect. A test shows it.
+- **VPN-R15** The docs and the assess report say that `tls-crypt-v2` hides the key exchange and does not go into the session keys.
 
 ## Security requirements
 
@@ -128,11 +148,12 @@ WireGuard and IKEv2 with strongSwan are built. OpenVPN is in version 1 (user dec
 6. With no IKE SA and no drop policy, traffic between two strongSwan hosts in transport mode goes in clear (T). Should the assess report check for a policy that drops such traffic?
 7. A WireGuard interface that systemd-networkd or NetworkManager manages has another place for the key (`PresharedKeyFile=`). Version 1 covers `wg-quick` only. Which one is next?
 8. The revert timer does not survive a restart of the host, as in spec 07.
+10. After the revert timers of a strongSwan connection, both ends start the connection at the same moment, and two IKE SAs can stay (T, 2026-12-06, seen in one of two runs). Each one has the PPK and traffic passes. Should only one end start it?
+9. An OpenVPN server with many clients: how does a fleet move to `tls-crypt-v2` with no outage for each client? The server can hold `tls-crypt` and `tls-crypt-v2` together (T), so a fleet with a shared key has a path; a fleet with no key has none on one port.
 
 ## Facts to verify
 
 Items 1, 2, 3, and 5 (strongSwan) are done: `plans/vpn-psk.md`, section 2, has each fact with its level. Still open:
 
-4. OpenVPN: `tls-crypt-v2` with a real tunnel. What a client with no key or another key gets, how the runtime state shows the key, and how a key is replaced.
 5. The PQ key exchange status of WireGuard (none in the protocol; P), Libreswan, and OpenVPN. strongSwan 6.0.0 has ML-KEM (P); not tested.
 6. A primary source of NSA or NIST for the 256-bit size. RFC 8784 gives "at least 256 bits of entropy" (P). The project does not fetch NSA pages.

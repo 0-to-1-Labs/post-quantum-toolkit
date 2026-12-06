@@ -19,6 +19,8 @@ def parse_facts(text: str) -> dict[str, Any]:
     host: dict[str, Any] = {
         "wireguard": None,
         "strongswan": None,
+        "openvpn": None,
+        "openvpn_configs": [],
         "wireguard_peers": [],
         "ike_connections": [],
         "ike_sas": [],
@@ -29,7 +31,7 @@ def parse_facts(text: str) -> dict[str, Any]:
     for raw in text.splitlines():
         fields = raw.rstrip("\r").split("\t")
         kind, rest = fields[0], fields[1:]
-        if kind in ("wireguard", "strongswan") and rest:
+        if kind in ("wireguard", "strongswan", "openvpn") and rest:
             host[kind] = rest[0] or "unknown"
         elif kind == "wg-peer" and len(rest) == 8:
             host["wireguard_peers"].append({
@@ -59,6 +61,16 @@ def parse_facts(text: str) -> dict[str, Any]:
                 "key_exchange": rest[3],
                 "cipher": rest[4],
             })  # fmt: skip
+        elif kind == "ovpn-conf" and len(rest) == 7:
+            host["openvpn_configs"].append({
+                "side": rest[0],
+                "name": rest[1],
+                "tls_crypt_v2": rest[2] == "yes",
+                "tls_crypt": rest[3] == "yes",
+                "tls_auth": rest[4] == "yes",
+                "active": rest[5] == "yes",
+                "connected": None if rest[6] == "unknown" else rest[6] == "yes",
+            })  # fmt: skip
         elif kind == "end":
             complete = True
     if not complete:
@@ -85,6 +97,19 @@ def parse_facts(text: str) -> dict[str, Any]:
         for sa in sas:
             if conn["ppk_id"] and not sa["ppk"]:
                 findings.append(f"{where}: an IKE SA is up with no PPK (ppk=yes is absent).")
+    for conf in host["openvpn_configs"]:
+        where = f"OpenVPN {conf['side']} {conf['name']}"
+        if conf["tls_crypt_v2"]:
+            continue
+        if conf["tls_crypt"]:
+            findings.append(
+                f"{where}: tls-crypt with one key for each client. A recorder who gets that "
+                "key from one client can read the key exchange of each client."
+            )
+        else:
+            findings.append(
+                f"{where}: no tls-crypt-v2 key. A recorder sees the classical key exchange."
+            )
     return host
 
 
@@ -123,6 +148,22 @@ def report_table(report: dict[str, Any]) -> str:
                 name, f"strongSwan {host['strongswan']}", conn["connection"], key, proof,
                 sas[0]["key_exchange"] if sas else "-", sas[0]["cipher"] if sas else "-",
             ))  # fmt: skip
+        for conf in host["openvpn_configs"]:
+            key = "v2" if conf["tls_crypt_v2"] else "shared" if conf["tls_crypt"] else "NO"
+            # OpenVPN has no field for "the key is in use". A peer with no key, or with
+            # another one, cannot connect; so a connection with the key set is the proof.
+            if not conf["tls_crypt_v2"]:
+                proof = "no key"
+            elif conf["connected"]:
+                proof = "yes (connected)"
+            elif conf["side"] == "server" and conf["active"]:
+                proof = "see the client end"
+            else:
+                proof = "not known: no connection"
+            rows.append((
+                name, f"OpenVPN {host['openvpn']}", f"{conf['side']} {conf['name']}", key, proof,
+                "TLS", "see the config",
+            ))  # fmt: skip
     widths = [max(len(row[index]) for row in rows) for index in range(len(header))]
     lines = ["  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
              for row in rows]  # fmt: skip
@@ -133,6 +174,8 @@ def report_table(report: dict[str, Any]) -> str:
             lines.append(f"{name}: {finding}")
     lines += [
         "",
+        "OpenVPN: a tls-crypt-v2 key hides the key exchange from a recorder. It does not go",
+        "into the session keys, as the key of WireGuard and the PPK of IKEv2 do.",
         "A pre-shared key protects the secrecy of a recorded session. It does not protect the",
         "authentication of a peer, and it gives no protection after the key itself leaks.",
     ]

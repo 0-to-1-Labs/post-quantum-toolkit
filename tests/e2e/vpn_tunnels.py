@@ -94,3 +94,47 @@ def wait_ping(host: Container, target: str, timeout: float = 30) -> None:
     while not ping(host, target):
         assert time.monotonic() < deadline, f"no answer from {target} through the tunnel"
         time.sleep(1)
+
+
+OVPN_NET = "10.8.0"
+
+
+def make_openvpn(server: Container, client: Container) -> None:
+    """An OpenVPN tunnel with certificates and the systemd units of the package, and no
+    `tls-crypt` key. Each key and certificate is made here, with openssl on the server."""
+    sh(
+        server,
+        "set -e; umask 077; mkdir -p /root/pki && cd /root/pki;"
+        " openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 2"
+        "  -subj '/CN=test vpn ca' -keyout ca.key -out ca.crt 2>/dev/null;"
+        " for name in server client; do"
+        '  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -subj "/CN=$name"'
+        "   -keyout $name.key -out $name.csr 2>/dev/null;"
+        "  usage=serverAuth; [ $name = client ] && usage=clientAuth;"
+        "  printf 'extendedKeyUsage=%s\\nkeyUsage=digitalSignature,keyAgreement\\n' $usage > ext;"
+        "  openssl x509 -req -in $name.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2"
+        "   -extfile ext -out $name.crt 2>/dev/null; done;"
+        " cp ca.crt server.crt server.key /etc/openvpn/server/",
+    )
+    server_conf = (
+        "dev tun\nproto udp\nport 1194\ntopology subnet\n"
+        f"server {OVPN_NET}.0 255.255.255.0\n"
+        "ca ca.crt\ncert server.crt\nkey server.key\ndh none\n"
+        "keepalive 2 10\nverb 4\nstatus /run/openvpn-server/status.log 2\n"
+    )
+    sh(server, f"cat > /etc/openvpn/server/site.conf <<'END'\n{server_conf}END\n"
+               "mkdir -p /dev/net; [ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200;"
+               "systemctl enable --now openvpn-server@site")  # fmt: skip
+    for name in ("ca.crt", "client.crt", "client.key"):
+        text = sh(server, f"cat /root/pki/{name}")
+        sh(client, f"umask 077; cat > /etc/openvpn/client/{name} <<'END'\n{text}END\n")
+    client_conf = (
+        "client\ndev tun\nproto udp\n"
+        f"remote {address(server)} 1194\n"
+        "ca ca.crt\ncert client.crt\nkey client.key\nremote-cert-tls server\n"
+        "nobind\nverb 4\nconnect-retry 2 4\n"
+    )
+    sh(client, f"cat > /etc/openvpn/client/site.conf <<'END'\n{client_conf}END\n"
+               "mkdir -p /dev/net; [ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200;"
+               "systemctl enable --now openvpn-client@site")  # fmt: skip
+    wait_ping(client, f"{OVPN_NET}.1", timeout=60)

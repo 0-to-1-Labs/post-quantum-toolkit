@@ -1,0 +1,29 @@
+---
+# Add tls-crypt-v2 keys to one OpenVPN tunnel with one server and one client, or replace
+# them (specs/12). The server is the first host of the play, and the client the second.
+#
+#   ansible-playbook -i inventory ansible/vpn-psk-openvpn.yml \
+#     -e pqtk_vpn_a=server-host -e pqtk_vpn_b=client-host \
+#     -e pqtk_vpn_server_config=site -e pqtk_vpn_client_config=site \
+#     -e pqtk_vpn_vault_password_file=vault-password.txt
+#   ... -e pqtk_vpn_action=rotate     # a new server key and a new client key
+#
+# The tunnel is down while the two units start again. A new server key cuts each other
+# client of that server: use this playbook for a server with one client only.
+- name: Set the tls-crypt-v2 keys of an OpenVPN tunnel on both ends
+  hosts: "{{ pqtk_vpn_a }},{{ pqtk_vpn_b }}"
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    pqtk_vpn_name: "openvpn-{{ pqtk_vpn_a }}-{{ pqtk_vpn_b }}-{{ pqtk_vpn_server_config | default('server') }}"
+    # OpenVPN makes both keys. They are in a directory in memory for a moment, and the
+    # command prints them: the server key, a divider line, and the client key.
+    pqtk_vpn_generate: >-
+      sh -c 'umask 077; d=$(mktemp -d -p /dev/shm 2>/dev/null || mktemp -d);
+      openvpn --genkey tls-crypt-v2-server "$d/s" >/dev/null &&
+      openvpn --tls-crypt-v2 "$d/s" --genkey tls-crypt-v2-client "$d/c" >/dev/null &&
+      cat "$d/s" && echo ----PQTK-CLIENT-KEY---- && cat "$d/c"; r=$?; rm -r "$d"; exit $r'
+  roles:
+    - pqtk_vpn_facts
+    - pqtk_vpn_key
+    - pqtk_vpn_openvpn

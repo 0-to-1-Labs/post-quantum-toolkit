@@ -13,7 +13,7 @@ This part of the toolkit is a set of Ansible playbooks. They add a 256-bit PSK t
 |---|---|---|---|
 | WireGuard | WireGuard with `wg-quick` | `PresharedKey`, per peer | Built and tested |
 | IKEv2 | strongSwan with swanctl | A post-quantum pre-shared key (PPK), RFC 8784 | Built and tested with strongSwan 6.0.1 |
-| OpenVPN | OpenVPN 2.6 | `tls-crypt-v2` | Not built yet. See "OpenVPN" below. |
+| OpenVPN | OpenVPN 2.6, one server and one client | `tls-crypt-v2` | Built and tested with OpenVPN 2.6.14. It works in another way: see "OpenVPN" below. |
 
 ## The steps
 
@@ -54,6 +54,11 @@ ansible-playbook -i inventory ansible/vpn-psk-wireguard.yml \
 ansible-playbook -i inventory ansible/vpn-psk-strongswan.yml \
   -e pqtk_vpn_a=host1 -e pqtk_vpn_b=host2 -e pqtk_vpn_connection=site \
   -e pqtk_vpn_vault_password_file=vault-password.txt
+
+ansible-playbook -i inventory ansible/vpn-psk-openvpn.yml \
+  -e pqtk_vpn_a=server-host -e pqtk_vpn_b=client-host \
+  -e pqtk_vpn_server_config=site -e pqtk_vpn_client_config=site \
+  -e pqtk_vpn_vault_password_file=vault-password.txt
 ```
 
 **The key.** For WireGuard, `wg genpsk` makes it on the first host. strongSwan has no such command, so the key is 32 bytes from the random source of the first host. The toolkit has no key code of its own.
@@ -70,6 +75,7 @@ ansible-playbook -i inventory ansible/vpn-psk-strongswan.yml \
 |---|---|
 | WireGuard | The tunnel stays up. Both ends get the key in one step, and the next handshake uses it. Measured: a ping each second through a key change lost no packet. |
 | strongSwan | The connection starts again two times: first with the PPK as optional, then with the PPK as required. Each time took 12 to 15 ms between two test hosts. The playbook reports the time. |
+| OpenVPN | The tunnel is down while the server unit and the client unit start again: a few seconds. Each other client of that server loses its connection for good, because the server key is new. |
 
 Why two steps for strongSwan: with the PPK as optional on both ends first, no moment exists in which one end requires a key that the other end does not have yet.
 Why "required" at the end: an optional PPK fails open. Tested: a peer with no PPK then connects with no protection. RFC 8784 also says that an attacker who can forge the authentication can remove an optional PPK.
@@ -84,13 +90,14 @@ The playbook does not report "protected" from a config file. It waits for a proo
 |---|---|
 | strongSwan | `swanctl --list-sas --raw` has `ppk=yes` for the IKE SA. |
 | WireGuard | WireGuard has no such field. The proof is indirect: this end has a key, and a handshake completed after the change. A peer with another key, or with none, cannot complete a handshake (tested). |
+| OpenVPN | OpenVPN has no such field. The proof is indirect in the same way: both configs name a key, and the client completed its connection after the restart. A client with no key, or with a key of another server key, does not connect (tested). |
 
 The WireGuard proof takes up to about two minutes: WireGuard makes a new handshake when the session is two minutes old. The playbook keeps traffic on the tunnel and waits.
 
 **The rollback.** Before the first change, each end saves its state and starts a timer. If the proof does not come in time, the timer restores the state on that end, also when the controller cannot reach it any more.
-The time is `pqtk_vpn_confirm_seconds`: 240 seconds for WireGuard and 60 for strongSwan. The timer does not survive a restart of the host.
+The time is `pqtk_vpn_confirm_seconds`: 240 seconds for WireGuard, and 60 for strongSwan and OpenVPN. The timer does not survive a restart of the host.
 
-To go back by hand: `sudo sh /var/lib/pqtk-vpn/revert-<interface or connection>.sh` on both ends.
+To go back by hand: run the script `revert-...sh` in `/var/lib/pqtk-vpn/` on both ends, with `sudo sh`.
 
 ### 4. Rotate
 
@@ -124,7 +131,18 @@ Tested with real tunnels:
 
 ## OpenVPN
 
-OpenVPN has no setting that mixes a pre-shared key into the session keys. It has `tls-crypt` and `tls-crypt-v2`, which encrypt and authenticate the control channel with a static key.
-The OpenVPN 2.6 man page says that this "provides poor-man's post-quantum security, against attackers who will never know the pre-shared key (i.e. no forward secrecy)".
+OpenVPN has no setting that mixes a pre-shared key into the session keys. It has `tls-crypt-v2`: each client has its own static key, and the control channel is encrypted and authenticated with it from the first packet.
+The TLS key exchange is inside that channel. So a recorder sees no key exchange to attack later, as long as the key files stay secret.
 
-So it works in another way: it hides the key exchange from a recorder; it does not make the session keys depend on the key. Support for `tls-crypt-v2` is planned for version 1 and is not built or tested yet.
+The OpenVPN 2.6 man page says of this mechanism: "poor-man's post-quantum security, against attackers who will never know the pre-shared key (i.e. no forward secrecy)".
+
+What that means for you:
+
+- **It hides the key exchange; it does not strengthen it.** With the key of WireGuard or the PPK of IKEv2, the session keys depend on the pre-shared key. Here they do not. An attacker who has the recording and later gets the client key file or the server key file can attack the classical key exchange.
+- **It fails closed.** Tested with OpenVPN 2.6.14: a client with no key, a client with a key of another server key, and a client with a key against a server with none do not connect.
+- **So both ends change together.** The playbook writes a new server key and a new client key, and starts both units again. The tunnel is down for a few seconds.
+- **The playbook is for a server with one client.** A new server key cuts each other client of that server. A server with many clients needs a plan of its own; the playbook does not make it.
+- **A rotation makes a new server key also.** OpenVPN has no list of client keys on the server: a client key stays valid as long as its server key does. Tested: after a rotation, the earlier client key does not connect.
+- The role stops on a config that has `tls-crypt` or `tls-auth`. It does not plan the move of a fleet from one shared key.
+
+The Vault file of an OpenVPN tunnel holds both keys.

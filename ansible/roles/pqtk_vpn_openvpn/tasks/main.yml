@@ -1,0 +1,190 @@
+---
+# Add or replace the tls-crypt-v2 keys of one OpenVPN tunnel with one server and one
+# client (specs/12). The play has the two ends as its hosts: the server first.
+# The roles pqtk_vpn_facts and pqtk_vpn_key run first. The key of this protocol is two
+# key files with a divider line: the server key, then the client key.
+#
+# tls-crypt-v2 fails closed in each direction (tested 2026-12-06, OpenVPN 2.6.14): a
+# client with no key, or with a key of another server key, does not connect. So both
+# ends change together, and the tunnel is down while the two units start again.
+- name: Read this end
+  ansible.builtin.set_fact:
+    pqtk_vpn_side: "{{ 'server' if inventory_hostname == ansible_play_hosts_all[0] else 'client' }}"
+
+- name: Plan the files of this end
+  ansible.builtin.set_fact:
+    pqtk_vpn_conf_name: "{{ pqtk_vpn_server_config if pqtk_vpn_side == 'server' else pqtk_vpn_client_config }}"
+
+- name: Plan the paths of this end
+  ansible.builtin.set_fact:
+    pqtk_vpn_conf_file: /etc/openvpn/{{ pqtk_vpn_side }}/{{ pqtk_vpn_conf_name }}.conf
+    pqtk_vpn_key_path: /etc/openvpn/{{ pqtk_vpn_side }}/pqtk-{{ pqtk_vpn_conf_name }}-tls-crypt-v2.key
+    pqtk_vpn_unit: openvpn-{{ pqtk_vpn_side }}@{{ pqtk_vpn_conf_name }}
+    pqtk_vpn_conf: >-
+      {{ pqtk_vpn_host.openvpn_configs | selectattr('side', 'equalto', pqtk_vpn_side)
+         | selectattr('name', 'equalto', pqtk_vpn_conf_name) | first | default({}) }}
+    pqtk_vpn_end_key: >-
+      {{ pqtk_vpn_key.split(pqtk_vpn_openvpn_divider)[0 if pqtk_vpn_side == 'server' else 1] | trim }}
+  no_log: true
+
+- name: Stop when this is not one running tunnel with a server and a client
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length == 2
+      - pqtk_vpn_conf | length > 0
+      - pqtk_vpn_conf.active
+      - pqtk_vpn_side == 'server' or pqtk_vpn_conf.connected
+      - pqtk_vpn_end_key is search('-----BEGIN OpenVPN tls-crypt-v2 ' ~ pqtk_vpn_side ~ ' key-----')
+    fail_msg: >-
+      The play needs the server and then the client of one tunnel as its hosts. Each end
+      needs the file {{ pqtk_vpn_conf_file }} and its active unit {{ pqtk_vpn_unit }}, and
+      the client must be connected.
+    quiet: true
+  no_log: true
+
+# A client cannot have tls-crypt and tls-crypt-v2 at one time, and this role does not
+# plan the move of a fleet from one shared key. It stops and says so.
+- name: Stop when a config has another control channel key
+  ansible.builtin.fail:
+    msg: >-
+      {{ pqtk_vpn_conf_file }} has a tls-crypt or tls-auth setting. This role does not
+      replace it: plan that move for each client of the server by your own means.
+  when: pqtk_vpn_conf.tls_crypt or pqtk_vpn_conf.tls_auth
+
+# The digest of a key is not the key. Both sides leave out each space and line end.
+- name: Read the digest of the key file of this end
+  ansible.builtin.shell: "tr -d ' \\t\\n' < '{{ pqtk_vpn_key_path }}' 2>/dev/null | sha256sum | cut -d' ' -f1"
+  become: true
+  register: pqtk_vpn_digest
+  changed_when: false
+  check_mode: false
+
+- name: Decide whether the tunnel needs a change
+  ansible.builtin.set_fact:
+    pqtk_vpn_change: >-
+      {{ pqtk_vpn_digest.stdout | trim != pqtk_vpn_end_key.split() | join('') | hash('sha256')
+         or not pqtk_vpn_conf.tls_crypt_v2 }}
+  no_log: true
+
+- name: Show the planned change (check mode makes none)
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'The role sets a ' ~ ('new ' if pqtk_vpn_key_is_new else '') ~ 'tls-crypt-v2 ' ~ pqtk_vpn_side
+         ~ ' key in ' ~ pqtk_vpn_key_path ~ ' and starts ' ~ pqtk_vpn_unit ~ ' again. The tunnel is'
+         ~ ' down for that time, and each other client of this server loses its connection.'
+         if pqtk_vpn_change else 'This end has the tls-crypt-v2 key of the Vault file already.' }}
+  changed_when: pqtk_vpn_change and ansible_check_mode
+
+- name: Change the keys on both ends, prove it, or go back
+  when: pqtk_vpn_change and not ansible_check_mode
+  become: true
+  block:
+    - name: Save the state from before the run
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        state='{{ pqtk_vpn_state_dir }}/openvpn-{{ pqtk_vpn_conf_name }}'
+        rm -rf "$state"
+        mkdir -p "$state"
+        cp -p '{{ pqtk_vpn_conf_file }}' "$state/conf.before"
+        if [ -f '{{ pqtk_vpn_key_path }}' ]; then cp -p '{{ pqtk_vpn_key_path }}' "$state/key.before"; fi
+      changed_when: true
+
+    - name: Write the revert script
+      ansible.builtin.template:
+        src: revert.sh.j2
+        dest: "{{ pqtk_vpn_state_dir }}/revert-openvpn-{{ pqtk_vpn_conf_name }}.sh"
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Schedule the automatic revert
+      ansible.builtin.shell: |
+        set -eu
+        unit='pqtk-vpn-revert-openvpn-{{ pqtk_vpn_conf_name }}'
+        systemctl stop "$unit.timer" 2>/dev/null || true
+        systemctl reset-failed "$unit.service" 2>/dev/null || true
+        systemd-run --quiet --unit "$unit" \
+          --on-active='{{ pqtk_vpn_confirm_seconds | int + 30 }}' --timer-property=AccuracySec=1s \
+          /bin/sh '{{ pqtk_vpn_state_dir }}/revert-openvpn-{{ pqtk_vpn_conf_name }}.sh' timer
+      changed_when: true
+
+    - name: Write the key file
+      ansible.builtin.copy:
+        content: "{{ pqtk_vpn_end_key }}\n"
+        dest: "{{ pqtk_vpn_key_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Name the key file in the config
+      ansible.builtin.lineinfile:
+        path: "{{ pqtk_vpn_conf_file }}"
+        regexp: '^\s*tls-crypt-v2\s'
+        line: "tls-crypt-v2 {{ pqtk_vpn_key_path }}"
+
+    # Both units start again in the same task. The client tries again until the server
+    # is up; the time until its connection is complete is the interruption.
+    - name: Start the unit again
+      ansible.builtin.shell: |
+        set -eu
+        date '+%Y-%m-%d %H:%M:%S'
+        systemctl restart '{{ pqtk_vpn_unit }}'
+      register: pqtk_vpn_restart
+      changed_when: true
+
+    # The proof (VPN-R5): OpenVPN has no field for "the key is in use". A peer with no
+    # key, or with a key of another server key, cannot connect. So a connection that is
+    # complete after the restart, with the key in both configs, is the proof.
+    - name: Wait for the connection with the key
+      ansible.builtin.shell: |
+        systemctl is-active --quiet '{{ pqtk_vpn_unit }}' || { echo not-active; exit 0; }
+        {% if pqtk_vpn_side == 'client' %}
+        journalctl -u '{{ pqtk_vpn_unit }}' --no-pager -q --since '{{ pqtk_vpn_restart.stdout_lines[0] }}' -o short-unix \
+          | awk '/Initialization Sequence Completed/ { print "connected", int($1); found = 1; exit } END { if (!found) print "waiting" }'
+        {% else %}
+        journalctl -u '{{ pqtk_vpn_unit }}' --no-pager -q --since '{{ pqtk_vpn_restart.stdout_lines[0] }}' \
+          | grep -q 'Initialization Sequence Completed' && echo connected || echo waiting
+        {% endif %}
+      register: pqtk_vpn_proof
+      changed_when: false
+      until: pqtk_vpn_proof.stdout is search('^connected')
+      retries: "{{ (pqtk_vpn_confirm_seconds | int / 3) | int }}"
+      delay: 3
+      tags: [pqtk_vpn_confirm]
+
+    - name: Cancel the automatic revert
+      ansible.builtin.command: systemctl stop pqtk-vpn-revert-openvpn-{{ pqtk_vpn_conf_name }}.timer
+      changed_when: true
+      tags: [pqtk_vpn_confirm]
+
+    - name: Save the keys in their Vault file on the controller
+      ansible.builtin.include_role:
+        name: pqtk_vpn_key
+        tasks_from: save
+        apply:
+          tags: [pqtk_vpn_confirm]
+      tags: [pqtk_vpn_confirm]
+
+    - name: Report the result
+      ansible.builtin.debug:
+        msg: >-
+          {{ pqtk_vpn_unit }} is up with its tls-crypt-v2 key
+          {{ '. The client connected again; its unit started at ' ~ pqtk_vpn_restart.stdout_lines[0] ~ '.'
+             if pqtk_vpn_side == 'client' else '.' }}
+      tags: [pqtk_vpn_confirm]
+
+  rescue:
+    - name: Restore the state from before the run on this end
+      ansible.builtin.command: /bin/sh {{ pqtk_vpn_state_dir }}/revert-openvpn-{{ pqtk_vpn_conf_name }}.sh
+      changed_when: true
+      failed_when: false
+
+    - name: Stop with the reason
+      ansible.builtin.fail:
+        msg: >-
+          The role did not change the tls-crypt-v2 keys of this tunnel: the step
+          "{{ (ansible_failed_task | default({'name': 'a step on the other end'})).name }}" failed.
+          The state from before the run is back on each end that Ansible reaches; the timer
+          of an end that it does not reach does the same.

@@ -22,11 +22,36 @@ http {
 @begin http
     # One JSON object per request. `tls_group` is the negotiated group, in nginx spelling.
     # The line has no query string and no header value.
+@begin dual
+    # Two certificates: the signature scheme of the handshake tells which one a
+    # connection got. An unknown value gives no field, never a wrong one.
+    map $ssl_sigalg $pqtk_cert_sig {
+        default "";
+        ~^mldsa "${PQTK_CERT_SIG_PQ}";
+        ~^(ecdsa|rsa|ed25519|ed448) "${PQTK_CERT_SIG_CLASSICAL}";
+    }
+    # A failed handshake and a resumed session have no signature scheme. Their log
+    # line has no `tls_cert_sig` field: the second format.
+    map $pqtk_cert_sig $pqtk_sig_known {
+        default 1;
+        "" 0;
+    }
+    map $pqtk_cert_sig $pqtk_sig_unknown {
+        default 0;
+        "" 1;
+    }
+@end dual
     log_format pqtk_json escape=json
         '{"time":"$time_iso8601","service":"${PQTK_SERVICE}","client_addr":"$remote_addr",'
         '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
         '"tls_cert_sig":"${PQTK_CERT_SIG}",'
         '"method":"$request_method","path":"$uri","status":$status}';
+@begin dual
+    log_format pqtk_json_nosig escape=json
+        '{"time":"$time_iso8601","service":"${PQTK_SERVICE}","client_addr":"$remote_addr",'
+        '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
+        '"method":"$request_method","path":"$uri","status":$status}';
+@end dual
 
     upstream pqtk_backend {
         server ${PQTK_BACKEND_ADDR};
@@ -34,11 +59,19 @@ http {
 
     server {
         listen ${PQTK_LISTEN} ssl;
-        access_log /dev/stdout pqtk_json;
-@logfile         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json;
+@single         access_log /dev/stdout pqtk_json;
+@dual         access_log /dev/stdout pqtk_json if=$pqtk_sig_known;
+@dual         access_log /dev/stdout pqtk_json_nosig if=$pqtk_sig_unknown;
+@begin logfile
+@single         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json;
+@dual         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json if=$pqtk_sig_known;
+@dual         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json_nosig if=$pqtk_sig_unknown;
+@end logfile
 
         ssl_certificate ${PQTK_CERT};
         ssl_certificate_key ${PQTK_KEY};
+@dual         ssl_certificate ${PQTK_SECOND_CERT};
+@dual         ssl_certificate_key ${PQTK_SECOND_KEY};
 
         # TLS 1.0 and 1.1 are off in every profile.
 @tls12         ssl_protocols TLSv1.2 TLSv1.3;
@@ -96,10 +129,34 @@ http {
 
 # Stream mode: nginx ends TLS and passes the byte stream to the backend.
 stream {
+@begin dual
+    # Two certificates: the signature scheme of the handshake tells which one a
+    # connection got. An unknown value gives no field, never a wrong one.
+    map $ssl_sigalg $pqtk_cert_sig {
+        default "";
+        ~^mldsa "${PQTK_CERT_SIG_PQ}";
+        ~^(ecdsa|rsa|ed25519|ed448) "${PQTK_CERT_SIG_CLASSICAL}";
+    }
+    # A failed handshake and a resumed session have no signature scheme. Their log
+    # line has no `tls_cert_sig` field: the second format.
+    map $pqtk_cert_sig $pqtk_sig_known {
+        default 1;
+        "" 0;
+    }
+    map $pqtk_cert_sig $pqtk_sig_unknown {
+        default 0;
+        "" 1;
+    }
+@end dual
     log_format pqtk_json escape=json
         '{"time":"$time_iso8601","service":"${PQTK_SERVICE}","client_addr":"$remote_addr",'
         '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher",'
         '"tls_cert_sig":"${PQTK_CERT_SIG}"}';
+@begin dual
+    log_format pqtk_json_nosig escape=json
+        '{"time":"$time_iso8601","service":"${PQTK_SERVICE}","client_addr":"$remote_addr",'
+        '"tls_version":"$ssl_protocol","tls_group":"$ssl_curve","tls_cipher":"$ssl_cipher"}';
+@end dual
 
     upstream pqtk_backend {
         server ${PQTK_BACKEND_ADDR};
@@ -107,11 +164,19 @@ stream {
 
     server {
         listen ${PQTK_LISTEN} ssl;
-        access_log /dev/stdout pqtk_json;
-@logfile         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json;
+@single         access_log /dev/stdout pqtk_json;
+@dual         access_log /dev/stdout pqtk_json if=$pqtk_sig_known;
+@dual         access_log /dev/stdout pqtk_json_nosig if=$pqtk_sig_unknown;
+@begin logfile
+@single         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json;
+@dual         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json if=$pqtk_sig_known;
+@dual         access_log ${PQTK_ACCESS_LOG_FILE} pqtk_json_nosig if=$pqtk_sig_unknown;
+@end logfile
 
         ssl_certificate ${PQTK_CERT};
         ssl_certificate_key ${PQTK_KEY};
+@dual         ssl_certificate ${PQTK_SECOND_CERT};
+@dual         ssl_certificate_key ${PQTK_SECOND_KEY};
 @tls12         ssl_protocols TLSv1.2 TLSv1.3;
 @tls13only         ssl_protocols TLSv1.3;
         ssl_ecdh_curve ${PQTK_GROUPS};

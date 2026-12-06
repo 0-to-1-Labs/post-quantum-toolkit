@@ -90,6 +90,7 @@ Environment variables, the same for every image:
 | `PQTK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | PEM file with the trust roots for `PQTK_BACKEND_TLS=verify`. |
 | `PQTK_PROFILE` | `pq-required` | `pq-required`, `compat`, or `cnsa`. See `00-context.md` section 6. The default changed from `compat` on 2026-12-04 (IMG-R36). `compat` is an explicit choice: old clients then connect with no protection of the key exchange. |
 | `PQTK_CERT`, `PQTK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. |
+| `PQTK_SECOND_CERT`, `PQTK_SECOND_KEY` | none | A second certificate for the same listener, for the move from a classical private PKI. One of the two keys must be ML-DSA and the other classical. |
 | `PQTK_LISTEN` | `8443` | TLS listen port. |
 | `PQTK_SELFTEST` | `on` | Run the startup self-test. |
 | `PQTK_METRICS` | `off` | Expose Prometheus metrics on port 9145, path `/metrics`, plain HTTP. |
@@ -156,7 +157,24 @@ The port has no TLS and no login. Publish it on a private network only. The READ
 ### Logging
 
 Each access log line is JSON and includes `tls_version`, `tls_group`, `tls_cipher`, `client_addr`, and `service` (the value of `PQTK_SERVICE`, default: the container host name).
-It also has `tls_cert_sig`: the signature algorithm of the server certificate, as `pqtk-probe cert` prints it (for example `ecdsa-with-SHA384` or `ML-DSA-65`). No proxy has a log variable for this (checked 2026-12-04: nginx, HAProxy, Envoy, Caddy), so the entrypoint reads the certificate file at startup and at each reload and writes the value into the log format. The field is absent with `PQTK_ACME=on` and with `PQTK_CONFIG`.
+It also has `tls_cert_sig`: the signature algorithm of the server certificate, as `pqtk-probe cert` prints it (for example `ecdsa-with-SHA384` or `ML-DSA-65`). With one certificate, the entrypoint reads the certificate file at startup and at each reload and writes the value into the log format. The field is absent with `PQTK_ACME=on` and with `PQTK_CONFIG`.
+
+**Two certificates on one listener (2026-12-05; IMG-R40 to IMG-R42; spec 08, Part 3).** `PQTK_SECOND_CERT` and `PQTK_SECOND_KEY` add a second certificate in each of the four images. The proxy selects by the signature algorithms of the client.
+- The entrypoint reads the key class of each file with `pqtk-probe cert`. It stops unless one key is PQ and the other classical. The order of the two settings has no meaning: the entrypoint puts the PQ certificate first in each config.
+- The self-test makes two more handshakes with `pqtk-probe tls --signature-class` (PRB-R24): a client with ML-DSA only must get the PQ certificate, and a client with classical algorithms only the classical one.
+- A fixed value of `tls_cert_sig` is false with two certificates. The rule: the field is true for the connection, or it is absent.
+
+| Image | How the image knows the certificate of a connection (T, 2026-12-05) | Field absent |
+|---|---|---|
+| `pqtk-nginx` | `$ssl_sigalg`, the signature scheme of the handshake, through a `map` | A failed handshake (stream mode) and a resumed session: nginx has no scheme for them. A second log format with no field writes those lines. |
+| `pqtk-haproxy` | `ssl_f_serial`, the serial number of the served certificate. The entrypoint reads both serial numbers with `openssl x509`. | Never, in the tests. |
+| `pqtk-envoy` | Envoy has no log value for it (UG-18). | Always, with two certificates. A `limit:` line says so. |
+| `pqtk-caddy` | Caddy has no log placeholder for it (the placeholder names in the binary, 2026-12-05). | Always, with two certificates. A `limit:` line says so. |
+
+- Config forms: nginx takes a second `ssl_certificate` pair. HAProxy takes two `default-crt` entries; with two `crt` entries a client with no server name gets the first one only. Envoy takes two entries in `tls_certificates`; with the classical one first, Envoy refuses a client that offers ML-DSA only (T). Caddy takes two `tls` directives in one site block; it gives the first one to a client that offers both kinds (T). So the PQ certificate is always first.
+- Limit lines at startup: the listener has a classical certificate; for HAProxy and Envoy, a client that offers both kinds gets the classical one (UG-17); for Envoy, the log has no field.
+- Not available with `PQTK_ACME=on` and with `PQTK_CONFIG`.
+- Not tested: the FIPS variants with two certificates.
 The field names are the same for every image. Spec 06 reads this format.
 Stdout carries access log lines only. Status lines, limit lines, and errors go to stderr.
 A line can also carry `time`, `method`, `path`, and `status`. It never carries a query string or a header value.
@@ -310,6 +328,9 @@ Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `c
 - **IMG-R37** (New 2026-12-04.) Each release has a file `DIGESTS` and an SLH-DSA signature of it, made with a key that is not in GitHub, after a person compared the digests of both registries. A documented `openssl` command verifies it.
 - **IMG-R38** (New 2026-12-04.) The release notes and `docs/release.md` state that the cosign signature and the provenance are classical signatures that an attacker on classical signatures can forge, and that the digest pin does not depend on them. Every image example in the docs pins by digest.
 - **IMG-R39** (New 2026-12-05.) With `PQTK_BACKEND_TLS=verify`, each image completes the hop to a backend that serves an ML-DSA certificate chain. `pqtk-envoy` offers the signature algorithm list of `profiles.toml` on the hop; the list holds the ML-DSA algorithms and no SHA-1 algorithm. A test per image proves the hop with the access log of the backend.
+- **IMG-R40** (New 2026-12-05.) With `PQTK_SECOND_CERT` and `PQTK_SECOND_KEY`, each image serves two certificates on one listener. A client that offers ML-DSA signature algorithms only gets the certificate with the ML-DSA key, and a client that offers classical algorithms only gets the other one. The self-test proves both with a handshake each, and the container stops when one fails.
+- **IMG-R41** (New 2026-12-05.) With two certificates, the log field `tls_cert_sig` of a connection names the certificate that the connection got, or the line has no such field. No line holds the value of the other certificate.
+- **IMG-R42** (New 2026-12-05.) The container stops with a reason when the two certificates have keys of one class, when one of the two settings is missing, when a file cannot be read, and when the setting cannot work (`PQTK_ACME=on`, `PQTK_CONFIG`).
 
 ## Security requirements
 

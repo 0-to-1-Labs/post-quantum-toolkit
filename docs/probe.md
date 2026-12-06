@@ -91,6 +91,7 @@ It still checks the handshake signature, so the server must hold the key of the 
 | `--sni NAME` | The server name to send and to check. Default: the target host. |
 | `--verify-cert` | Validate the chain and the name. The trust roots come from the system. |
 | `--ca-file PATH` | A PEM file with the trust roots for `--verify-cert`. |
+| `--signature-class pq` or `classical` | Offer the signature algorithms of one class only. Use it to see which certificate a server with two certificates sends: read `cert_key_algorithm` in the result. |
 | `--timeout SECONDS` | The limit for the name lookup, the TCP connection, and the handshake. |
 | `--starttls none` | Only `none` works in this version. `smtp` and `postgres` give "not supported yet". |
 

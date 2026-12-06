@@ -216,6 +216,25 @@ pub struct TlsOptions {
     pub ciphers: Option<Vec<String>>,
     /// The TLS versions to offer.
     pub tls_versions: TlsVersions,
+    /// Offer the signature algorithms of one class only (`--signature-class`).
+    /// `None`: every algorithm that rustls has.
+    pub signature_class: Option<SignatureClass>,
+}
+
+/// A class of handshake signature algorithms (spec 11, PRB-R24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignatureClass {
+    /// ML-DSA only.
+    Pq,
+    /// RSA, ECDSA, and EdDSA only.
+    Classical,
+}
+
+fn is_pq_scheme(scheme: SignatureScheme) -> bool {
+    matches!(
+        scheme,
+        SignatureScheme::ML_DSA_44 | SignatureScheme::ML_DSA_65 | SignatureScheme::ML_DSA_87
+    )
 }
 
 impl Default for TlsOptions {
@@ -227,6 +246,7 @@ impl Default for TlsOptions {
             cert_check: CertCheck::Off,
             ciphers: None,
             tls_versions: TlsVersions::Both,
+            signature_class: None,
         }
     }
 }
@@ -509,6 +529,25 @@ fn client_config(
     let mut provider = default_provider();
     provider.kx_groups = groups;
     provider.cipher_suites = suites;
+    if let Some(class) = options.signature_class {
+        // The offer is the key list of `mapping`. The full list `all` stays, so that
+        // chain validation can still check a CA signature of the other class.
+        let current = provider.signature_verification_algorithms;
+        let mapping: Vec<_> = current
+            .mapping
+            .iter()
+            .copied()
+            .filter(|(scheme, _)| is_pq_scheme(*scheme) == (class == SignatureClass::Pq))
+            .collect();
+        if mapping.is_empty() {
+            return Err("the probe has no signature algorithm of that class".to_string());
+        }
+        // The list must live as long as the process. A probe run makes a few of them.
+        provider.signature_verification_algorithms = WebPkiSupportedAlgorithms {
+            all: current.all,
+            mapping: Box::leak(mapping.into_boxed_slice()),
+        };
+    }
     let algorithms = provider.signature_verification_algorithms;
     let provider = Arc::new(provider);
     let verifier: Arc<dyn ServerCertVerifier> = match cert_check {

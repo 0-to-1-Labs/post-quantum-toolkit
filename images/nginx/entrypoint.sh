@@ -50,6 +50,10 @@ EOF
 # The proxy can write a second copy of the access log to a file.
 LOG_FILE=yes
 
+SECOND_CERT=yes
+# shellcheck disable=SC2016  # an nginx variable, not a shell one
+DUAL_LOG_VALUE='$pqtk_cert_sig'
+
 # shellcheck source=images/_shared/pqtk-lib.sh
 . /usr/share/pqtk/pqtk-lib.sh
 pqtk_main

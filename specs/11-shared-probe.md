@@ -211,7 +211,7 @@ The probe cannot offer a TLS 1.2 suite with RSA key exchange or a CBC suite; rus
 pqtk-probe tls <host:port> [--mode default|pq-only|classical-only] [--json] [common options]
 pqtk-probe ssh <host:port> [--json] [--timeout SECONDS]
 pqtk-probe check <host:port> --profile compat|pq-required|cnsa [--json] [--cross-check [--openssl PATH]] [--allow-aes128-tls13] [--require-cert classical|pq] [common options]
-common options: [--sni NAME] [--verify-cert [--ca-file PATH]] [--timeout SECONDS] [--starttls none]
+common options: [--sni NAME] [--verify-cert [--ca-file PATH]] [--signature-class pq|classical] [--timeout SECONDS] [--starttls none]
 pqtk-probe profile <name> [--server nginx|haproxy|caddy|envoy] [--syntax groups|ciphers-tls13|ciphers-tls12|min-tls|classical] [--first-tier] [--fallback-groups LIST]
 ```
 
@@ -237,6 +237,7 @@ A policy failure takes priority: when a result has both a failure and an error, 
 Each TLS result carries `offered_groups`, the client group list in order.
 
 `--sni` sets the server name that the probe sends and, with `--verify-cert`, checks. The default is the target host.
+`--signature-class` limits the signature algorithms that the probe offers for the handshake signature: `pq` is ML-DSA-44, -65, and -87; `classical` is every other one that rustls has. A server with two certificates then sends the one of that class, and the certificate fields of the result show it. The option does not limit the algorithms of chain validation. The result has no field for the option. (New 2026-12-05, PRB-R24.)
 `--verify-cert` validates the chain and the name with rustls and webpki. The trust roots come from the system (the `rustls-native-certs` crate), or from the PEM file of `--ca-file`.
 With no trust root, `--verify-cert` is an error (exit code 2). The static probe image holds no trust roots; use `--ca-file` there.
 A certificate that fails validation gives exit code 2 in `tls` and in `check`.
@@ -299,6 +300,7 @@ Exit codes: `0` pass, `1` policy failure, `2` connection or protocol error, `64`
 - **PRB-R20** `check` fails for a profile with `exclusive = true` when the server completes a handshake with a hybrid or PQ group, or with a cipher suite, that is not in the profile. (Added 2026-12-03.)
 - **PRB-R22** (New 2026-12-04.) `pqtk-probe ssh` gives each server host key algorithm a class: `hybrid` for `ssh-mldsa44-ed25519` and its certificate form, `classical` for every other known name, `unknown` for a name that the table does not hold. The table lives in `profiles.toml`, `[ssh]`. The JSON result has a field with the classes and a field that says whether the server offers a host key type that is not classical. An e2e test runs against OpenSSH 10.6 or later.
 - **PRB-R23** (New 2026-12-04.) The TLS result holds `cert_chain`: the signature algorithm, key algorithm, key size, and classes of each certificate that the server sent, leaf first. It holds `cert_chain_signature_class`: the weakest signature class of that chain. An e2e test runs against a classical chain, an ML-DSA chain, and a chain under an SLH-DSA root.
+- **PRB-R24** (New 2026-12-05.) With `--signature-class pq`, the probe offers ML-DSA signature algorithms only; with `classical`, no ML-DSA algorithm. A server that has a certificate of one class only refuses the handshake of the other class.
 - **PRB-R19** `pqtk-probe profile <name>` prints the group list of the profile in OpenSSL syntax, with `/` between tiers. `--fallback-groups` changes the fallback tier only. The command refuses a fallback group that is not a known classical group.
   `--server <name>` prints each list in the spelling of that server, from the `[servers]` table in `profiles.toml`. It omits a group that the server does not support. A server with no tuple syntax gets `:` between all groups.
   With `--server`, the command exits with code 64 and prints the reason in three cases: the server supports no group of the first tier; the fallback override names a group that the server does not support; the server cannot limit the TLS 1.3 cipher suites and the profile has `aes128_waiver = false`.

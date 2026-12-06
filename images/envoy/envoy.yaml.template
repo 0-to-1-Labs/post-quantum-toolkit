@@ -26,8 +26,18 @@ static_resources:
                   # TLS 1.2 only. Envoy has no setting for the TLS 1.3 cipher suites.
 @tls12                   cipher_suites: [${PQTK_CIPHERS_COMMA}]
                 tls_certificates:
+@begin single
                   - certificate_chain: { filename: ${PQTK_CERT} }
                     private_key: { filename: ${PQTK_KEY} }
+@end single
+@begin dual
+                  # The PQ certificate is first. With the classical one first, Envoy
+                  # refuses a client that offers ML-DSA only (tested).
+                  - certificate_chain: { filename: ${PQTK_PQ_CERT} }
+                    private_key: { filename: ${PQTK_PQ_KEY} }
+                  - certificate_chain: { filename: ${PQTK_CLASSICAL_CERT} }
+                    private_key: { filename: ${PQTK_CLASSICAL_KEY} }
+@end dual
           filters:
             - name: envoy.filters.network.http_connection_manager
               typed_config:
@@ -47,7 +57,7 @@ static_resources:
                           tls_version: "%DOWNSTREAM_TLS_VERSION%"
                           tls_group: "%DOWNSTREAM_TLS_GROUP%"
                           tls_cipher: "%DOWNSTREAM_TLS_CIPHER%"
-                          tls_cert_sig: "${PQTK_CERT_SIG}"
+@certsig                           tls_cert_sig: "${PQTK_CERT_SIG}"
                           method: "%REQ(:METHOD)%"
                           path: "%PATH(NQ)%"
                           status: "%RESPONSE_CODE%"
@@ -64,7 +74,7 @@ static_resources:
                           tls_version: "%DOWNSTREAM_TLS_VERSION%"
                           tls_group: "%DOWNSTREAM_TLS_GROUP%"
                           tls_cipher: "%DOWNSTREAM_TLS_CIPHER%"
-                          tls_cert_sig: "${PQTK_CERT_SIG}"
+@certsig                           tls_cert_sig: "${PQTK_CERT_SIG}"
                           method: "%REQ(:METHOD)%"
                           path: "%PATH(NQ)%"
                           status: "%RESPONSE_CODE%"

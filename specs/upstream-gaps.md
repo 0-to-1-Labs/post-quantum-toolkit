@@ -148,3 +148,11 @@ Search the upstream tracker for a duplicate before you report. That search is no
   A second fact, which is documented behavior and no gap: with two `crt` entries, a client with no server name gets the first entry only. Two `default-crt` entries give the selection by algorithm to that client also (T).
 - **Next step:** search the HAProxy issue list and the mailing list for ML-DSA certificate selection. Test HAProxy 3.4 and 3.5. Propose a class for PQ signature keys that the function takes first when the client offers a matching algorithm.
 - **Size:** medium (inference).
+
+## UG-18 Envoy: no access log value for the served certificate, and the certificate order matters
+
+- **Project:** envoyproxy/envoy. **Status:** found; not reported. **Blocks:** the log field `tls_cert_sig` of `pqtk-envoy` with two certificates (IMG-R41): the field is absent there.
+- **Evidence (T, 2026-12-05, Envoy 1.39.6):** the access log command operators with `DOWNSTREAM_LOCAL_` and `DOWNSTREAM_TLS_` in the binary are the subject and the SAN values of the local certificate, the cipher, the group, the version, and the session ID. None gives the key type or the signature algorithm of the served certificate, or the signature scheme of the handshake.
+  A second fact: with an ECDSA certificate first and an ML-DSA certificate second in `tls_certificates`, Envoy answers a client that offers ML-DSA only with a handshake failure alert. With the ML-DSA certificate first, each kind of client gets its certificate. Test: `tests/e2e/test_image_second_cert.py`; the image puts the PQ certificate first.
+- **Next step:** read the Envoy docs for a certificate selector setting and for the order rule. Propose an access log operator for the signature scheme of the handshake, as nginx has with `$ssl_sigalg`.
+- **Size:** small (inference).

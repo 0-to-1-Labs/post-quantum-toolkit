@@ -81,6 +81,8 @@ pqtk_settings() {
     PQTK_LISTEN=${PQTK_LISTEN:-8443}
     PQTK_CERT=${PQTK_CERT:-/certs/tls.crt}
     PQTK_KEY=${PQTK_KEY:-/certs/tls.key}
+    PQTK_SECOND_CERT=${PQTK_SECOND_CERT:-}
+    PQTK_SECOND_KEY=${PQTK_SECOND_KEY:-}
     PQTK_SELFTEST=${PQTK_SELFTEST:-on}
     PQTK_BACKEND=${PQTK_BACKEND:-}
     PQTK_BACKEND_TLS=${PQTK_BACKEND_TLS:-off}
@@ -178,6 +180,27 @@ pqtk_settings() {
         [ -r "$PQTK_CERT" ] || fail "cannot read the certificate file $PQTK_CERT (PQTK_CERT)"
         [ -r "$PQTK_KEY" ] || fail "cannot read the key file $PQTK_KEY (PQTK_KEY). The image runs as uid $(id -u)."
     fi
+    pqtk_second_settings
+}
+
+# A second certificate on the listener, for the move from a classical private PKI
+# (specs/08, Part 3; IMG-R40). Only an image with SECOND_CERT=yes has this setting.
+pqtk_second_settings() {
+    [ -n "$PQTK_SECOND_CERT$PQTK_SECOND_KEY" ] || return 0
+    if [ -n "$PQTK_CONFIG" ]; then
+        fail "PQTK_SECOND_CERT has no effect with PQTK_CONFIG. Put the second certificate into your config file."
+    fi
+    if [ "${SECOND_CERT:-no}" != yes ]; then
+        fail "PQTK_SECOND_CERT is not available in $NAME. See the docs: private-pki.md, \"Move from a classical PKI\"."
+    fi
+    [ "$PQTK_ACME" = off ] || fail "PQTK_SECOND_CERT cannot work with PQTK_ACME=on."
+    if [ -z "$PQTK_SECOND_CERT" ] || [ -z "$PQTK_SECOND_KEY" ]; then
+        fail "PQTK_SECOND_CERT and PQTK_SECOND_KEY go together. Set both, or none."
+    fi
+    safe PQTK_SECOND_CERT "$PQTK_SECOND_CERT"
+    safe PQTK_SECOND_KEY "$PQTK_SECOND_KEY"
+    [ -r "$PQTK_SECOND_CERT" ] || fail "cannot read the certificate file $PQTK_SECOND_CERT (PQTK_SECOND_CERT)"
+    [ -r "$PQTK_SECOND_KEY" ] || fail "cannot read the key file $PQTK_SECOND_KEY (PQTK_SECOND_KEY). The image runs as uid $(id -u)."
 }
 
 # PQTK_ACME=on: the proxy obtains its own certificate. Only an image with ACME=yes has this mode.
@@ -315,6 +338,8 @@ tag_on() {
         bplain) [ "$PQTK_BACKEND_TLS" = off ] ;;
         logfile) [ -n "$PQTK_ACCESS_LOG_FILE" ] ;;
         certsig) [ -n "${PQTK_CERT_SIG-}" ] ;;
+        dual) [ -n "$PQTK_SECOND_CERT" ] ;;
+        single) [ -z "$PQTK_SECOND_CERT" ] ;;
         acme) [ "$PQTK_ACME" = on ] ;;
         noacme) [ "$PQTK_ACME" = off ] ;;
         acmeroot) [ -n "${PQTK_ACME_CA_ROOT-}" ] ;;
@@ -333,7 +358,7 @@ pqtk_render() { # TEMPLATE OUTPUT
     template=$1 output=$2
     [ -r "$template" ] || fail "cannot read the template $template"
     set --
-    for tag in http tcp metrics logfile certsig acme noacme acmeroot btls bverify bnoverify bplain bunix bhost \
+    for tag in http tcp metrics logfile certsig dual single acme noacme acmeroot btls bverify bnoverify bplain bunix bhost \
         tls12 tls13only; do
         if tag_on "$tag"; then
             set -- "$@" -e "/^@begin $tag\$/d" -e "/^@end $tag\$/d" -e "s|^@$tag ||"
@@ -341,7 +366,9 @@ pqtk_render() { # TEMPLATE OUTPUT
             set -- "$@" -e "/^@begin $tag\$/,/^@end $tag\$/d" -e "/^@$tag /d"
         fi
     done
-    for var in PQTK_PROFILE PQTK_LISTEN PQTK_CERT PQTK_KEY PQTK_SERVICE PQTK_MODE METRICS_PORT RUN_DIR \
+    for var in PQTK_PROFILE PQTK_LISTEN PQTK_CERT PQTK_KEY PQTK_SECOND_CERT PQTK_SECOND_KEY \
+        PQTK_CERT_SIG_PQ PQTK_CERT_SIG_CLASSICAL PQTK_CERT_SERIAL_PQ PQTK_CERT_SERIAL_CLASSICAL \
+        PQTK_PQ_CERT PQTK_PQ_KEY PQTK_CLASSICAL_CERT PQTK_CLASSICAL_KEY PQTK_SERVICE PQTK_MODE METRICS_PORT RUN_DIR \
         PQTK_BACKEND PQTK_BACKEND_ADDR PQTK_BACKEND_UNIX PQTK_BACKEND_HOST PQTK_BACKEND_PORT PQTK_BACKEND_CA \
         PQTK_GROUPS PQTK_GROUPS_SPACE PQTK_GROUPS_COMMA \
         PQTK_BACKEND_GROUPS PQTK_BACKEND_GROUPS_SPACE PQTK_BACKEND_GROUPS_COMMA \
@@ -362,16 +389,72 @@ pqtk_render() { # TEMPLATE OUTPUT
     fi
 }
 
+# One fact of a certificate file, from `pqtk-probe cert`: the text and the class.
+# Empty when the probe cannot read the file; the caller checks that.
+cert_fact() { # FILE FIELD
+    "$PROBE" cert "$1" | sed -n "s/^$2: \\(.*\\) (\\(.*\\))\$/\\1 \\2/p"
+}
+
 # The signature algorithm of the certificate file, for the `tls_cert_sig` log
-# field. No proxy has a log variable for it. Empty with ACME: no file then.
+# field. Empty with ACME: no file then.
+# With two certificates, the field must be true for each connection (IMG-R41):
+# the proxy sets it from a value of the connection (DUAL_LOG_VALUE of the
+# entrypoint), or the field is absent.
 read_cert_sig() {
     PQTK_CERT_SIG=
+    PQTK_CERT_SIG_PQ='' PQTK_CERT_SIG_CLASSICAL='' PQTK_CERT_SERIAL_PQ='' PQTK_CERT_SERIAL_CLASSICAL=''
+    PQTK_PQ_CERT='' PQTK_PQ_KEY='' PQTK_CLASSICAL_CERT='' PQTK_CLASSICAL_KEY=''
     [ "$PQTK_ACME" = off ] || return 0
-    PQTK_CERT_SIG=$("$PROBE" cert "$PQTK_CERT" | sed -n 's/^cert_signature_algorithm: \(.*\) (.*/\1/p') ||
-        fail "cannot read the certificate file $PQTK_CERT (see the line above)"
+    fact=$(cert_fact "$PQTK_CERT" cert_signature_algorithm)
+    PQTK_CERT_SIG=${fact% *}
     case $PQTK_CERT_SIG in
         '' | *[!A-Za-z0-9._-]*) fail "the certificate file $PQTK_CERT has no signature algorithm that the probe can read" ;;
     esac
+    [ -n "$PQTK_SECOND_CERT" ] || return 0
+
+    fact=$(cert_fact "$PQTK_SECOND_CERT" cert_signature_algorithm)
+    second_sig=${fact% *}
+    case $second_sig in
+        '' | *[!A-Za-z0-9._-]*) fail "the certificate file $PQTK_SECOND_CERT has no signature algorithm that the probe can read" ;;
+    esac
+    # The proxy selects by the key of the certificate. One key must be PQ, the other classical.
+    fact=$(cert_fact "$PQTK_CERT" cert_key_algorithm)
+    first_class=${fact##* }
+    fact=$(cert_fact "$PQTK_SECOND_CERT" cert_key_algorithm)
+    second_class=${fact##* }
+    case $first_class/$second_class in
+        pq/classical)
+            pq_file=$PQTK_CERT classical_file=$PQTK_SECOND_CERT
+            PQTK_PQ_KEY=$PQTK_KEY PQTK_CLASSICAL_KEY=$PQTK_SECOND_KEY
+            PQTK_CERT_SIG_PQ=$PQTK_CERT_SIG PQTK_CERT_SIG_CLASSICAL=$second_sig
+            ;;
+        classical/pq)
+            # The PQ certificate is always the first one in the config. Caddy gives the
+            # first one to a client that offers both kinds, and Envoy refuses a client
+            # with ML-DSA only when the classical one is first (tested).
+            swap=$PQTK_CERT PQTK_CERT=$PQTK_SECOND_CERT PQTK_SECOND_CERT=$swap
+            swap=$PQTK_KEY PQTK_KEY=$PQTK_SECOND_KEY PQTK_SECOND_KEY=$swap
+            pq_file=$PQTK_CERT classical_file=$PQTK_SECOND_CERT
+            PQTK_PQ_KEY=$PQTK_KEY PQTK_CLASSICAL_KEY=$PQTK_SECOND_KEY
+            PQTK_CERT_SIG_PQ=$second_sig PQTK_CERT_SIG_CLASSICAL=$PQTK_CERT_SIG
+            ;;
+        *)
+            fail "PQTK_CERT has a $first_class key and PQTK_SECOND_CERT has a $second_class key. With two certificates, one key must be PQ (ML-DSA) and the other classical."
+            ;;
+    esac
+    # For a template that needs a fixed order (Envoy: the PQ certificate first).
+    PQTK_PQ_CERT=$pq_file PQTK_CLASSICAL_CERT=$classical_file
+    if [ "${DUAL_SERIALS:-no}" = yes ]; then
+        PQTK_CERT_SERIAL_PQ=$(openssl x509 -in "$pq_file" -noout -serial | sed 's/^serial=//')
+        PQTK_CERT_SERIAL_CLASSICAL=$(openssl x509 -in "$classical_file" -noout -serial | sed 's/^serial=//')
+        case $PQTK_CERT_SERIAL_PQ$PQTK_CERT_SERIAL_CLASSICAL in
+            '' | *[!0-9A-F]*) fail "cannot read the serial numbers of the two certificate files" ;;
+        esac
+        [ "$PQTK_CERT_SERIAL_PQ" != "$PQTK_CERT_SERIAL_CLASSICAL" ] ||
+            fail "the two certificates have the same serial number. $SERVER cannot tell them apart in its log."
+    fi
+    # Empty: the template has no `tls_cert_sig` field then.
+    PQTK_CERT_SIG=${DUAL_LOG_VALUE:-}
 }
 
 stop_proxy() {
@@ -420,6 +503,22 @@ run_selftest() {
         log "self-test FAILED: the probe passed but printed no group. It stops now."
         return 1
     fi
+    [ -z "$PQTK_SECOND_CERT" ] || [ -n "$PQTK_CONFIG" ] || selftest_two_certificates
+}
+
+# Two more handshakes: a client with ML-DSA algorithms only must get the PQ
+# certificate, and a client with classical algorithms only the classical one.
+selftest_two_certificates() {
+    for class in pq classical; do
+        rc=0
+        two=$("$PROBE" tls "127.0.0.1:$PQTK_LISTEN" --timeout 5 --signature-class "$class" 2>&1) || rc=$?
+        got=$(printf '%s\n' "$two" | sed -n 's/^cert_key_algorithm: .* (\(.*\))$/\1/p' | head -n 1)
+        if [ "$rc" -ne 0 ] || [ "$got" != "$class" ]; then
+            log "self-test FAILED: a client with $class signature algorithms only did not get the $class certificate (probe exit code $rc, certificate key class '${got:-none}'). It stops now."
+            printf '%s\n' "$two" | while IFS= read -r line; do log "  $line"; done
+            return 1
+        fi
+    done
     return 0
 }
 
@@ -440,6 +539,15 @@ print_limits() {
         tls12=
         [ "$PQTK_MIN_TLS" = 1.2 ] && tls12=" This covers every TLS 1.2 connection."
         log "limit: classical fallback is ON ($PQTK_CLASSICAL): these connections have no protection against an attack on classical key exchange.$tls12"
+    fi
+    if [ -z "$PQTK_CONFIG" ] && [ -n "$PQTK_SECOND_CERT" ]; then
+        log "limit: this listener has two certificates. A client that offers no ML-DSA signature algorithm gets the classical one ($PQTK_CERT_SIG_CLASSICAL). Those connections have no protection against a forged classical certificate."
+        if [ "${DUAL_PREFERS:-pq}" = classical ]; then
+            log "limit: $SERVER gives the classical certificate also to a client that offers both kinds of signature algorithm, and no setting changes that."
+        fi
+        if [ -z "${DUAL_LOG_VALUE:-}" ]; then
+            log "limit: the access log has no tls_cert_sig field. $SERVER cannot log which certificate a connection got."
+        fi
     fi
     case $CHECK_FLAGS in
         *--allow-aes128-tls13*)

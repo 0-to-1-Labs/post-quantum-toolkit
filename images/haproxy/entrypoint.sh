@@ -44,6 +44,11 @@ backend canary
 EOF
 }
 
+SECOND_CERT=yes
+DUAL_SERIALS=yes
+DUAL_PREFERS=classical
+DUAL_LOG_VALUE='%[var(sess.pqtk_sig)]'
+
 # shellcheck source=images/_shared/pqtk-lib.sh
 . /usr/share/pqtk/pqtk-lib.sh
 pqtk_main

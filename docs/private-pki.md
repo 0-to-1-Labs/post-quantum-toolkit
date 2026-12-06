@@ -229,31 +229,59 @@ During the move, a server must serve old clients and new clients.
 | Two certificates on one listener | The server selects by the signature algorithms that the client offers. Where the proxy supports it. |
 | Two listeners, or two server names | Simple. More configuration. |
 
-Tested on 2026-12-05 with a classical (ECDSA P-384) and an ML-DSA-65 certificate on one listener:
+Each of the four images takes the second certificate with two settings:
 
-| Proxy | How you add the second certificate | A client with both kinds of algorithm gets |
+```
+PQTK_CERT=/certs/pq/tls.crt
+PQTK_KEY=/certs/pq/tls.key
+PQTK_SECOND_CERT=/certs/classical/tls.crt
+PQTK_SECOND_KEY=/certs/classical/tls.key
+```
+
+One key must be ML-DSA and the other classical; the container stops if not. The order of the two has no meaning.
+The self-test makes one handshake with ML-DSA algorithms only and one with classical algorithms only. The container stops unless each one gets its certificate.
+
+Tested on 2026-12-05 with a classical (ECDSA P-384) and an ML-DSA-65 certificate:
+
+| Image | A client with both kinds of algorithm gets | The log field `tls_cert_sig` |
 |---|---|---|
-| nginx 1.31.10 | A second `ssl_certificate` and `ssl_certificate_key` pair | The ML-DSA chain |
-| HAProxy 3.3.19 | Two `default-crt` entries on the `bind` line | The classical chain |
-| Envoy 1.39.6 | A second entry in `tls_certificates` | The classical chain |
-| Caddy | Not tested | |
+| `pqtk-nginx` 1.31.10 | The ML-DSA chain | True for each connection. Absent for a resumed session. |
+| `pqtk-haproxy` 3.3.19 | The classical chain | True for each connection. |
+| `pqtk-envoy` 1.39.6 | The classical chain | Absent. Envoy cannot log which certificate a connection got. |
+| `pqtk-caddy` 2.11.9 | The ML-DSA chain | Absent. Caddy cannot log which certificate a connection got. |
 
-With each of the three, a client with classical algorithms only gets the classical chain, and a client with ML-DSA only gets the ML-DSA chain.
-The images have no setting for a second certificate yet. Put it into your own config template (`PQTK_CONFIG`).
+With each of the four, a client with classical algorithms only gets the classical chain, and a client with ML-DSA only gets the ML-DSA chain.
+To see it from outside, use the probe: `pqtk-probe tls host:443 --signature-class pq`, and the same with `classical`. Read `cert_key_algorithm` in each result.
 
-Know two limits:
+Know three limits. The container prints each one as a `limit:` line at startup.
 
 - **A connection with the classical chain has a classical certificate.** It has no protection against a forged classical certificate. Use the two certificates for the move only.
-- **HAProxy and Envoy give the classical chain to a client that offers both.** That client gets the ML-DSA chain only after it stops its classical offer, or after you remove the classical certificate. HAProxy has no setting for the order.
+- **HAProxy and Envoy give the classical chain to a client that offers both.** That client gets the ML-DSA chain only after it stops its classical offer, or after you remove the classical certificate. HAProxy has no setting for the order. So with these two, the log cannot tell you that a client is ready for ML-DSA.
+- **With Caddy and Envoy you cannot measure the move from the log.** Use the probe from the client side, or a second listener with the ML-DSA certificate only.
 
-For HAProxy, do not use two `crt` entries. With them, a client that sends no server name gets the first certificate only, and a client that cannot use it fails.
+If you write your own HAProxy config, do not use two `crt` entries. With them, a client that sends no server name gets the first certificate only. Use two `default-crt` entries, as the image does.
 
-The cutover plan, with a rollback step at each stage:
+### The cutover plan
 
-1. Add the new ML-DSA root to every trust bundle. The bundles carry both roots.
-2. Issue both certificates.
-3. Measure with [the monitor](monitor.md): its report gives the share of connections per certificate class.
-4. When no client needs the classical chain, remove the classical root.
+Each stage has a check and a rollback step. Do not start a stage before the check of the stage before it passes.
+A test walks through this plan with `pqtk-nginx`, the reference CA, and three kinds of client (`tests/e2e/test_pki_cutover.py`).
+
+| Stage | What you change | The check | The rollback |
+|---|---|---|---|
+| 1. Trust | Add the PQ root to every trust file. The files carry both roots. | Each client connects as before. | Remove the PQ root from the files. |
+| 2. Two certificates | Set `PQTK_CERT` to the PQ certificate and `PQTK_SECOND_CERT` to the classical one. | Each client connects. The container prints `self-test PASS`. | Remove `PQTK_SECOND_CERT`, and set `PQTK_CERT` to the classical certificate. |
+| 3. Measure | Nothing. Read the log, or run [the monitor](monitor.md). | The share of connections with a classical certificate goes to zero. | — |
+| 4. PQ only | Remove `PQTK_SECOND_CERT`. | Each client connects. | Set `PQTK_SECOND_CERT` again. |
+| 5. Trust | Remove the classical root from every trust file. | Each client connects. | Put the file with both roots back. |
+
+What the test shows about the order:
+
+- **Finish stage 1 before stage 2.** nginx gives the ML-DSA chain to a client that offers both kinds of algorithm. Such a client with the old trust file fails at stage 2 (tested). Caddy does the same as nginx. Behind HAProxy or Envoy the same client stays on the classical chain, so it does not fail there; it fails later, at stage 4.
+- **Stage 4 breaks every client that cannot use ML-DSA.** In the test, a client with classical algorithms only fails, and a Go 1.27.4 client fails also (see the client results above). The rollback brings both back.
+- **With Go 1.27.4 or default Java clients, stay at stage 2 or 3.** Stage 4 is not possible for them against nginx or HAProxy today.
+- **The measure of stage 3 has limits.** With `pqtk-nginx`, a resumed session has no `tls_cert_sig` field. With `pqtk-haproxy`, a client that offers both kinds counts as classical. With `pqtk-caddy` and `pqtk-envoy`, the field is absent. Before stage 4, test your important clients against a listener with the PQ certificate only.
+
+In the monitor, the report gives the share of connections per certificate class, and the metric is `pqtk_tls_cert_signatures_total`.
 
 ## Kubernetes
 

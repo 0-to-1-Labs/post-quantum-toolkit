@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use pqtk_probe_core::{
-    CertCheck, CertStrength, CheckError, CheckOptions, CheckResult, Mode, StartTls, Target,
-    TargetError, TlsOptions, TlsResult, check, probe_ssh, probe_tls, valid_server_name,
+    CertCheck, CertStrength, CheckError, CheckOptions, CheckResult, Mode, SignatureClass, StartTls,
+    Target, TargetError, TlsOptions, TlsResult, check, probe_ssh, probe_tls, valid_server_name,
 };
 use pqtk_profiles::Profiles;
 use pqtk_profiles::names::PROBE_BIN;
@@ -98,6 +98,12 @@ enum Command {
     },
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum SignatureClassArg {
+    Pq,
+    Classical,
+}
+
 #[derive(clap::Args)]
 struct Common {
     /// Print one JSON document.
@@ -112,6 +118,10 @@ struct Common {
     /// A PEM file with the trust roots for --verify-cert, in place of the system roots.
     #[arg(long, value_name = "PATH", requires = "verify_cert")]
     ca_file: Option<std::path::PathBuf>,
+    /// Offer the signature algorithms of one class only: `pq` (ML-DSA) or `classical`.
+    /// Use it to see which certificate a server with two certificates sends.
+    #[arg(long, value_enum, value_name = "CLASS")]
+    signature_class: Option<SignatureClassArg>,
     /// The plain-text protocol before TLS. Only `none` works in this version.
     #[arg(long, value_name = "PROTOCOL", default_value = "none")]
     starttls: String,
@@ -199,6 +209,10 @@ fn options(mode: Mode, common: &Common) -> TlsOptions {
             (None, true) => CertCheck::SystemRoots,
             (None, false) => CertCheck::Off,
         },
+        signature_class: common.signature_class.map(|class| match class {
+            SignatureClassArg::Pq => SignatureClass::Pq,
+            SignatureClassArg::Classical => SignatureClass::Classical,
+        }),
         ..TlsOptions::default()
     }
 }

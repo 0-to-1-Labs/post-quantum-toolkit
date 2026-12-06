@@ -41,6 +41,9 @@ proxy_version() { caddy version | sed 's/^v\([0-9.]*\).*/Caddy \1/'; }
 # Caddy uses the TLS code of the Go standard library.
 tls_lib_version() { caddy build-info | sed -n 's/^go[[:space:]]*go\([0-9.]*\).*/Go \1 crypto\/tls/p' | head -n 1; }
 
+SECOND_CERT=yes
+# No DUAL_LOG_VALUE: Caddy has no log placeholder for the served certificate.
+
 # shellcheck source=images/_shared/pqtk-lib.sh
 . /usr/share/pqtk/pqtk-lib.sh
 pqtk_main

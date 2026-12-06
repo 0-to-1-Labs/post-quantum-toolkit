@@ -33,6 +33,10 @@ tls_lib_version() { envoy --version | sed -n 's|.*/\([A-Za-z]*SSL\)[^/]*$|\1|p';
 # The proxy can write a second copy of the access log to a file.
 LOG_FILE=yes
 
+SECOND_CERT=yes
+DUAL_PREFERS=classical
+# No DUAL_LOG_VALUE: Envoy has no log value for the served certificate (UG-18).
+
 # shellcheck source=images/_shared/pqtk-lib.sh
 . /usr/share/pqtk/pqtk-lib.sh
 pqtk_main

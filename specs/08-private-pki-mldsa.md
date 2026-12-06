@@ -133,10 +133,12 @@ During migration a server must serve old and new clients. Options to test and do
    | nginx 1.31.10 | Two `ssl_certificate` pairs | ECDSA chain | ML-DSA chain | ML-DSA chain |
    | HAProxy 3.3.19 | Two `default-crt` entries on the `bind` line | ECDSA chain | ML-DSA chain | ECDSA chain |
    | Envoy 1.39.6 | Two entries in `tls_certificates` | ECDSA chain | ML-DSA chain | ECDSA chain |
-   | Caddy | Not tested | | | |
+   | Caddy 2.11.9 | Two `tls` directives in the site block | ECDSA chain | ML-DSA chain | The first of the two |
 
    Each row holds for a client that sends a server name and for one that sends none.
    **HAProxy (cause found 2026-12-05; T, and P from `src/ssl_clienthello.c` at tag `v3.3.19`).** HAProxy selects between certificates in its server name lookup. With two `crt` entries, a client with no server name, or with a name that no certificate has, gets the first entry only; a client with classical algorithms then gets alert 40 when the first entry is the ML-DSA certificate. Two `default-crt` entries remove that limit (T). In the lookup, the order is fixed: the ECDSA certificate when the client offers an ECDSA algorithm, then the RSA one, then a certificate of any other kind. So HAProxy gives the ML-DSA certificate only to a client that offers no ECDSA and no RSA algorithm; no setting changes the order (UG-17). Envoy gives the same result; its cause is not checked.
+   **The image settings (user decision, 2026-12-05; spec 01, IMG-R40 to IMG-R42).** `PQTK_SECOND_CERT` and `PQTK_SECOND_KEY` give each of the four images the second certificate. The self-test proves both chains. The log field `tls_cert_sig` is true for each connection on nginx and HAProxy, and absent on Caddy and Envoy (UG-18). The plan is `plans/pki-part-3.md`.
+   Envoy needs the PQ certificate first in its list: with the classical one first, it refuses a client that offers ML-DSA only (T). Caddy 2.11.9 takes two `tls` directives in one site block, and gives the first certificate to a client that offers both kinds (T). The entrypoint puts the PQ certificate first in each config.
    The effect for the transition: behind HAProxy or Envoy, a client gets the ML-DSA chain only when it stops its classical offer, or when the server drops the classical certificate. The spec 06 monitor field for the certificate signature shows which chain each connection got.
 2. **Two listeners or SNI names.** Simple, with more configuration.
 3. **Composite or hybrid certificates.** Standards are unsettled. Record status only.
@@ -159,8 +161,8 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 - **PKI-R3** A scripted setup creates the two-level hierarchy with the OpenSSL backend. (Part 2, 2026-12-05: `pki/pqtk-ca.sh`; each of the four images serves its certificates.)
 - **PKI-R4** Leaf certificates default to a lifetime of 7 days or less, with automated renewal. (Part 2, 2026-12-05: the default is 7 days, and a renewal with a reload is tested. The script has no scheduler; the docs name the step. Automation is open.)
 - **PKI-R5** The spec 01 images serve an ML-DSA certificate where the proxy and library support it. (Tested 2026-12-05: each of the four images serves an ML-DSA leaf with its chain, under each of its profiles. Caddy and Envoy need the seed-only form of the private key; the docs give the command.)
-- **PKI-R6** The spec 01 images serve a classical and an ML-DSA certificate on one listener where the proxy supports it.
-- **PKI-R7** The docs give a cutover plan with a rollback step at each stage.
+- **PKI-R6** The spec 01 images serve a classical and an ML-DSA certificate on one listener where the proxy supports it. (Part 3, 2026-12-05: each of the four images, with `PQTK_SECOND_CERT`; `tests/e2e/test_image_second_cert.py`.)
+- **PKI-R7** The docs give a cutover plan with a rollback step at each stage. (Part 3, 2026-12-05: `docs/private-pki.md`, "The cutover plan"; `tests/e2e/test_pki_cutover.py` walks each stage and each rollback with `pqtk-nginx`.)
 - **PKI-R8** The root key ceremony is documented, with the root key offline.
 - **PKI-R9** Revocation is covered: short lifetimes first, CRL or OCSP where needed.
 - **PKI-R10** The Terraform module creates an ML-DSA hierarchy in AWS Private CA.
@@ -198,7 +200,7 @@ Where ML-DSA is not possible, the docs say plainly that no fix exists for that s
 
 ## Open questions
 
-1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener? Answered on 2026-12-05 for nginx, HAProxy, and Envoy, and moved into Design, Part 3. Open: Caddy is not tested.
+1. Which proxies can select between an ECDSA and an ML-DSA certificate on one listener? Answered on 2026-12-05 for the four proxies, and moved into Design, Part 3.
 9. Go 1.28 is not released. When it is, test a Go 1.28 client against nginx and HAProxy with an ML-DSA-only chain (UG-14). The result decides when the classical certificate of the dual chain can go.
 2. Answered on 2026-12-04: rustls 0.23.44 and later with aws-lc-rs verifies ML-DSA (P; T for 0.23.47). Go verifies ML-DSA from 1.27 (P: the release notes); Go 1.26 does not. So Caddy and Traefik need a build with Go 1.27. Not tested by this project for Go.
 6. Answered on 2026-12-04 (T, a manual test) and moved into Design: an OpenSSL 3.5.9 client verifies a chain with an SLH-DSA root in a TLS 1.3 handshake. Part 1 puts the test into the suite, with nginx and HAProxy as the server.

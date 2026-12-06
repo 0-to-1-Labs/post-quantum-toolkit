@@ -26,6 +26,7 @@ log-profile pqtk_errors
 
 crt-store pqtk
     load crt "${PQTK_CERT}" key "${PQTK_KEY}" alias "main"
+@dual     load crt "${PQTK_SECOND_CERT}" key "${PQTK_SECOND_KEY}" alias "second"
 
 defaults
     log global
@@ -38,7 +39,15 @@ defaults
 
 frontend pqtk_tls
     mode ${PQTK_MODE}
-    bind :${PQTK_LISTEN} ssl crt "@pqtk/main"
+@single     bind :${PQTK_LISTEN} ssl crt "@pqtk/main"
+@begin dual
+    # Two `default-crt` entries: HAProxy then selects by algorithm also for a client
+    # with no server name. With two `crt` entries that client gets the first one only.
+    bind :${PQTK_LISTEN} ssl default-crt "@pqtk/main" default-crt "@pqtk/second"
+    # The serial number tells which certificate this connection got.
+    tcp-request content set-var(sess.pqtk_sig) str(${PQTK_CERT_SIG_PQ}) if { ssl_f_serial,hex -m str ${PQTK_CERT_SERIAL_PQ} }
+    tcp-request content set-var(sess.pqtk_sig) str(${PQTK_CERT_SIG_CLASSICAL}) if { ssl_f_serial,hex -m str ${PQTK_CERT_SERIAL_CLASSICAL} }
+@end dual
 @begin http
     # One JSON object per request. `tls_group` is the negotiated group, in
     # HAProxy spelling (upper case). The line has no query string and no header value.

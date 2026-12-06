@@ -56,6 +56,7 @@ The variables are the same in every image, with the same meaning.
 | `PQTK_BACKEND` | required | The backend address: `host:port`, or `unix:/absolute/path` for a Unix socket. |
 | `PQTK_PROFILE` | `pq-required` | `pq-required`, `compat`, or `cnsa`. See [Profiles](profiles.md). `compat` is an explicit choice for old clients. |
 | `PQTK_CERT`, `PQTK_KEY` | `/certs/tls.crt`, `/certs/tls.key` | Certificate and key paths. |
+| `PQTK_SECOND_CERT`, `PQTK_SECOND_KEY` | none | A second certificate for the same listener, for the move from a classical private PKI. One of the two keys must be ML-DSA and the other classical. See [Private PKI](private-pki.md#move-from-a-classical-pki). |
 | `PQTK_LISTEN` | `8443` | The TLS listen port. It must be above 1024. |
 | `PQTK_SELFTEST` | `on` | `off` skips the startup self-test. The container then has no proof, and it says so. |
 | `PQTK_FALLBACK_GROUPS` | `secp384r1` | `compat` only. Replaces the classical fallback list. Groups separated by `:`. An empty value removes the fallback. |

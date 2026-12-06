@@ -17,8 +17,8 @@ pub use cross::{CrossCheck, CrossHandshake};
 pub use ssh::{SshResult, probe_ssh};
 pub use target::{StartTls, Target, TargetError};
 pub use tls::{
-    CertCheck, DEFAULT_TIMEOUT, Mode, Preference, TlsOptions, TlsResult, offerable_groups,
-    probe_tls, valid_server_name,
+    CertCheck, DEFAULT_TIMEOUT, Mode, Preference, SignatureClass, TlsOptions, TlsResult,
+    offerable_groups, probe_tls, valid_server_name,
 };
 
 /// The version of the JSON result format.

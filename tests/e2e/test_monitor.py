@@ -210,6 +210,33 @@ def test_an_ml_dsa_certificate_reports_one_hundred_percent_pq_signatures(
     assert signatures["classical"] == (0, 0.0)
 
 
+def test_two_certificates_give_the_share_of_each_class(
+    harness: Harness, backend: Container, nginx_image: str, monitor_image: str
+) -> None:
+    """Spec 08, Part 3 (plan pki-part-3.md, task P3.5): the measure step of the cutover.
+    `pqtk-nginx` has an ML-DSA and a classical certificate (IMG-R40). The log field of
+    each connection is true (IMG-R41), so the report counts each class (MON-R16)."""
+    host = "mon-two"
+    harness.make_pki(host, "mldsa", host)
+    harness.make_pki(f"{host}-ec", "classical", host)
+    env = {
+        "PQTK_BACKEND": "backend:80",
+        "PQTK_CERT": f"/certs/{host}.crt",
+        "PQTK_KEY": f"/certs/{host}.key",
+        "PQTK_SECOND_CERT": f"/certs/{host}-ec.crt",
+        "PQTK_SECOND_KEY": f"/certs/{host}-ec.key",
+    }
+    proxy = harness.start_proxy(nginx_image, host, env)
+    requests(harness, host, 5, "--sigalgs", "ecdsa_secp384r1_sha384")
+    requests(harness, host, 15, "--sigalgs", "mldsa65")
+    time.sleep(1)
+    report = batch_report(proxy, monitor_image)
+    assert report["total"] == 20
+    signatures = {c["class"]: (c["count"], c["percent"]) for c in report["certificate_signatures"]}
+    assert signatures["classical"] == (5, 25.0)
+    assert signatures["pq"] == (15, 75.0)
+
+
 def test_exposure_lists_only_the_service_with_classical_traffic(
     harness: Harness,
     backend: Container,

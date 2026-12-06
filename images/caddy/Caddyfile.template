@@ -39,6 +39,8 @@
 		# TLS 1.2 only. Caddy has no setting for the TLS 1.3 cipher suites.
 @tls12 		ciphers ${PQTK_CIPHERS_SPACE}
 	}
+	# A second certificate: Caddy selects by the signature algorithms of the client.
+@dual 	tls ${PQTK_SECOND_CERT} ${PQTK_SECOND_KEY}
 
 	# One JSON object per request. The filter removes Caddy's own fields: they
 	# hold the query string and the headers.

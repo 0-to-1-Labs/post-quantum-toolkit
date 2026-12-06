@@ -156,3 +156,17 @@ Search the upstream tracker for a duplicate before you report. That search is no
   A second fact: with an ECDSA certificate first and an ML-DSA certificate second in `tls_certificates`, Envoy answers a client that offers ML-DSA only with a handshake failure alert. With the ML-DSA certificate first, each kind of client gets its certificate. Test: `tests/e2e/test_image_second_cert.py`; the image puts the PQ certificate first.
 - **Next step:** read the Envoy docs for a certificate selector setting and for the order rule. Propose an access log operator for the signature scheme of the handshake, as nginx has with `$ssl_sigalg`.
 - **Size:** small (inference).
+
+## UG-19 dev-sec `ssh_hardening`: no drop-in mode, and no current hybrid key exchange
+
+- **Project:** dev-sec/ansible-collection-hardening, role `ssh_hardening`. **Status:** found; not reported. **Blocks:** reuse of the role for spec 07 (SSH-R2, SSH-R17).
+- **Evidence (P, the role files on `master`, read 2026-12-05):** `tasks/hardening.yml` writes the main file ("Create sshd_config and set permissions to root/600", `dest: "{{ ssh_server_config_file }}"`). The newest key exchange list in `vars/main.yml` is `ssh_kex_85_default`: `sntrup761x25519-sha512@openssh.com`, then `curve25519-sha256@libssh.org` and `diffie-hellman-group-exchange-sha256`. No list has `mlkem768x25519-sha256`. No file names `ssh-mldsa44-ed25519`.
+- **Next step:** propose a list for OpenSSH 9.9 and later with `mlkem768x25519-sha256` first, and an option for a hybrid-only list. A drop-in mode is a larger change; ask the maintainers first.
+- **Size:** small for the list; large for the drop-in mode (inference).
+
+## UG-20 crypto-policies of release 9: the policy `DEFAULT` removes each hybrid SSH key exchange
+
+- **Project:** the `crypto-policies` package of RHEL 9, as Rocky Linux 9 and Amazon Linux 2023 ship it. **Status:** found; not reported. **Blocks:** nothing; the role adds a policy module (SSH-R18).
+- **Evidence (T, 2026-12-05):** OpenSSH 9.9p1 of both distributions knows `mlkem768x25519-sha256` and the two `sntrup761` names (`ssh -Q kex`). With the policy `DEFAULT`, `sshd -T` and `ssh -G` show no hybrid algorithm. The vendor module `PQ` adds `mlkem768x25519-sha256`. Release 10 (AlmaLinux 10) has the ML-KEM hybrids first in `DEFAULT`, and its policy language has no `sntrup761`.
+- **Next step:** find out whether release 9 plans the same default as release 10. If not, propose it in the vendor's tracker.
+- **Size:** not known.

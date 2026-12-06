@@ -1,0 +1,70 @@
+---
+# Assess the SSH state of each host (specs/07, Part 1). This playbook changes nothing
+# on a host. It writes the fleet report on the controller: JSON and a text table.
+#
+#   ansible-playbook -i inventory ansible/ssh-assess.yml
+#
+# It needs no Python on the host: a shell script collects the facts.
+# The outside check needs `pqtk-probe` on the controller.
+- name: Assess SSH on each host
+  hosts: "{{ pqtk_hosts | default('all') }}"
+  gather_facts: false
+  vars:
+    pqtk_probe: pqtk-probe
+    # The address of the host itself. `ansible_host` is `localhost` in a delegated task.
+    pqtk_address: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
+    pqtk_port: "{{ hostvars[inventory_hostname].ansible_port | default(22) }}"
+  roles:
+    - pqtk_ssh_facts
+  tasks:
+    - name: Check the server from outside with the probe
+      ansible.builtin.command:
+        argv:
+          - "{{ pqtk_probe }}"
+          - ssh
+          - --json
+          - "{{ pqtk_address }}:{{ pqtk_port }}"
+      delegate_to: localhost
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      register: pqtk_probe_run
+
+    - name: Add the outside check to the report entry
+      ansible.builtin.set_fact:
+        pqtk_ssh_host: >-
+          {{ pqtk_ssh_host | combine({'probe': (pqtk_probe_run.stdout | from_json)
+                                      if (pqtk_probe_run.stdout | default('')).startswith('{')
+                                      else none}) }}
+
+- name: Write the fleet report
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    pqtk_report_dir: "{{ lookup('ansible.builtin.env', 'PWD') }}"
+    pqtk_report:
+      schema: 1
+      hosts: "{{ dict(pqtk_assessed | zip(pqtk_assessed | map('extract', hostvars, 'pqtk_ssh_host'))) }}"
+      not_reached: "{{ groups['all'] | difference(pqtk_assessed) | sort }}"
+    pqtk_assessed: >-
+      {{ groups['all'] | select('in', hostvars) | map('extract', hostvars)
+         | selectattr('pqtk_ssh_host', 'defined') | map(attribute='inventory_hostname') | sort }}
+  tasks:
+    - name: Write the report as JSON
+      ansible.builtin.copy:
+        content: "{{ pqtk_report | to_nice_json }}\n"
+        dest: "{{ pqtk_report_dir }}/pqtk-ssh-report.json"
+        mode: "0600"
+      check_mode: false
+
+    - name: Write the report as a table
+      ansible.builtin.copy:
+        content: "{{ pqtk_report | pqtk_ssh_table }}"
+        dest: "{{ pqtk_report_dir }}/pqtk-ssh-report.txt"
+        mode: "0600"
+      check_mode: false
+
+    - name: Show the table
+      ansible.builtin.debug:
+        msg: "{{ (pqtk_report | pqtk_ssh_table).splitlines() }}"

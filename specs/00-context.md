@@ -304,7 +304,22 @@ This table is the reason spec 03 exists. Most production hosts run a distro with
   OpenSSH has no pure ML-DSA and no SLH-DSA key type. The IETF draft is `draft-ietf-sshm-composite-sigs-01` (2026-11-17, a working group document); it names `ssh-mldsa87-p384` also, which no OpenSSH release note shows (U).
   Not tested by this project: a handshake with this host key type; a Git or GitHub signature with it.
 - OpenSSH warns about a key exchange that is not PQ: the client since 10.1 and the server since 10.6, with the option `WarnWeakCrypto`, on by default (P: release notes).
-- OpenSSH 10.5 reportedly added `mlkem768nistp256-sha256` (S).
+- OpenSSH 10.5 reportedly added `mlkem768nistp256-sha256` (S). AlmaLinux 10 has it, and `mlkem1024nistp384-sha384`, in its OpenSSH 9.9p1 package (T, 2026-12-05).
+- **Distribution packages (T, 2026-12-05, `ssh -V`, `ssh -Q kex`, and `sshd -T` in a container of each image):**
+
+| Distribution | OpenSSH | Hybrid algorithms in the default server list |
+|---|---|---|
+| Amazon Linux 2 | 7.4p1 | None. The binary has none, and no drop-in directory exists. |
+| Ubuntu 22.04 | 8.9p1 | `sntrup761x25519-sha512@openssh.com`, after five classical algorithms. |
+| Debian 12 | 9.2p1 | The two `sntrup761` names, first. |
+| Ubuntu 24.04 | 9.6p1 | `sntrup761x25519-sha512@openssh.com`, first. |
+| Rocky Linux 9, Amazon Linux 2023 | 9.9p1 | **None.** The binary has three; the system crypto policy `DEFAULT` removes them, on the server and on the client. |
+| AlmaLinux 10 | 9.9p1 | `mlkem768x25519-sha256`, `mlkem768nistp256-sha256`, `mlkem1024nistp384-sha384`, first, by the crypto policy. No `sntrup761`. |
+| Debian 13 | 10.0p2 | `mlkem768x25519-sha256`, then the two `sntrup761` names. |
+
+  No row has the key type `ssh-mldsa44-ed25519`.
+  A default client of Rocky Linux 9 or Amazon Linux 2023 gets "no matching key exchange method found" from a server with a hybrid-only list (T, `ssh -vv`).
+  `sntrup761x25519-sha512@openssh.com` is from OpenSSH 8.5, off by default, and the default from 9.0; `Include` in `sshd_config` is from 8.2 (P: the release notes).
 
 ### 4.6 Certificates and PKI
 

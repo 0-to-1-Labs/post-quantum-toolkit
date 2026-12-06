@@ -1,0 +1,5 @@
+---
+# The data file with the algorithm classes. Each class comes from it.
+pqtk_profiles_file: "{{ playbook_dir }}/../profiles.toml"
+# The hardening role changes nothing on an older OpenSSH (SSH-R10).
+pqtk_ssh_min_version: "8.9"

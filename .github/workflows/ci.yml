@@ -40,7 +40,7 @@ jobs:
       - name: mypy
         run: uv run mypy
       - name: shellcheck
-        run: shellcheck -x images/*/entrypoint.sh images/_shared/pqtk-lib.sh images/nginx/acme/acme.sh tools/*.sh tools/release/*.sh clients/*/*.sh pki/*.sh
+        run: shellcheck -x images/*/entrypoint.sh images/_shared/pqtk-lib.sh images/nginx/acme/acme.sh tools/*.sh tools/release/*.sh tools/ssh-host/*.sh clients/*/*.sh pki/*.sh ansible/roles/*/files/*.sh
       - name: hadolint
         run: >
           docker run --rm -i
@@ -56,6 +56,14 @@ jobs:
           docker run --rm -i
           hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
           < tools/openssh-pq/Dockerfile
+      - name: hadolint (SSH test hosts and controller)
+        run: |
+          for file in tools/ssh-host/Dockerfile tools/ansible-controller/Dockerfile; do
+            echo "$file"
+            docker run --rm -i \
+              hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d \
+              < "$file"
+          done
       - name: hadolint (test clients)
         run: |
           for file in clients/*/Dockerfile; do

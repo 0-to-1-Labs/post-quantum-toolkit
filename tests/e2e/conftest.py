@@ -94,3 +94,32 @@ def image(spec: ImageSpec, build_image: Callable[[ImageSpec], str]) -> str:
 def backend(harness: Harness) -> Iterator[Container]:
     """The sample HTTP backend: the official nginx image with its default page."""
     yield harness.start(pinned("NGINX_IMAGE"), "backend", certs=False)
+
+
+def _build_tool(directory: str, tag: str, *build_args: str) -> str:
+    if os.environ.get(SKIP_BUILD) != "1":
+        extra = [part for arg in build_args for part in ("--build-arg", arg)]
+        context = REPO_ROOT / "tools" / directory
+        docker("build", "-q", "-f", str(context / "Dockerfile"), *extra, "-t", tag, str(context),
+               timeout=1800)  # fmt: skip
+    return tag
+
+
+@pytest.fixture(scope="session")
+def ansible_image(probe_image: str) -> str:
+    """Build the Ansible controller of the SSH tests (specs/07)."""
+    return _build_tool("ansible-controller", names.ANSIBLE_IMAGE, f"PROBE={probe_image}")
+
+
+@pytest.fixture(scope="session")
+def ssh_host_image() -> Callable[[str], str]:
+    """Build the test host of one distribution on demand. ``name`` is for example ``rocky9``."""
+    built: dict[str, str] = {}
+
+    def build(name: str) -> str:
+        if name not in built:
+            base = pinned(f"SSH_HOST_{name.upper()}_IMAGE")
+            built[name] = _build_tool("ssh-host", f"{names.SSH_HOST_IMAGE}-{name}", f"BASE={base}")
+        return built[name]
+
+    return build

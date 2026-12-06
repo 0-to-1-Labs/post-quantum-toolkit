@@ -1,0 +1,17 @@
+---
+# Read the SSH facts of the host (specs/07, Part 1). These tasks change nothing,
+# and they need no Python on the host.
+- name: Collect the SSH facts (read only)
+  ansible.builtin.script: pqtk-ssh-facts.sh
+  become: true
+  changed_when: false
+  check_mode: false
+  register: pqtk_facts_run
+
+- name: Read the facts
+  ansible.builtin.set_fact:
+    pqtk_ssh_data: "{{ (lookup('ansible.builtin.file', pqtk_profiles_file) | pqtk_from_toml).ssh }}"
+
+- name: Build the report entry of the host
+  ansible.builtin.set_fact:
+    pqtk_ssh_host: "{{ pqtk_facts_run.stdout | pqtk_ssh_facts(pqtk_ssh_data, pqtk_ssh_min_version) }}"

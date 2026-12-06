@@ -1,0 +1,13 @@
+---
+# The profile: `pq-required` (hybrid key exchange only) or `compat` (hybrid first,
+# then the classical algorithms that the server has now). See docs/ssh.md.
+pqtk_profile: pq-required
+# A second sshd listens on this port for a short time. The controller must reach it.
+pqtk_ssh_test_port: 22022
+# The automatic revert runs after this time if no new login confirms the change.
+pqtk_ssh_revert_seconds: 300
+pqtk_ssh_dropin: /etc/ssh/sshd_config.d/10-pqtk-kex.conf
+pqtk_ssh_policy_module: PQTK-SSH
+# The state from before the run, and the revert script.
+pqtk_ssh_state_dir: /var/lib/pqtk-ssh
+pqtk_probe: pqtk-probe

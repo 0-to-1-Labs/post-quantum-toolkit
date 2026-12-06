@@ -36,7 +36,7 @@ Use one term for one meaning. `specs/00-context.md` has the full glossary.
 - **Python 3.12+** for generators, orchestration, and test harnesses.
   - `uv` for environments, `ruff` for lint and format, `pytest` for tests, `mypy --strict` for types.
 - **Containers**: build with Docker Buildx. Test with Docker Compose.
-- **Ansible** for host changes. Test roles with Molecule.
+- **Ansible** for host changes. Test roles with the pytest harness, against systemd containers (user decision, 2026-12-05).
 - **Helm** for Kubernetes. Test with `kind`.
 
 ## Repository layout (target)
@@ -47,7 +47,7 @@ crates/                Rust workspace (probe, monitor, gate).
 python/                Python packages (generator, harness, checker).
 images/                Container build files, one directory per proxy.
 pki/                   The reference CA script (spec 08).
-ansible/               Roles and Molecule tests.
+ansible/               Roles and playbooks.
 charts/                Helm charts.
 docs/                  User guides.
 .claude/skills/        Project skills.

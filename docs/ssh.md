@@ -37,12 +37,44 @@ A playbook collects, per host:
 - The host key types and sizes.
 - The key types in every `authorized_keys` file.
 
+- The key exchange list of the SSH client of the host, and whether it has a hybrid algorithm.
+
 It also runs `pqtk-probe ssh` from the controller as an outside check. It writes a fleet report as JSON and as a table.
-The assess playbook changes nothing.
+The assess playbook changes nothing. It needs no Python on the host, so it reports a host that is too old for Ansible modules also.
+
+```
+ansible-playbook -i inventory ansible/ssh-assess.yml
+```
+
+The controller needs `pqtk-probe` in its `PATH`. The report files are `pqtk-ssh-report.json` and `pqtk-ssh-report.txt`, in the current directory.
+
+```
+host      OpenSSH  server kex       probe      client hybrid  host keys    user keys    role
+--------  -------  ---------------  ---------  -------------  -----------  -----------  -------
+al2       7.4      classical        classical  no             3, 0 hybrid  1, 0 hybrid  stops
+debian13  10.0     hybrid first     hybrid     yes            3, 0 hybrid  1, 0 hybrid  can run
+rocky9    9.9      classical        classical  no             3, 0 hybrid  1, 0 hybrid  can run
+```
+
+**Read the column `client hybrid` before you harden.** A client with no hybrid algorithm cannot connect to a server with the profile `pq-required`.
+Tested: the default SSH clients of Rocky Linux 9 and Amazon Linux 2023 have none, because the system crypto policy removes them. OpenSSH 7.4 has none.
+The lockout protection of Part 2 tests the connection of the Ansible controller only. It cannot know your other clients.
 
 ## Part 2: Harden the key exchange
 
-A role writes one drop-in file in `/etc/ssh/sshd_config.d/`. It leaves the main `sshd_config` unchanged.
+A role sets `KexAlgorithms` of the server in one place. It leaves the main `sshd_config` unchanged.
+
+```
+ansible-playbook -i inventory ansible/ssh-harden.yml                        # pq-required
+ansible-playbook -i inventory ansible/ssh-harden.yml -e pqtk_profile=compat
+```
+
+| Distribution | Where the role writes |
+|---|---|
+| Debian, Ubuntu | One drop-in file, `/etc/ssh/sshd_config.d/10-pqtk-kex.conf`. |
+| RHEL family, Amazon Linux 2023 | One module of the system crypto policy, `PQTK-SSH`, for the OpenSSH server only. The SSH client of the host and the TLS settings stay as they were. |
+
+On the RHEL family, `sshd` takes its algorithms from the system crypto policy. In release 9 the policy `DEFAULT` removes each hybrid algorithm, so a plain OpenSSH 9.9 there negotiates a classical key exchange until you change it.
 
 | Profile | `KexAlgorithms` |
 |---|---|
@@ -51,8 +83,20 @@ A role writes one drop-in file in `/etc/ssh/sshd_config.d/`. It leaves the main 
 
 A classical key exchange has no protection against an attack on classical key exchange. The report names such a connection as not protected.
 
-The role writes only algorithms that the installed OpenSSH version supports.
-It supports OpenSSH 8.9 and later. On a version with no hybrid algorithm, it reports and stops.
+The role writes only algorithms that the installed OpenSSH knows. It asks the binary; it has no table of versions.
+It supports OpenSSH 8.9 and later. On an older version, it reports the reason and changes nothing on that host. Amazon Linux 2 (OpenSSH 7.4) is such a host.
+It also changes nothing on a host in FIPS mode, and on a host with no systemd service for `sshd`.
+
+The list under `pq-required`, tested per distribution:
+
+| Distribution | OpenSSH | The server offers |
+|---|---|---|
+| Ubuntu 22.04, Ubuntu 24.04 | 8.9, 9.6 | `sntrup761x25519-sha512@openssh.com` |
+| Debian 13 | 10.0 | `mlkem768x25519-sha256`, `sntrup761x25519-sha512`, `sntrup761x25519-sha512@openssh.com` |
+| Rocky Linux 9, Amazon Linux 2023 | 9.9 | `mlkem768x25519-sha256`, `sntrup761x25519-sha512@openssh.com` |
+| AlmaLinux 10 | 9.9 | `mlkem768x25519-sha256` |
+
+Two servers of this table have no common algorithm with some clients. An Ubuntu 22.04 or 24.04 client has `sntrup761` only, and the crypto policy of release 10 has no `sntrup761`: that client cannot connect to an AlmaLinux 10 server under `pq-required` (tested with Ubuntu 24.04).
 
 ### Lockout protection
 
@@ -62,13 +106,13 @@ A wrong `sshd` config can lock you out of a host. The role protects against that
 sequenceDiagram
     participant A as Ansible controller
     participant H as Host
-    A->>H: Write the drop-in file
-    A->>H: Validate with sshd -t
+    A->>H: Save the old state and schedule an automatic revert
+    A->>H: Write the change (the running sshd keeps the old config)
+    A->>H: Validate with sshd -t, and check the list from sshd -T
     A->>H: Start a second sshd on a temporary port
-    A->>H: Connect to the temporary port
-    Note over A,H: Only after that connection succeeds
-    A->>H: Schedule an automatic revert
-    A->>H: Apply the config to the main service
+    A->>H: Log in to the temporary port
+    Note over A,H: Only after that login succeeds
+    A->>H: Reload the main service
     A->>H: Log in again on the main port
     alt The new login succeeds
         A->>H: Cancel the revert
@@ -77,7 +121,19 @@ sequenceDiagram
     end
 ```
 
-The automatic revert is a systemd timer. The default time is 5 minutes.
+The automatic revert is a systemd timer. The default time is 5 minutes (`pqtk_ssh_revert_seconds`).
+The temporary port is 22022 (`pqtk_ssh_test_port`). The controller must reach it; if a firewall blocks it, the role stops and changes nothing.
+If a step fails, the role restores the old state at once and says which step failed.
+The timer does not survive a restart of the host. Do not restart a host while the role runs on it.
+
+To go back by hand at a later time, run the script that the role left on the host:
+
+```
+sudo sh /var/lib/pqtk-ssh/revert.sh
+```
+
+What the tests cover: systemd containers of Ubuntu 22.04 and 24.04, Debian 13, Rocky Linux 9, Amazon Linux 2023, and AlmaLinux 10.
+A container is not a real host. SELinux, a cloud agent, and a host firewall are not in the tests. Try the role on one host of each kind first.
 
 ## Part 3: Key inventory and rotation
 
@@ -99,7 +155,10 @@ This part finds the classical keys and rotates them.
   RSA 3072 or ECDSA P-384 is a compatibility choice there. It is not a safe state.
 - OpenSSH has no pure ML-DSA key type and no SLH-DSA key type.
 
-<!-- TODO: say which classical host key type stays for old clients: RSA 3072 or ECDSA P-384. It is a compatibility question only (specs/07-ssh-hardening.md, open question 2). -->
+The classical host key that stays for older clients is a new RSA 3072 key. It is a compatibility choice only.
+
+Parts 3 and 4 are not built yet. Parts 1 and 2 are.
+
 <!-- The name and status of the OpenSSH ML-DSA key type are confirmed: `ssh-mldsa44-ed25519`, from the official release notes (specs/07-ssh-hardening.md, open question 1; specs/00-context.md section 4.5). The project has not tested a handshake with this host key type. -->
 
 **Every classical key type has the same standing.** The report gives each key a class: `hybrid` for `ssh-mldsa44-ed25519`, `classical` for every other type.
@@ -113,7 +172,9 @@ A generated `ssh_config` fragment for workstations and CI runners, with the same
 
 Each playbook supports `--check`. It reports every change and makes none.
 
-<!-- TODO: add the playbook and role names, and one full example command, when they are final. -->
+```
+ansible-playbook -i inventory ansible/ssh-harden.yml --check
+```
 
 ## Special cases
 

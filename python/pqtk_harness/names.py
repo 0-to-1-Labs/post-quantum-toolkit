@@ -10,6 +10,8 @@ NGINX_IMAGE = f"{PREFIX}-nginx:dev"
 PQCSCAN_IMAGE = f"{PREFIX}-pqcscan:dev"
 OPENSSH_PQ_IMAGE = f"{PREFIX}-openssh-pq:dev"
 MONITOR_IMAGE = f"{PREFIX}-monitor:dev"
+ANSIBLE_IMAGE = f"{PREFIX}-ansible:dev"
+SSH_HOST_IMAGE = f"{PREFIX}-ssh-host:dev"
 MONITOR_BIN = f"{PREFIX}-monitor"
 ENV_PREFIX = PREFIX.upper() + "_"
 

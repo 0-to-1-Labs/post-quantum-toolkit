@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 import uuid
@@ -36,6 +37,8 @@ STRICT_CIPHERS = (
 # Every proxy image runs as this uid. The key file belongs to it.
 SERVER_UID = 101
 CA_PASSFILE = "pass.txt"
+# The work directory of the Ansible controller container (specs/07).
+ANSIBLE_WORK = "/work"
 """The passphrase file of the reference CA tests, in the volume. Each run makes it."""
 
 _MAKE_CERT = (
@@ -240,7 +243,9 @@ class Harness:
         default_factory=lambda: os.environ.get(names.ENV_PREFIX + "PROBE_IMAGE", names.PROBE_IMAGE)
     )
     _containers: list[Container] = field(default_factory=list)
+    ansible_image: str = names.ANSIBLE_IMAGE
     _volumes: list[str] = field(default_factory=list)
+    _ansible_volume: str | None = None
 
     @property
     def network(self) -> str:
@@ -789,6 +794,93 @@ class Harness:
         if not negotiated or not server_list or len(peer) != 2:
             raise DockerError(f"ssh -vv gave no key exchange for {host}:{port}:\n{log}")
         return negotiated.group(1), server_list.group(1).split(",")
+
+    # -- SSH hosts and Ansible (specs/07) ----------------------------------
+
+    def start_ssh_host(self, image: str, alias: str, *, timeout: float = 120) -> Container:
+        """Start one test host (``tools/ssh-host``) and give the controller access to it.
+
+        The host runs systemd, so the container is privileged. The public key of this
+        run goes into the account ``admin``; the private key stays in the work volume.
+        """
+        self._ansible_setup()
+        host = self.start(
+            image, alias, certs=False,
+            docker_args=["--privileged", "--cgroupns=host",
+                         "-v", "/sys/fs/cgroup:/sys/fs/cgroup:rw"],
+        )  # fmt: skip
+        key = self.ansible_shell(f"cat {ANSIBLE_WORK}/id.pub").stdout.strip()
+        deadline = time.monotonic() + timeout
+        while True:
+            done = host.exec(
+                "sh", "-c",
+                f"echo '{key}' > /home/admin/.ssh/authorized_keys"
+                " && chown admin /home/admin/.ssh/authorized_keys"
+                " && chmod 600 /home/admin/.ssh/authorized_keys",
+                check=False,
+            )  # fmt: skip
+            login = self.ansible_shell(self._ssh_command(alias, "true"), check=False)
+            if done.returncode == 0 and login.returncode == 0:
+                return host
+            if time.monotonic() > deadline:
+                raise DockerError(f"no SSH login at {alias}:\n{login.stdout}\n{host.logs()}")
+            time.sleep(1)
+
+    def _ssh_command(self, alias: str, command: str, *options: str, port: int = 22) -> str:
+        extra = " ".join(f"-o {option}" for option in options)
+        return (
+            f"ssh -i {ANSIBLE_WORK}/id -o BatchMode=yes -o StrictHostKeyChecking=no"
+            f" -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 {extra}"
+            f" -p {port} admin@{alias} {shlex.quote(command)}"
+        )
+
+    def _ansible_setup(self) -> None:
+        if self._ansible_volume is None:
+            self._ansible_volume = self.make_volume("ansible")
+            self.ansible_shell(f"ssh-keygen -q -t ed25519 -N '' -f {ANSIBLE_WORK}/id")
+
+    def ansible_shell(
+        self, script: str, *, check: bool = True, timeout: float = 600
+    ) -> subprocess.CompletedProcess[str]:
+        """Run a shell script in the controller image, on the test network.
+
+        The working directory is the work volume. The playbooks of the repository
+        are at ``/ansible`` and ``profiles.toml`` is at ``/profiles.toml``, read only.
+        """
+        self._ansible_setup()
+        return docker(
+            "run", "--rm", "--network", self.network,
+            "-v", f"{self._ansible_volume}:{ANSIBLE_WORK}", "-w", ANSIBLE_WORK,
+            "-v", f"{REPO_ROOT / 'ansible'}:/ansible:ro",
+            "-v", f"{REPO_ROOT / 'profiles.toml'}:/profiles.toml:ro",
+            self.ansible_image, "sh", "-c", script,
+            check=check, timeout=timeout,
+        )  # fmt: skip
+
+    def ansible_playbook(
+        self, playbook: str, hosts: Sequence[str], *args: str, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        """Run one playbook of ``ansible/`` against the named test hosts."""
+        lines = ["[all]", *hosts, "[all:vars]", "ansible_user=admin",
+                 f"ansible_ssh_private_key_file={ANSIBLE_WORK}/id"]  # fmt: skip
+        inventory = "\n".join(lines)
+        command = " ".join(shlex.quote(part) for part in (
+            "ansible-playbook", "-i", f"{ANSIBLE_WORK}/inventory", f"/ansible/{playbook}", *args
+        ))  # fmt: skip
+        return self.ansible_shell(
+            f"printf '%s\\n' {shlex.quote(inventory)} > inventory && {command}", check=check
+        )
+
+    def ssh_login(
+        self, alias: str, command: str = "true", *options: str, port: int = 22
+    ) -> subprocess.CompletedProcess[str]:
+        """Log in to a test host with the OpenSSH client of the controller image.
+
+        ``options`` are ``-o`` options, for example ``KexAlgorithms=curve25519-sha256``.
+        """
+        return self.ansible_shell(
+            self._ssh_command(alias, command, *options, port=port), check=False
+        )
 
     def pqcscan(self, host: str, port: int, image: str = names.PQCSCAN_IMAGE) -> dict[str, Any]:
         """Run ``pqcscan tls-scan`` against one target. Return its result for the target.

@@ -1,0 +1,15 @@
+---
+# Set the SSH key exchange of each host to a profile (specs/07, Part 2).
+#
+#   ansible-playbook -i inventory ansible/ssh-harden.yml               # pq-required
+#   ansible-playbook -i inventory ansible/ssh-harden.yml -e pqtk_profile=compat
+#   ansible-playbook -i inventory ansible/ssh-harden.yml --check       # shows, changes nothing
+#
+# Run ansible/ssh-assess.yml first, and read its report: a client with no hybrid
+# algorithm cannot connect to a host with the profile pq-required.
+- name: Harden the SSH key exchange
+  hosts: "{{ pqtk_hosts | default('all') }}"
+  gather_facts: false
+  roles:
+    - pqtk_ssh_facts
+    - pqtk_ssh_kex

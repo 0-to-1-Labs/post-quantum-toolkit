@@ -1,0 +1,40 @@
+#!/bin/sh
+# Restore the SSH key exchange settings from before the run of the PQTK role
+# pqtk_ssh_kex. A systemd timer runs this script if no new login confirms the
+# change (SSH-R5, SSH-R20). You can run it by hand also: sh {{ pqtk_ssh_state_dir }}/revert.sh
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+state='{{ pqtk_ssh_state_dir }}'
+
+if [ -f /run/pqtk-sshd-test.pid ]; then
+    kill "$(cat /run/pqtk-sshd-test.pid)" 2>/dev/null
+    rm -f /run/pqtk-sshd-test.pid
+fi
+{% if pqtk_kex.method == 'dropin' %}
+if [ -f "$state/dropin.before" ]; then
+    cp -p "$state/dropin.before" '{{ pqtk_ssh_dropin }}'
+else
+    rm -f '{{ pqtk_ssh_dropin }}'
+fi
+{% else %}
+update-crypto-policies --no-reload --set "$(cat "$state/policy.before")" >/dev/null 2>&1
+if [ -f "$state/module.before" ]; then
+    cp -p "$state/module.before" '{{ pqtk_ssh_module_file }}'
+else
+    rm -f '{{ pqtk_ssh_module_file }}'
+fi
+{% endif %}
+if sshd -t; then
+    systemctl reload '{{ pqtk_ssh_host.service }}' 2>/dev/null \
+        || systemctl try-restart '{{ pqtk_ssh_host.service }}'
+    logger -t pqtk-ssh "the key exchange settings from before the PQTK run are back" 2>/dev/null
+    result=0
+else
+    logger -t pqtk-ssh "the revert left a config that sshd refuses; sshd was not reloaded" 2>/dev/null
+    result=1
+fi
+# A run by hand stops the timer. The timer itself is gone after it fires.
+if [ "${1:-}" != timer ]; then
+    systemctl stop pqtk-ssh-revert.timer 2>/dev/null
+fi
+exit "$result"

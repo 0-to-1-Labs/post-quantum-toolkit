@@ -1,0 +1,260 @@
+---
+# Set the key exchange list of sshd, with protection against a lockout
+# (specs/07, Part 2). The role pqtk_ssh_facts runs first.
+- name: Report a host that the role does not change
+  ansible.builtin.debug:
+    msg: "{{ pqtk_ssh_host.findings[0] }}"
+  when: not pqtk_ssh_host.role_supported
+
+- name: Stop for a host that the role does not change
+  ansible.builtin.meta: end_host
+  when: not pqtk_ssh_host.role_supported
+
+- name: Plan the key exchange list
+  ansible.builtin.set_fact:
+    pqtk_kex: "{{ pqtk_ssh_host | pqtk_ssh_kex_plan(pqtk_profile) }}"
+    pqtk_ssh_module_file: "/etc/crypto-policies/policies/modules/{{ pqtk_ssh_policy_module }}.pmod"
+    # The address of the host itself. `ansible_host` is `localhost` in a delegated task.
+    pqtk_address: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
+    pqtk_port: "{{ hostvars[inventory_hostname].ansible_port | default(22) }}"
+
+# The policy language of release 10 has no SNTRUP. The module text follows the host.
+- name: Read the policy language of the host
+  ansible.builtin.command: grep -qw SNTRUP /usr/share/crypto-policies/python/cryptopolicies/alg_lists.py
+  register: pqtk_policy_sntrup
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: pqtk_kex.method == 'policy'
+
+- name: Plan the policy module
+  ansible.builtin.set_fact:
+    pqtk_policy_target: >-
+      {{ pqtk_ssh_host.crypto_policy
+         if (':' ~ pqtk_ssh_policy_module) in (pqtk_ssh_host.crypto_policy ~ ':')
+         else pqtk_ssh_host.crypto_policy ~ ':' ~ pqtk_ssh_policy_module }}
+    pqtk_policy_text: |
+      # Written by the PQTK role pqtk_ssh_kex. Profile: {{ pqtk_profile }}.
+      # The scope is the OpenSSH server only.
+      {% if pqtk_profile == 'pq-required' and pqtk_policy_sntrup.rc == 0 %}
+      key_exchange@openssh-server = KEM-ECDH SNTRUP
+      group@openssh-server = MLKEM768-X25519 X25519
+      {% elif pqtk_profile == 'pq-required' %}
+      key_exchange@openssh-server = KEM-ECDH
+      group@openssh-server = MLKEM768-X25519
+      {% else %}
+      {% if pqtk_policy_sntrup.rc == 0 %}
+      key_exchange@openssh-server = +SNTRUP
+      {% endif %}
+      key_exchange@openssh-server = +KEM-ECDH
+      group@openssh-server = +MLKEM768-X25519
+      {% endif %}
+  when: pqtk_kex.method == 'policy'
+
+# Read the file that holds the setting now. These tasks change nothing.
+- name: Read the drop-in file
+  ansible.builtin.command: cat {{ pqtk_ssh_dropin }}
+  become: true
+  register: pqtk_dropin_now
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: pqtk_kex.method == 'dropin'
+
+- name: Read the policy module
+  ansible.builtin.command: cat {{ pqtk_ssh_module_file }}
+  become: true
+  register: pqtk_module_now
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: pqtk_kex.method == 'policy'
+
+- name: Decide whether the host needs a change
+  ansible.builtin.set_fact:
+    pqtk_change: >-
+      {{ (pqtk_dropin_now.rc != 0 or pqtk_dropin_now.stdout | trim != pqtk_kex.dropin | trim)
+         if pqtk_kex.method == 'dropin'
+         else (pqtk_module_now.rc != 0 or pqtk_module_now.stdout | trim != pqtk_policy_text | trim
+               or pqtk_policy_target != pqtk_ssh_host.crypto_policy) }}
+
+- name: Show the planned change (check mode makes none)
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'The role sets the key exchange of sshd to the profile ' ~ pqtk_profile ~ ' with '
+         ~ ('the crypto policy ' ~ pqtk_policy_target if pqtk_kex.method == 'policy'
+            else pqtk_ssh_dropin ~ ': ' ~ pqtk_kex.kexalgorithms | join(','))
+         if pqtk_change else 'The host has the profile ' ~ pqtk_profile ~ ' already.' }}
+  changed_when: pqtk_change and ansible_check_mode
+
+- name: Change the key exchange with protection against a lockout
+  when: pqtk_change and not ansible_check_mode
+  become: true
+  block:
+    - name: Make the state directory
+      ansible.builtin.file:
+        path: "{{ pqtk_ssh_state_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    # `cp -p` keeps the mode and the owner. `rm` first: an old copy must not stay.
+    - name: Save the state from before the run
+      ansible.builtin.shell: |
+        set -eu
+        cd '{{ pqtk_ssh_state_dir }}'
+        rm -f dropin.before module.before policy.before
+        {% if pqtk_kex.method == 'dropin' %}
+        if [ -f '{{ pqtk_ssh_dropin }}' ]; then cp -p '{{ pqtk_ssh_dropin }}' dropin.before; fi
+        {% else %}
+        if [ -f '{{ pqtk_ssh_module_file }}' ]; then cp -p '{{ pqtk_ssh_module_file }}' module.before; fi
+        update-crypto-policies --show > policy.before
+        {% endif %}
+      changed_when: true
+
+    - name: Write the revert script
+      ansible.builtin.template:
+        src: revert.sh.j2
+        dest: "{{ pqtk_ssh_state_dir }}/revert.sh"
+        owner: root
+        group: root
+        mode: "0700"
+
+    # The timer starts before the first change, so it covers each later step.
+    # A systemd timer has an accuracy of one minute by default.
+    - name: Schedule the automatic revert
+      ansible.builtin.shell: |
+        set -eu
+        systemctl stop pqtk-ssh-revert.timer 2>/dev/null || true
+        systemctl reset-failed pqtk-ssh-revert.service 2>/dev/null || true
+        systemd-run --quiet --unit pqtk-ssh-revert \
+          --on-active='{{ pqtk_ssh_revert_seconds | int }}' --timer-property=AccuracySec=1s \
+          /bin/sh '{{ pqtk_ssh_state_dir }}/revert.sh' timer
+      changed_when: true
+
+    - name: Write the drop-in file
+      ansible.builtin.copy:
+        content: "{{ pqtk_kex.dropin }}"
+        dest: "{{ pqtk_ssh_dropin }}"
+        owner: root
+        group: root
+        mode: "0600"
+      when: pqtk_kex.method == 'dropin'
+
+    - name: Write the policy module
+      ansible.builtin.copy:
+        content: "{{ pqtk_policy_text }}"
+        dest: "{{ pqtk_ssh_module_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: pqtk_kex.method == 'policy'
+
+    # `--no-reload`: without it, the policy tool restarts sshd at once.
+    - name: Add the module to the crypto policy
+      ansible.builtin.command:
+        argv: [update-crypto-policies, --no-reload, --set, "{{ pqtk_policy_target }}"]
+      changed_when: true
+      when: pqtk_kex.method == 'policy'
+
+    - name: Validate the new config
+      ansible.builtin.command: sshd -t
+      changed_when: false
+
+    - name: Read the effective config
+      ansible.builtin.command: sshd -T
+      changed_when: false
+      register: pqtk_effective
+
+    - name: Check the effective key exchange list against the profile
+      ansible.builtin.assert:
+        that: (pqtk_effective.stdout | pqtk_ssh_kex_check(pqtk_ssh_data, pqtk_profile)) == ''
+        fail_msg: "{{ pqtk_effective.stdout | pqtk_ssh_kex_check(pqtk_ssh_data, pqtk_profile) }}"
+        quiet: true
+
+    # The running sshd keeps the old config until the reload. This second sshd
+    # has the new one.
+    - name: Start a second sshd with the new config on the test port
+      ansible.builtin.shell: |
+        set -eu
+        PATH=/usr/sbin:/sbin:$PATH
+        # sshd refuses to start as a daemon unless the path is absolute.
+        "$(command -v sshd)" -p '{{ pqtk_ssh_test_port | int }}' -o PidFile=/run/pqtk-sshd-test.pid
+      changed_when: true
+
+    - name: Log in to the second sshd from the controller
+      ansible.builtin.wait_for_connection:
+        timeout: 20
+      vars:
+        ansible_port: "{{ pqtk_ssh_test_port }}"
+        ansible_ssh_common_args: >-
+          {{ hostvars[inventory_hostname].ansible_ssh_common_args | default('') }}
+          -o ControlMaster=no -o ControlPath=none
+
+    - name: Check the second sshd from outside with the probe
+      ansible.builtin.command:
+        argv: ["{{ pqtk_probe }}", ssh, --json, "{{ pqtk_address }}:{{ pqtk_ssh_test_port }}"]
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: pqtk_probe_test
+      failed_when: >-
+        pqtk_probe_test.rc != 0
+        or (pqtk_probe_test.stdout | from_json).predicted_kex_class != 'hybrid'
+
+    - name: Stop the second sshd
+      ansible.builtin.shell: |
+        if [ -f /run/pqtk-sshd-test.pid ]; then
+          kill "$(cat /run/pqtk-sshd-test.pid)"
+          rm -f /run/pqtk-sshd-test.pid
+        fi
+      changed_when: true
+
+    - name: Apply the new config to the main sshd
+      ansible.builtin.shell: >-
+        systemctl reload '{{ pqtk_ssh_host.service }}'
+        || systemctl try-restart '{{ pqtk_ssh_host.service }}'
+      changed_when: true
+
+    # A new connection, not the one that Ansible holds open. The tag lets a test
+    # leave these steps out: the timer must then restore the old state.
+    - name: Log in again on the main port
+      ansible.builtin.wait_for_connection:
+        timeout: 30
+      vars:
+        ansible_ssh_common_args: >-
+          {{ hostvars[inventory_hostname].ansible_ssh_common_args | default('') }}
+          -o ControlMaster=no -o ControlPath=none
+      tags: [pqtk_ssh_confirm]
+
+    - name: Check the main sshd from outside with the probe (SSH-R6)
+      ansible.builtin.command:
+        argv: ["{{ pqtk_probe }}", ssh, --json, "{{ pqtk_address }}:{{ pqtk_port }}"]
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: pqtk_probe_main
+      failed_when: >-
+        pqtk_probe_main.rc != 0
+        or (pqtk_probe_main.stdout | from_json).predicted_kex_class != 'hybrid'
+      tags: [pqtk_ssh_confirm]
+
+    - name: Cancel the automatic revert
+      ansible.builtin.command: systemctl stop pqtk-ssh-revert.timer
+      changed_when: true
+      tags: [pqtk_ssh_confirm]
+
+  rescue:
+    # The connection that Ansible holds open is from before the change, so it works.
+    - name: Restore the state from before the run
+      ansible.builtin.command: /bin/sh {{ pqtk_ssh_state_dir }}/revert.sh
+      changed_when: true
+      failed_when: false
+
+    - name: Stop with the reason
+      ansible.builtin.fail:
+        msg: >-
+          The role did not change the key exchange of this host: the step
+          "{{ ansible_failed_task.name }}" failed. The state from before the run is back.
+          If the automatic revert of the host ran instead, the same is true.

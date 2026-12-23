@@ -15,7 +15,10 @@ swanctl --load-all >/dev/null 2>&1
 # moment, this fails, and the peer makes the SA when its own revert ran.
 swanctl --terminate --ike '{{ pqtk_vpn_connection }}' >/dev/null 2>&1
 for child in {{ pqtk_vpn_conn.children | map('quote') | join(' ') }}; do
-    swanctl --initiate --child "$child" --ike '{{ pqtk_vpn_connection }}' --timeout 10 >/dev/null 2>&1
+    for try in 1 2 3; do
+        swanctl --initiate --child "$child" --ike '{{ pqtk_vpn_connection }}' --timeout 10 >/dev/null 2>&1 && break
+        sleep 1
+    done
 done
 logger -t pqtk-vpn "the PPK settings of {{ pqtk_vpn_connection }} from before the PQTK run are back" 2>/dev/null
 # The unit files of the timer go away: after a run by hand, and after the run of the

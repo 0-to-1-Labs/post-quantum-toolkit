@@ -27,8 +27,18 @@
     before=$(date +%s%N)
     swanctl --terminate --ike '{{ pqtk_vpn_connection }}' >/dev/null 2>&1
     result=0
+    # The close of the old IKE SA can still be in work on the peer for a moment: a start
+    # that comes too early fails at once (seen 2026-12-06 in CI). Try a few times.
     for child in {{ pqtk_vpn_conn.children | map('quote') | join(' ') }}; do
-      swanctl --initiate --child "$child" --ike '{{ pqtk_vpn_connection }}' --timeout 20 >/dev/null 2>&1 || result=1
+      started=1
+      for try in 1 2 3 4 5; do
+        if swanctl --initiate --child "$child" --ike '{{ pqtk_vpn_connection }}' --timeout 20 >/dev/null 2>&1; then
+          started=0
+          break
+        fi
+        sleep 1
+      done
+      [ "$started" -eq 0 ] || result=1
     done
     echo $(( ($(date +%s%N) - before) / 1000000 ))
     exit "$result"

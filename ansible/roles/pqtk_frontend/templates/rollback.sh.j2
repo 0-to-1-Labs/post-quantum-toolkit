@@ -19,6 +19,8 @@ fi
 systemctl disable --now pqtk-frontend.service >/dev/null 2>&1
 rm -f /etc/systemd/system/pqtk-frontend.service /etc/systemd/system/pqtk-frontend-port.service
 systemctl daemon-reload
+# A unit that stopped with an error stays in the state "failed" after its file is gone.
+systemctl reset-failed pqtk-frontend.service pqtk-frontend-port.service >/dev/null 2>&1
 # The key file gets the owner, the group, and the mode from before the run.
 if [ -f "$state/key.before" ]; then
     read -r mode owner group path <"$state/key.before"

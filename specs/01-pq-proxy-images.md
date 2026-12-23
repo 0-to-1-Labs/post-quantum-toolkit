@@ -333,6 +333,7 @@ Tested (T, 2026-12-04, Renovate 45.15.1, local dry run on a copy with a stale `c
 - **IMG-R42** (New 2026-12-05.) The container stops with a reason when the two certificates have keys of one class, when one of the two settings is missing, when a file cannot be read, and when the setting cannot work (`PQTK_ACME=on`, `PQTK_CONFIG`).
 - **IMG-R43** (New 2026-12-06, user decision.) In the http mode, each image offers HTTP/2 and HTTP/1.1 by ALPN. The backend hop stays HTTP/1.1. A test shows `h2` and `http/1.1` with a real handshake on each image, and the access log line of a request of each protocol.
 - **IMG-R44** (New 2026-12-06, user decision.) `PQTK_ALPN` is a list of ALPN protocol names with commas, for the tcp mode of `pqtk-nginx` and `pqtk-haproxy`. The server then names one of them for a client that offers it. A client that offers no ALPN protocol connects as before. The container stops with a reason when `PQTK_ALPN` is set in the http mode, or when the value is not a list of names.
+- **IMG-R45** (New 2026-12-06, user decision.) `PQTK_BACKEND_TLS=local` makes the backend hop with classical TLS (TLS 1.2 or 1.3, the default groups of the TLS library) and no certificate check. The container stops unless the backend host is `127.0.0.1`, `::1`, or `localhost`. A `limit:` line says it at each start. `on` and `verify` stay as they are: a hybrid group only. A test shows it on each image with a backend that has classical groups only.
 
 ## Security requirements
 

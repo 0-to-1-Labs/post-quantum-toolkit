@@ -94,8 +94,10 @@ http {
 @begin btls
             # The backend hop: TLS 1.3 and the first tier of the profile only.
             proxy_pass https://pqtk_backend;
-            proxy_ssl_protocols TLSv1.3;
-            proxy_ssl_conf_command Groups ${PQTK_BACKEND_GROUPS};
+@bpq             proxy_ssl_protocols TLSv1.3;
+@bpq             proxy_ssl_conf_command Groups ${PQTK_BACKEND_GROUPS};
+            # `local`: a backend on the loopback address with classical TLS (IMG-R45).
+@blocal             proxy_ssl_protocols TLSv1.2 TLSv1.3;
             proxy_ssl_server_name on;
             proxy_ssl_name ${PQTK_BACKEND_HOST};
 @end btls
@@ -190,8 +192,9 @@ stream {
         proxy_pass pqtk_backend;
 @begin btls
         proxy_ssl on;
-        proxy_ssl_protocols TLSv1.3;
-        proxy_ssl_conf_command Groups ${PQTK_BACKEND_GROUPS};
+@bpq         proxy_ssl_protocols TLSv1.3;
+@bpq         proxy_ssl_conf_command Groups ${PQTK_BACKEND_GROUPS};
+@blocal         proxy_ssl_protocols TLSv1.2 TLSv1.3;
         proxy_ssl_server_name on;
         proxy_ssl_name ${PQTK_BACKEND_HOST};
 @end btls

@@ -17,6 +17,7 @@ ExecStart=/usr/bin/{{ pqtk_frontend_rt }} run --rm --name pqtk-frontend --networ
     -e PQTK_PROFILE={{ pqtk_profile }} \
     -e PQTK_LISTEN={{ pqtk_frontend_port }} \
     -e PQTK_BACKEND={{ pqtk_frontend_backend }} \
+    -e PQTK_BACKEND_TLS={{ 'local' if pqtk_frontend_backend_tls == 'on' else 'off' }} \
     -e PQTK_SERVICE={{ inventory_hostname }} \
     {{ pqtk_frontend_image_ref }}
 ExecStop=/usr/bin/{{ pqtk_frontend_rt }} stop pqtk-frontend

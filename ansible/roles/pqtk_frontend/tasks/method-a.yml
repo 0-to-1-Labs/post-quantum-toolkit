@@ -11,17 +11,20 @@
          and not ('docker' in pqtk_frontend_host.runtimes | map(attribute='name')
                   and not pqtk_frontend_runtime) }}
 
-# The images make the backend hop with TLS 1.3 and the hybrid groups of the profile only
-# (specs/01, "The backend hop"). An old server with OpenSSL 3.0 has none, so that hop
-# fails (tested 2026-12-06). The role says so before it changes anything.
-- name: Stop for a TLS backend with method a
+# The images make the backend hop with a hybrid group only, and an old server has none.
+# The one exception is `PQTK_BACKEND_TLS=local` (specs/01, IMG-R45): classical TLS with no
+# certificate check, to the loopback address only. So method a takes `on` for a backend
+# at 127.0.0.1, ::1, or localhost, and stops for each other TLS backend setting.
+- name: Stop for a TLS backend that the image cannot use
   ansible.builtin.fail:
     msg: >-
-      Method a cannot use a TLS backend on an old distribution: the image connects to its
-      backend with a hybrid group only, and the old server has none. Use method b for an
-      old server that has TLS only, or give the old server a plain HTTP listener on
-      127.0.0.1 and set pqtk_frontend_backend to it.
-  when: pqtk_frontend_backend_tls != 'off'
+      Method a can use a TLS backend only with pqtk_frontend_backend_tls=on and a backend
+      at 127.0.0.1, ::1, or localhost: the image then makes a classical hop that does not
+      leave the host. For `verify`, or a backend on another host, use method b.
+  when: >-
+    pqtk_frontend_backend_tls == 'verify'
+    or (pqtk_frontend_backend_tls == 'on'
+        and pqtk_frontend_backend.rsplit(':', 1)[0] not in ['127.0.0.1', '::1', 'localhost'])
 
 - name: Check the image setting
   ansible.builtin.assert:

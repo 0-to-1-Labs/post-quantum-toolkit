@@ -150,6 +150,68 @@ def unix_volume(harness: Harness) -> str:
     return volume
 
 
+# -- A classical TLS backend on the loopback address (IMG-R45) ------------------
+
+# The groups of an old server (OpenSSL 3.0): classical only. With `local`, each proxy
+# offers the default list of its TLS library; Envoy has no P-384 in that list (tested
+# 2026-12-06), so a backend with P-384 only would not fit Envoy.
+CLASSICAL_GROUPS = "X25519:prime256v1:secp384r1"
+
+
+def test_local_permits_a_classical_tls_backend_on_the_loopback_address(
+    harness: Harness, spec: ImageSpec, image: str
+) -> None:
+    """The backend has classical groups only. The proxy shares its network namespace, so
+    the backend is at 127.0.0.1, as for a sidecar in a pod or a front end on a host."""
+    name = f"local-{spec.id}"
+    harness.make_cert(name)
+    old = harness.start(
+        harness.toolbox_image, name, entrypoint="",
+        command=["sh", "-c", f"openssl s_server -accept 4433 -cert /certs/{name}.crt"
+                             f" -key /certs/{name}.key -groups {CLASSICAL_GROUPS} -www -quiet"],
+    )  # fmt: skip
+    harness.wait_tls(name, 4433)
+    env = {"PQTK_BACKEND": "127.0.0.1:4433", "PQTK_BACKEND_TLS": "local", "PQTK_SERVICE": name}
+    proxy = harness.start(image, f"{name}-proxy", env=env, network=f"container:{old.name}")
+    proxy.wait_for_stderr("self-test PASS", timeout=90)
+    assert "limit: the backend hop is classical TLS with no certificate check" in proxy.stderr()
+    # The listener of the proxy has the profile as before; the request reaches the backend.
+    assert harness.openssl_client(name, PORT).negotiated_group == HYBRID
+    answer = harness.curl(f"https://{name}:{PORT}/")
+    assert answer.status == 200, answer
+    assert "s_server" in answer.body
+    docker("rm", "-f", proxy.name, old.name)
+
+
+def test_on_still_refuses_that_backend(harness: Harness, spec: ImageSpec, image: str) -> None:
+    """The same backend with `on`: the hop needs a hybrid group, and the backend has none."""
+    name = f"strict-{spec.id}"
+    harness.make_cert(name)
+    old = harness.start(
+        harness.toolbox_image, name, entrypoint="",
+        command=["sh", "-c", f"openssl s_server -accept 4433 -cert /certs/{name}.crt"
+                             f" -key /certs/{name}.key -groups {CLASSICAL_GROUPS} -www -quiet"],
+    )  # fmt: skip
+    harness.wait_tls(name, 4433)
+    env = {"PQTK_BACKEND": "127.0.0.1:4433", "PQTK_BACKEND_TLS": "on", "PQTK_SERVICE": name}
+    proxy = harness.start(image, f"{name}-proxy", env=env, network=f"container:{old.name}")
+    proxy.wait_for_stderr("self-test PASS", timeout=90)
+    assert harness.curl(f"https://{name}:{PORT}/").status in (502, 503)
+    docker("rm", "-f", proxy.name, old.name)
+
+
+def test_local_with_a_backend_on_another_host_stops_the_container(
+    harness: Harness, spec: ImageSpec, image: str
+) -> None:
+    env = {"PQTK_BACKEND": "backend:443", "PQTK_BACKEND_TLS": "local"}
+    container = harness.start(image, f"localbad-{spec.id}", env=env)
+    assert container.wait(timeout=60) == 1
+    stderr = container.stderr()
+    assert "PQTK_BACKEND_TLS=local is for a backend at 127.0.0.1, ::1, or localhost only" in stderr
+    assert "self-test" not in stderr
+    docker("rm", "-f", container.name)
+
+
 def test_a_unix_socket_backend(
     harness: Harness, spec: ImageSpec, image: str, unix_volume: str
 ) -> None:

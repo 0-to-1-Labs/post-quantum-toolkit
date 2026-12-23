@@ -117,7 +117,7 @@ Or on the host: `sudo sh /var/lib/pqtk-frontend/rollback.sh`. It removes the rul
 | `pqtk_frontend_public_port` | `443` | The port that clients use. |
 | `pqtk_frontend_port` | `8443` | The port of the front end. It must be above 1024. |
 | `pqtk_frontend_backend` | `127.0.0.1:80` | The old server: `host:port`. |
-| `pqtk_frontend_backend_tls` | `off` | Method B only. `off`: plain HTTP. `on`: TLS with no check of the certificate, for an old server that has TLS only. `verify`: TLS with a check against `pqtk_frontend_backend_ca`. |
+| `pqtk_frontend_backend_tls` | `off` | `off`: plain HTTP. `on`: TLS with no check of the certificate, for an old server that has TLS only. `verify`: TLS with a check against `pqtk_frontend_backend_ca`; method B only. |
 | `pqtk_frontend_backend_ca` | none | A PEM file on the host, for `verify`. The host part of `pqtk_frontend_backend` must then be a name of the backend certificate. |
 | `pqtk_frontend_cert`, `pqtk_frontend_key` | The one pair of the old server's config | Set both when the host has more than one pair. |
 | `pqtk_frontend_runtime` | Docker if the host has a working Docker, else Podman | Method A. The role installs Podman from the distribution if the host has neither. |
@@ -139,8 +139,8 @@ To log or use the client address, set the old server to read that header from `1
 - **Tools on the host cannot reach the front end under `pq-required`.** The `curl` of these distributions has OpenSSL 3.0. A health check or a monitoring agent with that library fails against the new port. Tested: the same `curl` connects under `compat`. Check your monitoring before the move, or use `compat` first.
 - **The rule counts for a connection from outside.** A connection that starts on the host itself still goes to the old server on port 443.
 - **Port 8443 is open on the host also.** A client can use it directly. It has the same profile.
-- **An old server that has TLS only can be the backend with method B.** Set `pqtk_frontend_backend=127.0.0.1:443` and `pqtk_frontend_backend_tls=on`. That hop is on the host itself and has classical TLS; it never leaves the host. With `on`, the front end does not check the certificate of the old server.
-- **Method A needs a plain HTTP backend.** The image connects to its backend with a hybrid group only, and the old server has none. With a TLS backend setting, method A stops and says so.
+- **An old server that has TLS only can be the backend.** Set `pqtk_frontend_backend=127.0.0.1:443` and `pqtk_frontend_backend_tls=on`. That hop is on the host itself and has classical TLS; it never leaves the host. With `on`, the front end does not check the certificate of the old server.
+- **`verify` needs method B.** The image of method A makes a classical backend hop to the loopback address only, and with no certificate check.
 
 ## Signatures and patches
 

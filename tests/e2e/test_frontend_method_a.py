@@ -247,16 +247,32 @@ def test_no_check_from_outside_in_time_moves_the_public_port_back(fleet: Fleet) 
         assert rows[name]["failed"] == 0 and fleet.group(name) == HYBRID, name
 
 
-def test_a_tls_backend_with_method_a_stops_with_the_reason(fleet: Fleet) -> None:
-    """DST-R19: method a stops with the reason. The image makes its backend hop with a hybrid
-    group only, and the old server has none; method b has the TLS backend."""
+def test_an_old_server_with_tls_only_can_be_the_backend_on_the_host_itself(fleet: Fleet) -> None:
+    """DST-R19 with method a: `on` and a loopback backend. The image makes a classical hop
+    there (IMG-R45). `verify`, and a backend on another host, stop with the reason."""
     fleet.harness.ansible_playbook("frontend-rollback.yml", list(fleet.hosts))
-    out = fleet.apply("-e", "pqtk_frontend_backend=127.0.0.1:443",
-                      "-e", "pqtk_frontend_backend_tls=on", check=False)  # fmt: skip
-    assert "Method a cannot use a TLS backend on an old distribution" in out
+    out = fleet.apply(
+        "-e", "pqtk_frontend_backend=127.0.0.1:443", "-e", "pqtk_frontend_backend_tls=on"
+    )
+    rows = recap(out)
     for name in fleet.hosts:
-        assert recap(out)[name]["failed"] == 1, name
-        fleet.clean(name)
+        assert rows[name]["failed"] == 0, name
+        assert fleet.group(name) == HYBRID, name
+        answer = fleet.harness.curl(f"https://{name}/whoami")
+        assert answer.body.startswith("old server; client 127.0.0.1; forwarded for 1"), answer.body
+        logs = fleet.sh(name, "journalctl -u pqtk-frontend --no-pager -n 60")
+        assert "limit: the backend hop is classical TLS with no certificate check" in logs, name
+    fleet.harness.ansible_playbook("frontend-rollback.yml", list(fleet.hosts))
+    for extra in (
+        ["-e", "pqtk_frontend_backend=127.0.0.1:443", "-e", "pqtk_frontend_backend_tls=verify",
+         "-e", f"pqtk_frontend_backend_ca={distro_hosts.CERT}"],
+        ["-e", "pqtk_frontend_backend=debian12:443", "-e", "pqtk_frontend_backend_tls=on"],
+    ):  # fmt: skip
+        refused = fleet.apply(*extra, check=False)
+        assert "Method a can use a TLS backend only with pqtk_frontend_backend_tls=on" in refused
+        for name in fleet.hosts:
+            assert recap(refused)[name]["failed"] == 1, name
+            fleet.clean(name)
 
 
 def tls_backend(fleet: Fleet) -> None:

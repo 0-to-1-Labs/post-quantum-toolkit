@@ -64,6 +64,8 @@ backend pqtk_backend
 @bplain     server backend ${PQTK_BACKEND_ADDR}
     # The backend hop: TLS 1.3 and the first tier of the profile only.
 @bnoverify     server backend ${PQTK_BACKEND} ssl ssl-min-ver TLSv1.3 curves ${PQTK_BACKEND_GROUPS} sni str(${PQTK_BACKEND_HOST}) verify none
+    # `local`: a backend on the loopback address with classical TLS (IMG-R45).
+@blocal     server backend ${PQTK_BACKEND} ssl ssl-min-ver TLSv1.2 sni str(${PQTK_BACKEND_HOST}) verify none
 @bverify     server backend ${PQTK_BACKEND} ssl ssl-min-ver TLSv1.3 curves ${PQTK_BACKEND_GROUPS} sni str(${PQTK_BACKEND_HOST}) verify required ca-file ${PQTK_BACKEND_CA} verifyhost ${PQTK_BACKEND_HOST}
 @begin metrics
 

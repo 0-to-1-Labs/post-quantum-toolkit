@@ -87,7 +87,7 @@ The pipeline publishes the binary with a checksum, a signature, and provenance. 
 - **DST-R16** A timer on the host moves the public port back when the check from the controller does not come in a set time (default 120 seconds). The timer survives a restart of the host in its window (changed 2026-12-06; the helper of spec 07, SSH-R29).
 - **DST-R17** With method C the role stops with the reason and changes nothing, as long as no repository exists that a test covers.
 - **DST-R18** The assess report and the docs say that tools on the host with OpenSSL 3.0 cannot connect to a front end with the profile `pq-required`.
-- **DST-R19** The front end can use an old server that has TLS only as its backend: `pqtk_frontend_backend_tls` is `off`, `on` (no check of the certificate), or `verify` (a check against a CA file on the host). A wrong CA file stops the role, and no front end stays. Method B only; method A stops with the reason, because the image refuses a backend hop with no hybrid group.
+- **DST-R19** The front end can use an old server that has TLS only as its backend: `pqtk_frontend_backend_tls` is `off`, `on` (no check of the certificate), or `verify` (a check against a CA file on the host). A wrong CA file stops the role, and no front end stays. Method B has each value. Method A has `on` for a backend on the loopback address (IMG-R45), and stops with the reason for `verify` and for a backend on another host.
 
 ## Security requirements
 
@@ -112,7 +112,7 @@ The pipeline publishes the binary with a checksum, a signature, and provenance. 
 2. Does a static nginx build with OpenSSL 3.5 meet enterprise FIPS needs? Probably not. Decide on an AWS-LC FIPS variant.
 3. Should the role handle Apache httpd as the existing server in version 1?
 4. Answered 2026-12-06 for Debian 12 (T): none with a PQ-capable build. Ubuntu is not checked.
-5. Answered 2026-12-06 (user), built for method B: `pqtk_frontend_backend_tls` (DST-R19). Method A cannot do it: the images make the backend hop with the hybrid groups of the profile only (spec 01), and an old server has none (T). Should the images get a setting that permits a classical backend hop to an address of the host itself?
+5. Answered 2026-12-06 (user), built for method B: `pqtk_frontend_backend_tls` (DST-R19). Method A cannot do it: the images make the backend hop with the hybrid groups of the profile only (spec 01), and an old server has none (T). The user decided on 2026-12-06: yes, for a loopback address only. Built: IMG-R45 (`PQTK_BACKEND_TLS=local`); method A uses it for `pqtk_frontend_backend_tls=on` with a backend at `127.0.0.1`, `::1`, or `localhost`.
 6. Answered 2026-12-06 (user): the port stays open. It has the same profile as the public port, and the docs say so.
 7. The static nginx has no HTTP/2 and no stream module in its config. Which modules does version 1 need?
 

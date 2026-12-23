@@ -110,7 +110,7 @@ pqtk_settings() {
     PQTK_ACME=${PQTK_ACME:-off}
     one_of PQTK_ACME "$PQTK_ACME" on off
     one_of PQTK_SELFTEST "$PQTK_SELFTEST" on off
-    one_of PQTK_BACKEND_TLS "$PQTK_BACKEND_TLS" off on verify
+    one_of PQTK_BACKEND_TLS "$PQTK_BACKEND_TLS" off on verify local
     one_of PQTK_METRICS "$PQTK_METRICS" on off
     one_of PQTK_MODE "$PQTK_MODE" http tcp
     case " $MODES " in
@@ -186,6 +186,14 @@ pqtk_settings() {
                 PQTK_BACKEND_HOST=${PQTK_BACKEND_HOST%\]}
                 ;;
         esac
+        # `local` (IMG-R45): classical TLS with no certificate check, and only to the
+        # loopback address. That traffic does not leave the host or the pod.
+        if [ "$PQTK_BACKEND_TLS" = local ]; then
+            case $PQTK_BACKEND_HOST in
+                127.0.0.1 | ::1 | localhost) ;;
+                *) fail "PQTK_BACKEND_TLS=local is for a backend at 127.0.0.1, ::1, or localhost only. The backend is '$PQTK_BACKEND_HOST'. For another host, use on or verify: that hop needs a hybrid group." ;;
+            esac
+        fi
         if [ "$PQTK_BACKEND_TLS" = verify ]; then
             safe PQTK_BACKEND_CA "$PQTK_BACKEND_CA"
             [ -r "$PQTK_BACKEND_CA" ] || fail "cannot read the trust roots file $PQTK_BACKEND_CA (PQTK_BACKEND_CA)"
@@ -353,6 +361,8 @@ tag_on() {
         btls) [ "$PQTK_BACKEND_TLS" != off ] ;;
         bverify) [ "$PQTK_BACKEND_TLS" = verify ] ;;
         bnoverify) [ "$PQTK_BACKEND_TLS" = on ] ;;
+        bpq) [ "$PQTK_BACKEND_TLS" = on ] || [ "$PQTK_BACKEND_TLS" = verify ] ;;
+        blocal) [ "$PQTK_BACKEND_TLS" = local ] ;;
         bplain) [ "$PQTK_BACKEND_TLS" = off ] ;;
         logfile) [ -n "$PQTK_ACCESS_LOG_FILE" ] ;;
         certsig) [ -n "${PQTK_CERT_SIG-}" ] ;;
@@ -377,7 +387,7 @@ pqtk_render() { # TEMPLATE OUTPUT
     template=$1 output=$2
     [ -r "$template" ] || fail "cannot read the template $template"
     set --
-    for tag in http tcp metrics logfile certsig dual single acme noacme acmeroot btls bverify bnoverify bplain bunix bhost \
+    for tag in http tcp metrics logfile certsig dual single acme noacme acmeroot btls bverify bnoverify bpq blocal bplain bunix bhost \
         alpn tls12 tls13only; do
         if tag_on "$tag"; then
             set -- "$@" -e "/^@begin $tag\$/d" -e "/^@end $tag\$/d" -e "s|^@$tag ||"
@@ -559,6 +569,9 @@ print_limits() {
         tls12=
         [ "$PQTK_MIN_TLS" = 1.2 ] && tls12=" This covers every TLS 1.2 connection."
         log "limit: classical fallback is ON ($PQTK_CLASSICAL): these connections have no protection against an attack on classical key exchange.$tls12"
+    fi
+    if [ -z "$PQTK_CONFIG" ] && [ "$PQTK_BACKEND_TLS" = local ]; then
+        log "limit: the backend hop is classical TLS with no certificate check (PQTK_BACKEND_TLS=local). It is permitted only because the backend is on the loopback address ($PQTK_BACKEND_HOST): that traffic does not leave this host or pod."
     fi
     if [ -z "$PQTK_CONFIG" ] && [ -n "$PQTK_SECOND_CERT" ]; then
         log "limit: this listener has two certificates. A client that offers no ML-DSA signature algorithm gets the classical one ($PQTK_CERT_SIG_CLASSICAL). Those connections have no protection against a forged classical certificate."

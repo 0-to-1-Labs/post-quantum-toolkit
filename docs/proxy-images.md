@@ -60,7 +60,7 @@ The variables are the same in every image, with the same meaning.
 | `PQTK_LISTEN` | `8443` | The TLS listen port. It must be above 1024. |
 | `PQTK_SELFTEST` | `on` | `off` skips the startup self-test. The container then has no proof, and it says so. |
 | `PQTK_FALLBACK_GROUPS` | `secp384r1` | `compat` only. Replaces the classical fallback list. Groups separated by `:`. An empty value removes the fallback. |
-| `PQTK_BACKEND_TLS` | `off` | `off`, `on`, or `verify`. See [The backend hop](#the-backend-hop). |
+| `PQTK_BACKEND_TLS` | `off` | `off`, `on`, `verify`, or `local`. See [The backend hop](#the-backend-hop). `local` is classical TLS with no certificate check, and only for a backend at `127.0.0.1`, `::1`, or `localhost`: an old server on the same host, or another container of the same pod. |
 | `PQTK_BACKEND_CA` | `/etc/ssl/certs/ca-certificates.crt` | A PEM file with the trust roots for `PQTK_BACKEND_TLS=verify`. |
 | `PQTK_MODE` | `http` | `http` or `tcp`. `tcp` ends TLS and passes the byte stream to the backend. `pqtk-nginx` and `pqtk-haproxy` only. In the http mode each image offers HTTP/2 and HTTP/1.1 to the client; the backend gets HTTP/1.1. |
 | `PQTK_ALPN` | not set | For `PQTK_MODE=tcp` only: a list of ALPN protocol names with commas, for example `postgresql`. Set it for a client that needs a protocol name from the server, such as `libpq` with `sslnegotiation=direct`. |
@@ -164,6 +164,7 @@ The image protects hop 1. Hop 2 is your decision:
 | `off` | Plain traffic | The hop is a private link: a shared network namespace, or a Unix socket. |
 | `on` | TLS 1.3 with the hybrid groups. Accepts every certificate. | You need encryption. It does not stop an active attacker. |
 | `verify` | TLS 1.3 with the hybrid groups. Checks the chain against `PQTK_BACKEND_CA`, and the name against the host of `PQTK_BACKEND`. | The backend is remote. |
+| `local` | Classical TLS, and no check of the backend certificate | The backend has TLS only and no hybrid group, and it is at `127.0.0.1`, `::1`, or `localhost`: an old server on the same host, or another container of the same pod. The image stops for each other backend host. |
 
 With `on` or `verify`, the proxy offers the first tier of the profile only. A backend with no hybrid group fails the connection; this hop has no classical fallback.
 The startup self-test does not test this hop. Read the backend's own log, or run `pqtk-probe` against the backend.

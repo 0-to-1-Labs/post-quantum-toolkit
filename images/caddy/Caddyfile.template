@@ -81,8 +81,9 @@
 	reverse_proxy https://${PQTK_BACKEND} {
 		transport http {
 			tls_server_name ${PQTK_BACKEND_HOST}
-			tls_curves ${PQTK_BACKEND_GROUPS_SPACE}
+@bpq 			tls_curves ${PQTK_BACKEND_GROUPS_SPACE}
 @bnoverify 			tls_insecure_skip_verify
+@blocal 			tls_insecure_skip_verify
 @bverify 			tls_trust_pool file ${PQTK_BACKEND_CA}
 		}
 	}

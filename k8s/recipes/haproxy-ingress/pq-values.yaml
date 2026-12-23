@@ -1,0 +1,9 @@
+# Helm values for HAProxy Ingress: each TLS listener accepts TLS 1.3 with the hybrid group
+# only, and the cipher suites of the profile pq-required.
+#   helm upgrade <release> haproxy-ingress/haproxy-ingress -n <namespace> --reuse-values -f pq-values.yaml
+controller:
+  config:
+    config-global: |
+      ssl-default-bind-curves X25519MLKEM768
+    ssl-options: no-sslv3 no-tlsv10 no-tlsv11 no-tlsv12 no-tls-tickets
+    ssl-cipher-suites: TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256

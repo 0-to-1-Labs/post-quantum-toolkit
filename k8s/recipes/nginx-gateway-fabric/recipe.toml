@@ -1,0 +1,20 @@
+controller = "NGINX Gateway Fabric"
+version = "v2.9.1"
+tested = 2026-12-06
+api = "Gateway API"
+confidence = "tested"
+setting = "SnippetsPolicy with the nginx directives ssl_protocols, ssl_ecdh_curve, and ssl_conf_command, in the http context"
+mesh_mtls = "Not applicable. NGINX Gateway Fabric is no mesh; the policy covers the listeners of the Gateway only."
+
+[test]
+gateway_class = "nginx"
+service = "echo edge-nginx.default"
+port = 443
+
+[result]
+default_group = "X25519MLKEM768"
+default_accepts_classical = true
+recipe_group = "X25519MLKEM768"
+recipe_accepts_classical = false
+# nginx with OpenSSL 3.5 takes a TLS 1.3 cipher suite list.
+accepts_aes128_tls13 = false

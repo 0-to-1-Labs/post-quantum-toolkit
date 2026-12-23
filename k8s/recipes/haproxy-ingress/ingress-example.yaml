@@ -1,0 +1,23 @@
+# An Ingress of the class `haproxy`. It needs no annotation: the values of pq-values.yaml
+# cover each TLS listener of the controller. Change the host, the Secret, and the Service.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+  namespace: default
+spec:
+  ingressClassName: haproxy
+  tls:
+    - hosts: [ing.example]
+      secretName: site-tls
+  rules:
+    - host: ing.example
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: app
+                port:
+                  number: 80

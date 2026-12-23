@@ -1,0 +1,7 @@
+# Helm values for istiod: each gateway listener of the mesh offers the hybrid group only.
+#   helm upgrade istiod <chart> -n istio-system --reuse-values -f pq-values.yaml
+meshConfig:
+  tlsDefaults:
+    ecdhCurves:
+      - X25519MLKEM768
+    minProtocolVersion: TLSV1_3

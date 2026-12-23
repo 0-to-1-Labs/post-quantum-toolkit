@@ -1,0 +1,20 @@
+{{- if .Values.backendNetworkPolicy.enabled }}
+# Only the pods of this proxy can reach the backend pods on the backend port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "pqtk-sidecar.name" . }}-backend
+  labels:
+    {{- include "pqtk-sidecar.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    {{- required "Set backendNetworkPolicy.podSelector to the labels of your backend pods." .Values.backendNetworkPolicy.podSelector | toYaml | nindent 4 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "pqtk-sidecar.selector" . | nindent 14 }}
+      ports:
+        - port: {{ required "Set backendNetworkPolicy.port." .Values.backendNetworkPolicy.port }}
+{{- end }}

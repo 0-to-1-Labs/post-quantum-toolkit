@@ -1,0 +1,26 @@
+controller = "Traefik"
+version = "v3.8.0"
+tested = 2026-12-06
+api = "Gateway API: no setting. Ingress: a TLSOption."
+confidence = "tested"
+setting = "TLSOption: spec.curvePreferences and spec.minVersion, named by the Ingress annotation router.tls.options"
+mesh_mtls = "Not applicable. Traefik is no mesh; the options cover the entry point for that Ingress only."
+
+[test]
+gateway_class = "traefik"
+service = "echo traefik.traefik"
+port = 443
+# The recipe is for an Ingress: the test applies ingress-example.yaml with pq.yaml.
+recipe_host = "ing.example"
+
+[result]
+# A Gateway listener, with no setting.
+default_group = "X25519MLKEM768"
+default_accepts_classical = true
+# The Ingress with pq.yaml.
+recipe_group = "X25519MLKEM768"
+recipe_accepts_classical = false
+# The Gateway listener after pq.yaml: no change. No setting exists (UG-22).
+gateway_accepts_classical_with_recipe = true
+# Go has no setting for the TLS 1.3 cipher suites.
+accepts_aes128_tls13 = true

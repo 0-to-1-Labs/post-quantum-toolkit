@@ -1,0 +1,23 @@
+# The audit image. Give a digest for a release: a tag can change.
+image:
+  repository: pqtk-audit
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The profile that each endpoint must pass: pq-required, compat, or cnsa.
+profile: pq-required
+
+# Seconds per handshake.
+timeout: 10
+
+# The Job stays this long after its end, so you can read its log.
+ttlSecondsAfterFinished: 86400
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

@@ -1,0 +1,66 @@
+# A PQTK proxy as a sidecar container in your own pod (specs/04, Part 2).
+# The `pqtk` container ends TLS with a hybrid group and sends each request to your
+# application at 127.0.0.1, inside the pod. Copy the `pqtk` container, the two volumes,
+# and the pod securityContext into your pod template.
+#
+# Change before use: the image (give a digest), the Secret name, and the backend port.
+# Your application must listen on 127.0.0.1 only, or a NetworkPolicy must close its port:
+# else a client in the cluster can reach it with no TLS.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: shop}
+  template:
+    metadata:
+      labels: {app: shop}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        # The files of the Secret get this group, so the proxy can read the key.
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: app
+          image: registry.example/shop@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          ports: [{containerPort: 8080}]
+        - name: pqtk
+          image: registry.example/pqtk-nginx@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          env:
+            - {name: PQTK_PROFILE, value: pq-required}
+            - {name: PQTK_LISTEN, value: "8443"}
+            - {name: PQTK_BACKEND, value: "127.0.0.1:8080"}
+            - {name: PQTK_SERVICE, value: shop}
+          ports: [{name: tls, containerPort: 8443}]
+          readinessProbe:
+            tcpSocket: {port: tls}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: pqtk-certs, mountPath: /certs, readOnly: true}
+            - {name: pqtk-tmp, mountPath: /tmp}
+      volumes:
+        - name: pqtk-certs
+          secret: {secretName: shop-tls, defaultMode: 0440}
+        - name: pqtk-tmp
+          emptyDir: {medium: Memory, sizeLimit: 16Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+spec:
+  selector: {app: shop}
+  ports: [{name: tls, port: 443, targetPort: tls}]

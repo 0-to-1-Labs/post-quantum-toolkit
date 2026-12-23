@@ -1,0 +1,17 @@
+{{- if .Values.tls.certManager.enabled }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "pqtk-sidecar.name" . }}
+  labels:
+    {{- include "pqtk-sidecar.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "pqtk-sidecar.secret" . }}
+  dnsNames:
+    {{- required "Set tls.certManager.dnsNames." .Values.tls.certManager.dnsNames | toYaml | nindent 4 }}
+  issuerRef:
+    {{- required "Set tls.certManager.issuerRef (name, kind)." .Values.tls.certManager.issuerRef | toYaml | nindent 4 }}
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+{{- end }}

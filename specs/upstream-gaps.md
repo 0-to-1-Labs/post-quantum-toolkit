@@ -178,3 +178,27 @@ Search the upstream tracker for a duplicate before you report. That search is no
   A second fact, cause not found: the Fedora 45 client does not offer `ssh-mldsa44-ed25519` in its key exchange message with the system config, also with `-o HostKeyAlgorithms=ssh-mldsa44-ed25519,ssh-ed25519`. With `-F none` it offers the type.
 - **Next step:** report the name to the Fedora crypto-policies tracker, with the `sshd -t` output. Find the cause of the client fact first (the policy file of the client, or a patch of the package).
 - **Size:** small for the name (inference).
+
+## UG-22 Traefik: no TLS options for a Gateway API listener
+
+- **Project:** Traefik (`traefik/traefik`, v3.8.0). **Status:** found; not reported. **Blocks:** a Gateway of Traefik that refuses classical key exchange (K8S-R1 for `pq-required`).
+- **Evidence (T, 2026-12-06, Traefik v3.8.0, chart 43.1.0, Gateway API v1.7.0, kind):** a Gateway listener negotiates `X25519MLKEM768` with a client that offers it, and `X25519` with a classical client. A `TLSOption` with the name `default` and `curvePreferences: [CurveP384]` changes a connection with an unknown server name, and does not change the Gateway listener.
+  **Evidence (P, the source of v3.8.0):** `pkg/provider/kubernetes/gateway/kubernetes.go` makes one `tls.Options` object per HTTPS listener with `SetDefaults()` and names it in the router. A comment there says: "The listener TLS options (listener.TLS.Options) have to be part of it once supported."
+  With an `Ingress` and the annotation `router.tls.options`, a `TLSOption` with `curvePreferences: [X25519MLKEM768]` works (T).
+- **Next step:** look for an open issue. Propose that the Gateway provider reads the TLS options of the listener (`spec.listeners[].tls.options`), or a `TLSOption` reference.
+- **Size:** medium (inference).
+
+## UG-23 Contour: no hybrid group, and no setting for the group list
+
+- **Project:** Contour (`projectcontour/contour`, v1.33.8, with Envoy v1.38.9). **Status:** found; not reported. **Blocks:** PQ key exchange at a Gateway or an Ingress of Contour (K8S-R1).
+- **Evidence (T, 2026-12-06, the Gateway provisioner of v1.33.8, kind):** a Gateway listener negotiates `X25519`. A client that offers hybrid and PQ groups only gets the alert `handshake_failure`. The TLS settings of `ContourConfiguration` and `ContourDeployment` (`envoy.listener.tls`) have `minimumProtocolVersion`, `maximumProtocolVersion`, and `cipherSuites` only.
+- **Next step:** look for an open issue. Propose a field for the ECDH curves of the listener, as Envoy Gateway has (`ecdhCurves`); Envoy has the setting.
+- **Size:** small to medium (inference).
+
+## UG-24 Cilium Gateway API: no hybrid group, and no setting for the group list
+
+- **Project:** Cilium (`cilium/cilium`, v1.20.5, with cilium-envoy on Envoy 1.39.6). **Status:** found; not reported. **Blocks:** PQ key exchange at a Gateway of Cilium (K8S-R1).
+- **Evidence (T, 2026-12-06, chart 1.20.5 with `gatewayAPI.enabled=true` and `kubeProxyReplacement=true`, kind):** a Gateway listener negotiates `X25519`. A client that offers hybrid and PQ groups only gets the alert `handshake_failure`. No CRD of the install has a field `ecdhCurves`, and the Helm values have no key with "curve" or "ecdh".
+  Not tested: a `CiliumEnvoyConfig` that replaces the listener. That is a second listener config, not a setting of the Gateway.
+- **Next step:** look for an open issue. Propose a TLS setting for the Gateway listeners with the ECDH curves; Envoy has the setting.
+- **Size:** medium (inference).

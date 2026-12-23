@@ -1,0 +1,25 @@
+# One controller recipe (specs/04, Part 1). tests/e2e/test_k8s_recipes.py installs the
+# controller in a kind cluster and compares real handshakes with [result].
+controller = "Envoy Gateway"
+version = "v1.10.0"
+tested = 2026-12-06
+api = "Gateway API"
+confidence = "tested"
+setting = "ClientTrafficPolicy: spec.tls.ecdhCurves and spec.tls.minVersion"
+mesh_mtls = "Not applicable. Envoy Gateway is no mesh; the policy covers the listeners of the Gateway only."
+
+[test]
+gateway_class = "eg"
+# Prints <service>.<namespace> of the proxy Service of the Gateway `edge`.
+service = "kubectl get svc -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=edge -o jsonpath='{.items[0].metadata.name}.envoy-gateway-system'"
+port = 443
+
+[result]
+# With no setting.
+default_group = "X25519MLKEM768"
+default_accepts_classical = true
+# With pq.yaml.
+recipe_group = "X25519MLKEM768"
+recipe_accepts_classical = false
+# Envoy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3, and no setting changes that.
+accepts_aes128_tls13 = true

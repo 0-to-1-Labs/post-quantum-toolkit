@@ -1,0 +1,135 @@
+{{- if not (has .Values.profile (list "pq-required" "compat" "cnsa")) }}
+{{- fail "profile must be pq-required, compat, or cnsa." }}
+{{- end }}
+{{- if not (has .Values.backend.tls (list "off" "on" "verify" "local")) }}
+{{- fail "backend.tls must be off, on, verify, or local." }}
+{{- end }}
+{{- if and (eq .Values.backend.tls "verify") (not .Values.backend.caSecret) }}
+{{- fail "backend.tls=verify needs backend.caSecret: a Secret with the key ca.crt." }}
+{{- end }}
+{{- if le (int .Values.listenPort) 1024 }}
+{{- fail "listenPort must be above 1024: the image runs as a user with no rights." }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "pqtk-sidecar.name" . }}
+  labels:
+    {{- include "pqtk-sidecar.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "pqtk-sidecar.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pqtk-sidecar.selector" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # The proxy needs no access to the Kubernetes API.
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        # The files of the Secret get this group, so the proxy can read the key.
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pqtk
+          image: {{ include "pqtk-sidecar.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: PQTK_PROFILE
+              value: {{ .Values.profile | quote }}
+            - name: PQTK_LISTEN
+              value: {{ .Values.listenPort | quote }}
+            - name: PQTK_BACKEND
+              value: {{ required "Set backend.address to the host:port of your Service." .Values.backend.address | quote }}
+            - name: PQTK_BACKEND_TLS
+              value: {{ .Values.backend.tls | quote }}
+            {{- if eq .Values.backend.tls "verify" }}
+            - name: PQTK_BACKEND_CA
+              value: /backend-ca/ca.crt
+            {{- end }}
+            - name: PQTK_SERVICE
+              value: {{ include "pqtk-sidecar.name" . | quote }}
+            {{- if .Values.metrics.enabled }}
+            - name: PQTK_METRICS
+              value: "on"
+            {{- end }}
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          ports:
+            - name: tls
+              containerPort: {{ .Values.listenPort }}
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: 9145
+            {{- end }}
+          # The container stops alone when its self-test fails: it never gets ready then.
+          readinessProbe:
+            tcpSocket:
+              port: tls
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: tls
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- if eq .Values.backend.tls "verify" }}
+            - name: backend-ca
+              mountPath: /backend-ca
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: certs
+          secret:
+            secretName: {{ include "pqtk-sidecar.secret" . }}
+            defaultMode: 0440
+        # The image writes below /tmp only.
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        {{- if eq .Values.backend.tls "verify" }}
+        - name: backend-ca
+          secret:
+            secretName: {{ .Values.backend.caSecret }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

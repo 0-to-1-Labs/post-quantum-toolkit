@@ -1,0 +1,23 @@
+controller = "HAProxy Ingress"
+version = "v0.16.4"
+tested = 2026-12-06
+api = "Ingress"
+confidence = "tested"
+setting = "ConfigMap keys of the controller (Helm: controller.config): config-global with ssl-default-bind-curves, ssl-options, ssl-cipher-suites"
+mesh_mtls = "Not applicable. HAProxy Ingress is no mesh."
+
+[test]
+# This recipe has no Gateway: the test makes the Ingress of ingress-example.yaml first.
+ingress_only = true
+recipe_host = "ing.example"
+service = "echo haproxy-ingress.ingress-controller"
+port = 443
+apply = "sh /k8s/recipes/haproxy-ingress/install.sh -f /k8s/recipes/haproxy-ingress/pq-values.yaml"
+
+[result]
+default_group = "X25519MLKEM768"
+default_accepts_classical = true
+recipe_group = "X25519MLKEM768"
+recipe_accepts_classical = false
+# HAProxy with OpenSSL 3.5 takes a TLS 1.3 cipher suite list.
+accepts_aes128_tls13 = false

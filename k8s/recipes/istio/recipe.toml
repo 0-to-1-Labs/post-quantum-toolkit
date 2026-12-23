@@ -1,0 +1,22 @@
+controller = "Istio"
+version = "1.32.1"
+tested = 2026-12-06
+api = "Gateway API"
+confidence = "tested"
+setting = "Helm value of istiod: meshConfig.tlsDefaults.ecdhCurves and meshConfig.tlsDefaults.minProtocolVersion"
+mesh_mtls = "No. The Istio API reference (release 1.32) says: \"Mesh mTLS does not respect ECDH curves.\" The setting covers gateway listeners, not the traffic between sidecars. The project did not test the key exchange between sidecars."
+
+[test]
+gateway_class = "istio"
+service = "echo edge-istio.default"
+port = 443
+# The recipe is a Helm values file for the control plane, not an object.
+apply = "sh /k8s/recipes/istio/install.sh -f /k8s/recipes/istio/pq-values.yaml"
+
+[result]
+default_group = "X25519MLKEM768"
+default_accepts_classical = true
+recipe_group = "X25519MLKEM768"
+recipe_accepts_classical = false
+# Envoy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3.
+accepts_aes128_tls13 = true

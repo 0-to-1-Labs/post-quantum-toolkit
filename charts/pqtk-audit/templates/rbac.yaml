@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-pqtk-audit
+  labels:
+    app.kubernetes.io/name: pqtk-audit
+    app.kubernetes.io/instance: {{ .Release.Name }}
+---
+# Read only: the audit lists the three kinds that have TLS endpoints. It reads no Secret.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-pqtk-audit
+  labels:
+    app.kubernetes.io/name: pqtk-audit
+    app.kubernetes.io/instance: {{ .Release.Name }}
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-pqtk-audit
+  labels:
+    app.kubernetes.io/name: pqtk-audit
+    app.kubernetes.io/instance: {{ .Release.Name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Name }}-pqtk-audit
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-pqtk-audit
+    namespace: {{ .Release.Namespace }}

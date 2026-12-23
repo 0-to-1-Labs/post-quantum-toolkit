@@ -1,0 +1,69 @@
+# The PQTK proxy image (specs/01). Give a digest for a release: a tag can change.
+image:
+  repository: pqtk-nginx
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+replicaCount: 1
+
+# The profile: pq-required (hybrid key exchange only), compat, or cnsa.
+profile: pq-required
+
+# The Service that gets the traffic after TLS ends: host:port. Required.
+backend:
+  address: ""
+  # off, on, verify, or local. See docs/proxy-images.md, "The backend hop".
+  tls: "off"
+  # For tls: verify. A Secret with the key `ca.crt`.
+  caSecret: ""
+
+# The certificate and the key of the listener.
+tls:
+  # A Secret of the type kubernetes.io/tls (keys tls.crt and tls.key). Required, unless
+  # certManager.enabled makes it.
+  secretName: ""
+  certManager:
+    enabled: false
+    # The issuer: name, kind (Issuer or ClusterIssuer), group.
+    issuerRef: {}
+    dnsNames: []
+
+service:
+  type: ClusterIP
+  port: 443
+  annotations: {}
+
+# The port of the container. It must be above 1024.
+listenPort: 8443
+
+# Prometheus metrics of the image, on port 9145.
+metrics:
+  enabled: false
+  serviceMonitor:
+    enabled: false
+    labels: {}
+    interval: 30s
+
+# More PQTK_* variables of the image, as a map. See docs/proxy-images.md.
+env: {}
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# An example NetworkPolicy for the backend: only this proxy can reach the pods that the
+# selector names. Off by default: it needs the labels of your backend pods.
+backendNetworkPolicy:
+  enabled: false
+  podSelector: {}
+  port: 0
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

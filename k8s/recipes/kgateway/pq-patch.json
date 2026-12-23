@@ -1,0 +1,10 @@
+[
+  {
+    "op": "add",
+    "path": "/spec/listeners/0/tls/options",
+    "value": {
+      "kgateway.dev/ecdh-curves": "X25519MLKEM768",
+      "kgateway.dev/min-tls-version": "1.3"
+    }
+  }
+]

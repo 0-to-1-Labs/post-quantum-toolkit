@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "pqtk-sidecar.name" . }}
+  labels:
+    {{- include "pqtk-sidecar.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "pqtk-sidecar.selector" . | nindent 4 }}
+  ports:
+    - name: tls
+      port: {{ .Values.service.port }}
+      targetPort: tls
+    {{- if .Values.metrics.enabled }}
+    - name: metrics
+      port: 9145
+      targetPort: metrics
+    {{- end }}

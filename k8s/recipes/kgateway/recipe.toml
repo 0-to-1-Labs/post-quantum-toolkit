@@ -1,0 +1,23 @@
+controller = "kgateway"
+version = "v2.5.2"
+tested = 2026-12-06
+api = "Gateway API"
+confidence = "tested"
+setting = "Gateway: spec.listeners[].tls.options with the keys kgateway.dev/ecdh-curves and kgateway.dev/min-tls-version"
+mesh_mtls = "Not applicable. The options cover one listener of the Gateway."
+
+[test]
+gateway_class = "kgateway"
+service = "echo edge.default"
+port = 443
+# The recipe is a field of the Gateway itself: the test adds it with a JSON patch.
+apply = "kubectl patch gateway edge --type=json --patch-file /k8s/recipes/kgateway/pq-patch.json"
+
+[result]
+# With no setting, kgateway v2.5.2 has no hybrid group.
+default_group = "X25519"
+default_accepts_classical = true
+recipe_group = "X25519MLKEM768"
+recipe_accepts_classical = false
+# Envoy accepts TLS_AES_128_GCM_SHA256 in TLS 1.3.
+accepts_aes128_tls13 = true

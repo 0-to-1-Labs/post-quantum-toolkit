@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pqtk-audit
+description: A Job that reports the negotiated TLS group of each Ingress, Gateway, and LoadBalancer Service.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

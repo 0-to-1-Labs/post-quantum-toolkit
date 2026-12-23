@@ -1,0 +1,26 @@
+controller = "Cilium"
+version = "v1.20.5"
+tested = 2026-12-06
+api = "Gateway API"
+confidence = "tested"
+setting = "None. Cilium v1.20.5 has no setting for the key exchange groups of a Gateway (UG-24)."
+mesh_mtls = "Not tested. The project tested the Gateway listener only, not the mutual authentication or the encryption between pods of Cilium."
+# No recipe exists: the test proves each week that the gateway still has no hybrid group.
+has_recipe = false
+
+[test]
+gateway_class = "cilium"
+service = "echo cilium-gateway-edge.default"
+port = 443
+# Cilium is the cluster network: the kind cluster starts with no network and no kube-proxy.
+kind_config = """
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+  kubeProxyMode: none
+"""
+
+[result]
+default_group = "X25519"
+default_accepts_classical = true

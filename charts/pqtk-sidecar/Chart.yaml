@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pqtk-sidecar
+description: A PQTK proxy image in front of a Service, with post-quantum key exchange for TLS.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
